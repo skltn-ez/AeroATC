@@ -6,8 +6,17 @@ import { SILENT_RMS, VOICE_OFF, type VoiceState } from './voice';
 const RATE = 16000;
 /** Whisper invents words for near-silent or very short audio, so those are dropped. */
 const MIN_SECONDS = 0.35;
-/** Live transcript only if one transcription takes less than this; partials run about once a second. */
-const LIVE_MAX_MS = 500;
+/**
+ * Live transcript only if one transcription takes less than this. It costs the final transcript little (the running
+ * partial is interrupted) and saves it a lot (its words are only checked, not worked out again), so the graphics
+ * card gets a generous limit. On the processor it would take time from the game.
+ */
+const LIVE_MAX_MS = { gpu: 2500, cpu: 1200 };
+/** Partial scheduling: first after 0.8 s, then when the previous result is in, `PARTIAL_GAP_MS` after it was sent. */
+const PARTIAL_FIRST_SECONDS = 0.8;
+const PARTIAL_NEW_SECONDS = 0.3;
+const PARTIAL_GAP_MS = 400;
+const PARTIAL_LOST_MS = 5000;
 
 /** AudioWorklet that forwards microphone samples to the main thread. */
 const CAPTURE = `registerProcessor('capture', class extends AudioWorkletProcessor {
@@ -36,7 +45,12 @@ export class VoiceInput {
   private chunks: Float32Array[] = [];
   private samples = 0;
   private recording = false;
-  private partialTimer: ReturnType<typeof setInterval> | null = null;
+  private partialTimer: ReturnType<typeof setTimeout> | null = null;
+  private partialAt = 0;
+  private partialInFlight = false;
+  private lastPartialAt = 0;
+  private lastPartialSamples = 0;
+  private rec = 0;
   private nextId = 1;
   private finalId = 0;
   private resolveFinal: ((text: string) => void) | null = null;
@@ -83,7 +97,7 @@ export class VoiceInput {
     this.ctx = null;
     this.web = null;
     this.backend = null;
-    if (this.partialTimer) clearInterval(this.partialTimer);
+    this.clearPartialTimer();
     this.set({ ...VOICE_OFF });
   }
 
@@ -99,6 +113,7 @@ export class VoiceInput {
       if (!this.recording) return;
       this.chunks.push(e.data);
       this.samples += e.data.length;
+      this.tryPartial();
     };
     ctx.createMediaStreamSource(stream).connect(node);
     this.ctx = ctx;
@@ -117,7 +132,7 @@ export class VoiceInput {
       const m = e.data;
       if (m.type === 'progress') this.set({ progress: m.progress });
       else if (m.type === 'ready') {
-        this.livePartials = m.ms < LIVE_MAX_MS;
+        this.livePartials = m.ms < (m.model === 'base' ? LIVE_MAX_MS.gpu : LIVE_MAX_MS.cpu);
         this.set({
           status: 'ready',
           progress: 1,
@@ -127,7 +142,11 @@ export class VoiceInput {
         });
       } else if (m.type === 'result') {
         if (m.final && m.id === this.finalId) this.finish(m.text);
-        else if (!m.final && this.recording) this.set({ partial: m.text });
+        else if (!m.final && this.recording) {
+          this.partialInFlight = false;
+          this.set({ partial: m.text });
+          this.tryPartial();
+        }
       } else if (m.fatal) {
         w.terminate();
         this.worker = null;
@@ -136,6 +155,11 @@ export class VoiceInput {
         else if (model === 'baseCpu') this.loadWhisper('tiny', fellBack);
         else this.set({ status: 'error', message: `Speech model failed to load: ${m.message}` });
       } else if (m.id === this.finalId) this.finish('');
+      else {
+        // A partial that failed is lost; let the next one go out without waiting 5 s.
+        this.partialInFlight = false;
+        this.tryPartial();
+      }
     };
     w.onerror = (e) => this.set({ status: 'error', message: e.message || 'Speech worker failed to start' });
     w.postMessage({ type: 'load', vendor: vendorBase(), model } satisfies AsrRequest);
@@ -170,6 +194,7 @@ export class VoiceInput {
   /** PTT pressed. */
   start() {
     if (this.state.status !== 'ready') return;
+    this.rec++;
     this.set({ status: 'recording', partial: '' });
     if (this.backend === 'webspeech' && this.webCtor) {
       const r = new this.webCtor();
@@ -192,18 +217,64 @@ export class VoiceInput {
     this.chunks = [];
     this.samples = 0;
     this.recording = true;
-    // Live transcript: re-transcribe what we have so far about once a second.
-    if (this.livePartials)
-      this.partialTimer = setInterval(() => {
-        if (this.samples > RATE * 0.8)
-          this.worker?.postMessage({
-            type: 'transcribe',
-            id: this.nextId++,
-            audio: this.audio(),
-            final: false,
-            prompt: this.prompt,
-          } satisfies AsrRequest);
-      }, 900);
+    this.partialInFlight = false;
+    this.lastPartialAt = 0;
+    this.lastPartialSamples = 0;
+    this.clearPartialTimer();
+  }
+
+  private clearPartialTimer() {
+    if (this.partialTimer) clearTimeout(this.partialTimer);
+    this.partialTimer = null;
+    this.partialAt = 0;
+  }
+
+  private schedulePartial(at: number) {
+    if (this.partialAt === at) return;
+    if (this.partialTimer) clearTimeout(this.partialTimer);
+    this.partialAt = at;
+    this.partialTimer = setTimeout(
+      () => {
+        this.partialTimer = null;
+        this.partialAt = 0;
+        this.tryPartial();
+      },
+      Math.max(0, at - performance.now()),
+    );
+  }
+
+  /** Live transcript: one partial after the previous result, with fresh audio and a short gap. */
+  private tryPartial() {
+    if (!this.recording || !this.livePartials) return;
+    const now = performance.now();
+    if (this.lastPartialAt) {
+      if (this.partialInFlight) {
+        if (now - this.lastPartialAt < PARTIAL_LOST_MS) {
+          this.schedulePartial(this.lastPartialAt + PARTIAL_LOST_MS);
+          return;
+        }
+        this.partialInFlight = false;
+      }
+      const readyAt = this.lastPartialAt + PARTIAL_GAP_MS;
+      if (now < readyAt) {
+        this.schedulePartial(readyAt);
+        return;
+      }
+      if (this.samples - this.lastPartialSamples < RATE * PARTIAL_NEW_SECONDS) return;
+    } else if (this.samples < RATE * PARTIAL_FIRST_SECONDS) {
+      return;
+    }
+    this.partialInFlight = true;
+    this.lastPartialAt = now;
+    this.lastPartialSamples = this.samples;
+    this.worker?.postMessage({
+      type: 'transcribe',
+      id: this.nextId++,
+      rec: this.rec,
+      audio: this.audio(),
+      final: false,
+      prompt: this.prompt,
+    } satisfies AsrRequest);
   }
 
   /** PTT released. Resolves with the final transcript ('' if nothing usable was said). */
@@ -219,13 +290,14 @@ export class VoiceInput {
         return;
       }
       this.recording = false;
-      if (this.partialTimer) clearInterval(this.partialTimer);
+      this.clearPartialTimer();
       const audio = this.audio();
       if (audio.length < RATE * MIN_SECONDS || rms(audio) < SILENT_RMS) return this.finish('');
       this.finalId = this.nextId++;
       this.worker?.postMessage({
         type: 'transcribe',
         id: this.finalId,
+        rec: this.rec,
         audio,
         final: true,
         prompt: this.prompt,
