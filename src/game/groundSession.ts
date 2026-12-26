@@ -152,6 +152,7 @@ export class GroundSession implements GroundSessionApi {
     this.durationS = opts.durationMin !== undefined ? opts.durationMin * 60 : null;
     this.startLocal = opts.startLocal ?? 7 * 3600;
     this.departureHold = opts.departureHold ?? 'L';
+    this.radio.blocking = opts.mode === 'pro';
   }
 
   subscribe(fn: () => void): () => void {
@@ -402,9 +403,11 @@ export class GroundSession implements GroundSessionApi {
     };
     this.add(entry);
 
-    // phraseology score for voice and typed only
-    this.stats.phraseSum += phraseScore(r.issues);
-    this.stats.phraseCount += 1;
+    // phraseology score for voice and typed only, when the callsign was recognised.
+    if (r.callsign) {
+      this.stats.phraseSum += phraseScore(r.issues);
+      this.stats.phraseCount += 1;
+    }
 
     if (!r.callsign) {
       if (r.ambiguous) {
@@ -497,20 +500,43 @@ export class GroundSession implements GroundSessionApi {
     const ac = this.sim.aircraft.find((a) => a.callsign === callsign);
     // handle sayAgain commands anywhere: repeat last said and do not execute as world command
     const toRun: GroundCommand[] = [];
-    let saidAgain = false;
     for (const cmd of commands) {
       if (cmd.type === 'sayAgain') {
         const last = this.lastSaid.get(callsign);
         if (last)
           this.pilotSays(callsign, BOTH(`I say again: ${last.text}`, `I say again, ${last.speech}`), 700);
-        saidAgain = true;
         continue;
       }
       toRun.push(cmd);
     }
-    if (toRun.length === 0) return saidAgain;
+    // Say again only: repeat, but keep the unanswered call so the reminder still comes.
+    if (toRun.length === 0) return false;
 
-    for (const cmd of toRun) {
+    // Hold short given with a taxi in one transmission belongs to that taxi.
+    const taxi = toRun.find((c): c is Extract<GroundCommand, { type: 'taxi' }> => c.type === 'taxi');
+    let merged = toRun;
+    if (taxi) {
+      const holdShorts = toRun.filter(
+        (c): c is Extract<GroundCommand, { type: 'holdShort' }> => c.type === 'holdShort',
+      );
+      if (holdShorts.length > 0) {
+        const hs = holdShorts[holdShorts.length - 1]!.of;
+        const next: GroundCommand[] = [];
+        let taxiPatched = false;
+        for (const cmd of toRun) {
+          if (cmd.type === 'holdShort') continue;
+          if (cmd.type === 'taxi' && !taxiPatched) {
+            taxiPatched = true;
+            next.push(cmd.holdShort ? cmd : { ...cmd, holdShort: hs });
+          } else {
+            next.push(cmd);
+          }
+        }
+        merged = next;
+      }
+    }
+
+    for (const cmd of merged) {
       if (cmd.type === 'taxi' && this.mode === 'beginner') {
         this.warnHeadOn(ac, cmd);
       }
@@ -526,12 +552,12 @@ export class GroundSession implements GroundSessionApi {
       if (cmd.type === 'towBack') this.stats.towBacks++;
     }
 
-    if (toRun.length === 1 && toRun[0]!.type === 'towBack') {
+    if (merged.length === 1 && merged[0]!.type === 'towBack') {
       this.system(`A tug pulls ${callsign} back.`);
       return true;
     }
 
-    const phrase = groundReadback(callsign, toRun, ctx);
+    const phrase = groundReadback(callsign, merged, ctx);
     this.pilotSays(callsign, phrase, 500);
     return true;
   }
@@ -611,7 +637,18 @@ export class GroundSession implements GroundSessionApi {
 
   private emitCall(ac: Readonly<GroundAircraft>, what: CallState['what'], hold?: string) {
     const ctx = this.parseContext();
-    const phrase = groundCall(what, { ...ac, hold }, ctx);
+    let phrase = groundCall(what, { ...ac, hold }, ctx);
+    if (
+      what === 'holding' &&
+      hold &&
+      this.map.holds.some((h) => h.id === hold && h.kind === 'intermediate')
+    ) {
+      // Intermediate hold: "holding short of ..." not "holding point ...".
+      phrase = {
+        text: phrase.text.replace(/holding point /i, 'holding short of '),
+        speech: phrase.speech.replace(/holding point /i, 'holding short of '),
+      };
+    }
     this.pilotSays(ac.callsign, phrase, 0, () => {
       if (this.answered.has(ac.callsign)) return false;
       const call = this.pendingCalls.get(ac.callsign);

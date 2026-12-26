@@ -81,7 +81,7 @@ interface Rec {
   heldStop: StopDef | null;
   autoHeld: boolean;
   toldHold: boolean;
-  giveWay: { to: number; meet: P2 | null } | null;
+  giveWay: { to: number; meet: P2 | null; waitClear?: boolean } | null;
   headOnWith: number | null;
   towTarget: number | null;
   vacating: boolean;
@@ -103,6 +103,8 @@ interface Rec {
   backing: boolean;
   /** Pushback: under way, so its whole path is its own. */
   pushing: boolean;
+  /** Contact Tower accepted early: switch to tower when the runway hold is reached. */
+  contactTowerOnHold: boolean;
   drive: GroundDrive | null;
 }
 
@@ -307,6 +309,7 @@ export class GroundSim implements GroundSimApi {
       queuedTaxi: null,
       backing: false,
       pushing: false,
+      contactTowerOnHold: false,
       drive: null,
     };
     this.recs.push(rec);
@@ -620,10 +623,30 @@ export class GroundSim implements GroundSimApi {
         return this.pushbackCommand(rec, cmd.facing);
       case 'sayAgain':
         return { ok: true };
-      case 'contactTower':
+      case 'contactTower': {
         if (rec.ac.kind === 'arrival') return { ok: false, text: 'unable, we are looking for our stand' };
-        rec.ac.comms = 'tower';
-        return { ok: true };
+        if (rec.ac.waiting === 'runwayHold') {
+          rec.ac.comms = 'tower';
+          return { ok: true };
+        }
+        // Taxiing toward a runway hold and close: accept now, switch when it stops there.
+        const goal = rec.goal;
+        const runwayHoldGoal =
+          goal?.kind === 'hold' && this.map.holds.some((h) => h.id === goal.id && h.kind === 'runway');
+        if (runwayHoldGoal && rec.ac.phase === 'taxi') {
+          const holdStop = rec.stops.find((s) => s.mode === 'runway' && s.id === goal.id);
+          const distToGo = holdStop
+            ? holdStop.s - rec.s
+            : rec.goalStopS !== null
+              ? rec.goalStopS - rec.s
+              : Infinity;
+          if (distToGo < 150) {
+            rec.contactTowerOnHold = true;
+            return { ok: true };
+          }
+        }
+        return { ok: false, text: 'unable, we are not at the holding point yet' };
+      }
       case 'holdPosition':
         rec.toldHold = true;
         return { ok: true };
@@ -650,7 +673,16 @@ export class GroundSim implements GroundSimApi {
         const target = this.byCallsign.get(cmd.to);
         if (!target) return { ok: false, text: 'unable' };
         const meet = this.meetingPoint(rec, target);
-        rec.giveWay = { to: target.ac.id, meet };
+        if (!meet) {
+          const otherNoClearance = target.goal === null;
+          const otherPushingClose = target.ac.phase === 'pushback' && dist(target.ac.pos, rec.ac.pos) < 150;
+          if (otherNoClearance || otherPushingClose) {
+            rec.giveWay = { to: target.ac.id, meet: null, waitClear: true };
+            return { ok: true };
+          }
+          return { ok: false, text: "unable, we don't cross their way" };
+        }
+        rec.giveWay = { to: target.ac.id, meet, waitClear: false };
         return { ok: true };
       }
       case 'towBack':
@@ -896,15 +928,38 @@ export class GroundSim implements GroundSimApi {
     return route?.ok ? route.names : [];
   }
 
+  /** Where a taxi clearance given early will start from: nose and heading at the end of the present move. */
+  private queuedOrigin(rec: Rec): { pos: P2; headingDeg: number } {
+    const total = polyLength(rec.trail);
+    if (total < 1 || rec.tugUntil !== null) return { pos: { ...rec.ac.pos }, headingDeg: rec.ac.headingDeg };
+    if (rec.backing) {
+      // The tail leads to the end of the path, the nose stays a length behind it.
+      const pos = pointAt(rec.trail, Math.max(0, total - rec.size.len));
+      return { pos, headingDeg: headingOf(sub(pos, pointAt(rec.trail, total))) };
+    }
+    const pos = pointAt(rec.trail, total);
+    return { pos, headingDeg: headingOf(sub(pos, pointAt(rec.trail, total - 1))) };
+  }
+
   private taxiCommand(rec: Rec, to: TaxiGoal, via: string[], holdShort?: string): GroundResult {
     const ac = rec.ac;
+    const queued =
+      rec.backing || rec.tugUntil !== null || (rec.vacating && !rec.autoHeld && ac.kind === 'arrival');
     // Clearance accepted early: a push in progress or the tug-away wait carries it out.
-    if (rec.backing || rec.tugUntil !== null) {
-      rec.queuedTaxi = { to, via, holdShort };
-      return { ok: true };
-    }
-    // An arrival still rolling off the runway takes its clearance without stopping at the hold line.
-    if (rec.vacating && !rec.autoHeld && ac.kind === 'arrival') {
+    // Also an arrival still rolling off the runway takes its clearance without stopping at the hold line.
+    if (queued) {
+      if (to.kind === 'stand') {
+        const stand = this.standOf(to.id);
+        if (!stand) return { ok: false, text: `unable, there is no stand ${to.id}` };
+        const taken = this.recs.some((r) => r !== rec && r.ac.stand === to.id);
+        if (taken) return { ok: false, text: `unable, stand ${to.id} is occupied` };
+        if (rec.size.span > stand.maxSpan)
+          return { ok: false, text: `unable, stand ${to.id} is too small for us` };
+      }
+      // Check taxiway names / route now. From a pushback, use the end of the push path.
+      const origin = this.queuedOrigin(rec);
+      const route = taxiRoute(this.map, origin, { to, via, holdShort }, this.runways);
+      if (!route.ok) return { ok: false, text: route.text };
       rec.queuedTaxi = { to, via, holdShort };
       return { ok: true };
     }
@@ -977,6 +1032,7 @@ export class GroundSim implements GroundSimApi {
     rec.vacating = false;
     rec.towTarget = null;
     rec.holdingCalledS = null;
+    rec.contactTowerOnHold = false;
     ac.goal = to;
     ac.via = [...via];
     ac.holdShort = holdShort ?? null;
@@ -1012,6 +1068,7 @@ export class GroundSim implements GroundSimApi {
     rec.goalStopS = null;
     rec.stops = [];
     rec.vacating = false;
+    rec.contactTowerOnHold = false;
     ac.goal = null;
     ac.holdShort = null;
     ac.waiting = null;
@@ -1265,15 +1322,23 @@ export class GroundSim implements GroundSimApi {
       if (rec.engineCallAt !== null && this.now >= rec.engineCallAt) {
         rec.engineCallAt = null;
         const stand = this.standOf(ac.stand ?? '');
-        events.push({ type: 'call', ac, what: stand?.pushback ? 'pushback' : 'taxi' });
+        // Not when it was told already, while the engines were starting.
+        if (ac.phase === 'parked')
+          events.push({ type: 'call', ac, what: stand?.pushback ? 'pushback' : 'taxi' });
       }
       if (rec.tugUntil !== null && this.now >= rec.tugUntil) {
         rec.tugUntil = null;
-        events.push({ type: 'call', ac, what: 'taxi' });
         if (rec.queuedTaxi) {
           const q = rec.queuedTaxi;
           rec.queuedTaxi = null;
-          this.taxiCommand(rec, q.to, q.via, q.holdShort);
+          const res = this.taxiCommand(rec, q.to, q.via, q.holdShort);
+          if (!res.ok) {
+            // Clearance no longer works: ask for a new one.
+            events.push({ type: 'call', ac, what: 'taxi' });
+          }
+          // Success: no 'taxi' call, the aircraft just goes.
+        } else {
+          events.push({ type: 'call', ac, what: 'taxi' });
         }
       }
     }
@@ -1335,6 +1400,17 @@ export class GroundSim implements GroundSimApi {
         const meet = this.headOnMeet(a, b);
         const key = this.pairKey(a.ac.id, b.ac.id);
         if (!meet) continue;
+
+        const aHeld = a.rec.toldHold || a.rec.heldStop !== null || a.rec.autoHeld;
+        const bHeld = b.rec.toldHold || b.rec.heldStop !== null || b.rec.autoHeld;
+        if (aHeld || bHeld) {
+          // A held aircraft facing another: no head-on event until both would need to move.
+          // The one that moves stops 40 m before it as traffic.
+          if (!aHeld) this.applyCap(cons.get(a.ac.id)!, Math.max(0, meet.da - 40), 'traffic', b.ac.id);
+          if (!bHeld) this.applyCap(cons.get(b.ac.id)!, Math.max(0, meet.db - 40), 'traffic', a.ac.id);
+          continue;
+        }
+
         a.rec.headOnWith = b.ac.id;
         b.rec.headOnWith = a.ac.id;
         headPairs.add(key);
@@ -1425,12 +1501,25 @@ export class GroundSim implements GroundSimApi {
       if (!rec.giveWay) continue;
       const target = byId.get(rec.giveWay.to);
       const c = cons.get(rec.ac.id)!;
-      if (!target || target.ac.phase === 'parked' || !this.targetComesTo(target, rec.giveWay.meet)) {
+      if (!target || target.ac.phase === 'parked') {
         rec.giveWay = null;
         continue;
       }
       if (!rec.giveWay.meet) {
+        if (rec.giveWay.waitClear) {
+          // No crossing: hold until the other has gone 60 m away.
+          if (dist(rec.ac.pos, target.ac.pos) >= 60) {
+            rec.giveWay = null;
+            continue;
+          }
+          this.applyCap(c, 0, 'giveWay', target.ac.id);
+          continue;
+        }
         this.applyCap(c, 0, 'giveWay', target.ac.id);
+        continue;
+      }
+      if (!this.targetComesTo(target, rec.giveWay.meet)) {
+        rec.giveWay = null;
         continue;
       }
       const at = this.distanceToPoint(s, rec.giveWay.meet);
@@ -1512,7 +1601,10 @@ export class GroundSim implements GroundSimApi {
         rec.heldStop = reach;
         ac.waiting = 'runwayHold';
         ac.waitingFor = null;
-        if (rec.holdingCalledS !== reach.s) {
+        if (rec.contactTowerOnHold) {
+          ac.comms = 'tower';
+          rec.contactTowerOnHold = false;
+        } else if (rec.holdingCalledS !== reach.s) {
           rec.holdingCalledS = reach.s;
           events.push({ type: 'call', ac, what: 'holding' });
         }
@@ -1525,6 +1617,11 @@ export class GroundSim implements GroundSimApi {
         rec.heldStop = reach;
         ac.waiting = 'clearance';
         ac.waitingFor = null;
+        const hold = this.map.holds.find((h) => h.id === reach.id);
+        if (hold && rec.holdingCalledS !== reach.s) {
+          rec.holdingCalledS = reach.s;
+          events.push({ type: 'call', ac, what: 'holding' });
+        }
       }
       rec.speed = 0;
       this.refresh(rec);
@@ -1539,11 +1636,13 @@ export class GroundSim implements GroundSimApi {
         if (rec.queuedTaxi) {
           const q = rec.queuedTaxi;
           rec.queuedTaxi = null;
-          rec.vacating = false;
-          if (this.taxiCommand(rec, q.to, q.via, q.holdShort).ok) {
+          const res = this.taxiCommand(rec, q.to, q.via, q.holdShort);
+          if (res.ok) {
+            rec.vacating = false;
             rec.vacatedCall = true;
             continue;
           }
+          // Failed at start moment: fall through and ask for a new clearance.
         }
         rec.vacatedCall = true;
         rec.autoHeld = true;
@@ -1568,9 +1667,11 @@ export class GroundSim implements GroundSimApi {
     for (const rec of this.recs) {
       const ac = rec.ac;
       const hasWay = ac.phase === 'taxi' || ac.phase === 'vacating' ? ac.ahead.length > 0 : false;
-      if (hasWay && ac.speedKt < 0.05 && ac.waiting !== null) {
+      if (ac.speedKt < 0.05 && ac.waiting !== null) {
         if (ac.stoppedAt === null) ac.stoppedAt = this.now;
-      } else if (ac.speedKt >= 0.05 || !hasWay) ac.stoppedAt = null;
+      } else if (ac.speedKt >= 0.05 || !hasWay) {
+        ac.stoppedAt = null;
+      }
     }
     for (const rec of this.dead) this.remove(rec.ac.callsign);
     this.dead.length = 0;

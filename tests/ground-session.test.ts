@@ -423,4 +423,103 @@ describe('GroundSession', () => {
     s.partial(null);
     expect(s.heard).toBe(null);
   });
+
+  it('radio blocking is on in pro mode only', () => {
+    const pro = makeSession(new FakeWorld(), { mode: 'pro' });
+    const beg = makeSession(new FakeWorld(), { mode: 'beginner' });
+    expect(pro.radio.blocking).toBe(true);
+    expect(beg.radio.blocking).toBe(false);
+  });
+
+  it('say again does not cancel the reminder for an unanswered call', async () => {
+    const world = new FakeWorld();
+    const pilot = mkAc({
+      id: 1,
+      callsign: 'THY3HM',
+      kind: 'departure',
+      phase: 'parked',
+      waiting: 'clearance',
+    });
+    world.aircraft = [pilot];
+    world.pushEvent({ type: 'call', ac: pilot, what: 'clearance' });
+    const s = makeSession(world);
+    tick(s, 1);
+    await drain(s);
+    expect(s.log.filter((e) => e.kind === 'pilot' && e.callsign === 'THY3HM').length).toBe(1);
+
+    s.select('THY3HM');
+    s.transmit('say again', 'typed');
+    await drain(s);
+
+    // After 60s the reminder should still come (say again did not answer it).
+    tick(s, 130);
+    await drain(s);
+    const calls = s.log.filter((e) => e.kind === 'pilot' && e.callsign === 'THY3HM');
+    // initial + "I say again" + reminder
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('hold short with taxi in one transmission applies taxi and keeps the hold', async () => {
+    const world = new FakeWorld();
+    const pilot = mkAc({
+      id: 1,
+      callsign: 'THY3HM',
+      kind: 'arrival',
+      phase: 'taxi',
+      waiting: 'clearance',
+      stand: 'D4',
+      pos: { x: 200, z: 700 },
+    });
+    world.aircraft = [pilot];
+    const s = makeSession(world);
+    s.select('THY3HM');
+
+    s.transmit('hold short of P2 taxi to holding point L via F P', 'typed');
+    await drain(s);
+
+    const taxi = world.commands.find((c) => c.cmd.type === 'taxi');
+    expect(taxi).toBeTruthy();
+    if (taxi && taxi.cmd.type === 'taxi') {
+      expect(taxi.cmd.to).toEqual({ kind: 'hold', id: 'L' });
+      expect(taxi.cmd.holdShort).toBe('P2');
+    }
+  });
+
+  it('runway hold waiting does not count after contact tower', () => {
+    const world = new FakeWorld();
+    const a = mkAc({ id: 1, callsign: 'A1', kind: 'departure', waiting: 'runwayHold', comms: 'ground' });
+    world.aircraft = [a];
+    const s = makeSession(world, { mode: 'pro' });
+    tick(s, 50); // 25s
+    const before = s.stats.waitedS;
+    expect(before).toBeGreaterThan(0);
+    a.comms = 'tower';
+    const mid = s.stats.waitedS;
+    tick(s, 50);
+    expect(s.stats.waitedS).toBe(mid);
+  });
+
+  it('unknown callsign does not change the phraseology score', () => {
+    const world = new FakeWorld();
+    world.aircraft = [mkAc({ id: 1, callsign: 'THY3HM' })];
+    const s = makeSession(world);
+    s.transmit('DLH999 taxi to stand D4', 'typed');
+    expect(s.stats.phraseCount).toBe(0);
+    expect(s.stats.phraseSum).toBe(0);
+  });
+
+  it('holding call at an intermediate hold says holding short of', async () => {
+    const world = new FakeWorld();
+    const pilot = mkAc({ id: 1, callsign: 'THY3HM', kind: 'arrival', phase: 'taxi', waiting: 'clearance' });
+    pilot.goal = { kind: 'hold', id: 'P2' };
+    world.aircraft = [pilot];
+    world.pushEvent({ type: 'call', ac: pilot, what: 'holding' });
+    const s = makeSession(world);
+    tick(s, 1);
+    await drain(s);
+    const calls = s.log.filter((e) => e.kind === 'pilot');
+    expect(calls.length).toBe(1);
+    expect(calls[0]!.text.toLowerCase()).toContain('holding short of');
+    expect(calls[0]!.text).toContain('Papa 2');
+  });
 });

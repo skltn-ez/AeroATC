@@ -542,3 +542,189 @@ test('soak: twelve aircraft, departures to holds, seeds 1 to 5, 20 minutes, no o
     expect(added).toBe(12);
   }
 }, 180000);
+
+test('contactTower only at a runway hold, or close on the way to it', () => {
+  const sim = fresh();
+  const ac = sim.add({ callsign: 'CT1', type: 'AT72', kind: 'departure', stand: 'D1' });
+  sim.command('CT1', { type: 'clearance' });
+  sim.command('CT1', { type: 'startup' });
+  runUntil(sim, () => false, 82);
+  expect(sim.command('CT1', { type: 'contactTower' })).toEqual({
+    ok: false,
+    text: 'unable, we are not at the holding point yet',
+  });
+  expect(sim.command('CT1', { type: 'taxi', to: { kind: 'hold', id: 'C' }, via: [] })).toEqual({ ok: true });
+  // Far from the hold: still refused.
+  expect(sim.command('CT1', { type: 'contactTower' })).toEqual({
+    ok: false,
+    text: 'unable, we are not at the holding point yet',
+  });
+  // Close to the hold: accepted early, frequency changes when it stops there.
+  let acceptedEarly = false;
+  for (let i = 0; i < 3000 && ac.waiting !== 'runwayHold'; i++) {
+    sim.step();
+    if (!acceptedEarly) {
+      const r = sim.command('CT1', { type: 'contactTower' });
+      if (r.ok) acceptedEarly = true;
+    }
+  }
+  expect(acceptedEarly).toBe(true);
+  expect(ac.waiting).toBe('runwayHold');
+  expect(ac.comms).toBe('tower');
+});
+
+test('contactTower at a runway hold switches to tower', () => {
+  const sim = fresh();
+  const ac = sim.add({ callsign: 'CT2', type: 'AT72', kind: 'departure', stand: 'D1' });
+  sim.command('CT2', { type: 'clearance' });
+  sim.command('CT2', { type: 'startup' });
+  runUntil(sim, () => false, 82);
+  sim.command('CT2', { type: 'taxi', to: { kind: 'hold', id: 'C' }, via: [] });
+  runUntil(sim, () => ac.waiting === 'runwayHold');
+  expect(sim.command('CT2', { type: 'contactTower' })).toEqual({ ok: true });
+  expect(ac.comms).toBe('tower');
+});
+
+test('queued taxi during pushback is validated at once', () => {
+  const sim = fresh();
+  const pbStand = map.stands.find((s) => s.pushback && !s.unused && s.maxSpan >= 36)!;
+  const blockStand = map.stands.find((s) => !s.unused && s.id !== pbStand.id && s.maxSpan >= 36)!;
+  sim.add({ callsign: 'Q1', type: 'A320', kind: 'departure', stand: pbStand.id });
+  sim.command('Q1', { type: 'clearance' });
+  sim.command('Q1', { type: 'startup' });
+  runUntil(sim, () => false, 200);
+  sim.add({ callsign: 'BLOCK', type: 'A320', kind: 'departure', stand: blockStand.id });
+  const pb = sim.command('Q1', { type: 'pushback', facing: 'south' });
+  const okPb = pb.ok ? pb : sim.command('Q1', { type: 'pushback', facing: 'north' });
+  expect(okPb.ok).toBe(true);
+  expect(sim.command('Q1', { type: 'taxi', to: { kind: 'stand', id: blockStand.id }, via: [] })).toEqual({
+    ok: false,
+    text: `unable, stand ${blockStand.id} is occupied`,
+  });
+  expect(sim.command('Q1', { type: 'taxi', to: { kind: 'stand', id: 'NOPE' }, via: [] })).toEqual({
+    ok: false,
+    text: 'unable, there is no stand NOPE',
+  });
+  expect(sim.command('Q1', { type: 'taxi', to: { kind: 'hold', id: 'L' }, via: ['ZZ'] })).toEqual({
+    ok: false,
+    text: 'unable, there is no taxiway ZZ',
+  });
+});
+
+test('giveWay refuses when ways do not meet and the other has a clearance', () => {
+  const sim = fresh();
+  sim.add({
+    callsign: 'GW1',
+    type: 'A320',
+    kind: 'departure',
+    at: { pos: { x: -120, z: -395 }, headingDeg: 201 },
+  });
+  sim.add({
+    callsign: 'GW2',
+    type: 'A320',
+    kind: 'departure',
+    at: { pos: { x: 68, z: -1023 }, headingDeg: 21 },
+  });
+  expect(sim.command('GW2', { type: 'taxi', to: { kind: 'stand', id: 'N1' }, via: [] })).toEqual({
+    ok: true,
+  });
+  expect(sim.command('GW1', { type: 'taxi', to: { kind: 'stand', id: '5' }, via: [] })).toEqual({ ok: true });
+  expect(sim.command('GW1', { type: 'giveWay', to: 'GW2' })).toEqual({
+    ok: false,
+    text: "unable, we don't cross their way",
+  });
+});
+
+test('giveWay with no crossing waits when the other has no clearance, then releases when away', () => {
+  const sim = fresh();
+  // A will taxi; B is close but has no route (no clearance).
+  const a = sim.add({
+    callsign: 'GWA',
+    type: 'A320',
+    kind: 'departure',
+    at: { pos: { x: -151, z: -309 }, headingDeg: 21 },
+  });
+  sim.add({
+    callsign: 'GWB',
+    type: 'A320',
+    kind: 'departure',
+    at: { pos: { x: -140, z: -320 }, headingDeg: 201 },
+  });
+  expect(sim.command('GWA', { type: 'taxi', to: { kind: 'stand', id: 'N1' }, via: [] })).toEqual({
+    ok: true,
+  });
+  const r = sim.command('GWA', { type: 'giveWay', to: 'GWB' });
+  expect(r).toEqual({ ok: true });
+  runUntil(sim, () => false, 40);
+  expect(a.speedKt).toBeLessThan(1);
+  // Once the other one is gone it goes on by itself.
+  sim.remove('GWB');
+  runUntil(sim, () => a.speedKt > 1, 4000);
+  expect(a.speedKt).toBeGreaterThan(0);
+});
+
+test('after a tow-back the aircraft keeps stoppedAt while waiting for clearance', () => {
+  const sim = fresh();
+  const a = sim.add({
+    callsign: 'TW1',
+    type: 'A320',
+    kind: 'departure',
+    at: { pos: { x: -140, z: -350 }, headingDeg: 21 },
+  });
+  sim.add({
+    callsign: 'TW2',
+    type: 'A320',
+    kind: 'departure',
+    at: { pos: { x: -120, z: -395 }, headingDeg: 201 },
+  });
+  sim.command('TW1', { type: 'taxi', to: { kind: 'stand', id: 'N1' }, via: [] });
+  sim.command('TW2', { type: 'taxi', to: { kind: 'stand', id: '5' }, via: [] });
+  runUntil(sim, () => a.waiting === 'headOn');
+  expect(sim.command('TW1', { type: 'towBack' })).toEqual({ ok: true });
+  runUntil(sim, () => a.phase === 'taxi');
+  expect(a.waiting).toBe('clearance');
+  runUntil(sim, () => false, 20);
+  expect(a.stoppedAt).not.toBeNull();
+});
+
+test('a held aircraft facing traffic does not trigger head-on until it continues', () => {
+  const sim = fresh();
+  sim.add({
+    callsign: 'HH1',
+    type: 'A320',
+    kind: 'departure',
+    at: { pos: { x: -140, z: -350 }, headingDeg: 21 },
+  });
+  const b = sim.add({
+    callsign: 'HH2',
+    type: 'A320',
+    kind: 'departure',
+    at: { pos: { x: -120, z: -395 }, headingDeg: 201 },
+  });
+  sim.command('HH1', { type: 'taxi', to: { kind: 'stand', id: 'N1' }, via: [] });
+  sim.command('HH2', { type: 'taxi', to: { kind: 'stand', id: '5' }, via: [] });
+  // Hold A before they meet.
+  sim.command('HH1', { type: 'holdPosition' });
+  let headOn = 0;
+  for (let i = 0; i < 400; i++) for (const e of sim.step()) if (e.type === 'headOn') headOn++;
+  expect(headOn).toBe(0);
+  expect(b.speedKt).toBeLessThan(1);
+  // Once A continues, normal head-on rule applies.
+  sim.command('HH1', { type: 'continueTaxi' });
+  for (let i = 0; i < 400; i++) for (const e of sim.step()) if (e.type === 'headOn') headOn++;
+  expect(headOn).toBe(1);
+});
+
+test('stopping at an intermediate hold as goal reports holding short', () => {
+  const sim = fresh();
+  const ac = sim.add({
+    callsign: 'IH1',
+    type: 'A320',
+    kind: 'departure',
+    at: { pos: { x: -151, z: -309 }, headingDeg: 21 },
+  });
+  expect(sim.command('IH1', { type: 'taxi', to: { kind: 'hold', id: 'P2' }, via: [] })).toEqual({ ok: true });
+  const events = runUntil(sim, (ev) => ev.some((e) => e.type === 'call' && e.what === 'holding'));
+  expect(events.some((e) => e.type === 'call' && e.what === 'holding')).toBe(true);
+  expect(ac.waiting).toBe('clearance');
+});
