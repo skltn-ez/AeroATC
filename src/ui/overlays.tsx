@@ -74,7 +74,11 @@ const TABS = [
     hint: `Start here: guide arrivals onto the ${approachName(runwayById(AIRPORT, AIRPORT.config.landing))}, one short lesson at a time.`,
   },
   { id: 'tower', label: 'Tower', hint: 'Clear aircraft to land and take off, from the tower cab.' },
-  { id: 'ground', label: 'Ground', hint: 'Look at the airport from above. Playing Ground comes later.' },
+  {
+    id: 'ground',
+    label: 'Ground',
+    hint: 'Taxi arrivals to their stands and departures to the runway, seen from above.',
+  },
   {
     id: 'free',
     label: 'Free play',
@@ -266,8 +270,8 @@ export function Menu({
             <h2>Ground</h2>
             <div class="cards">
               <button type="button" class="card" onClick={onGround}>
-                <b>Kathmandu ground map</b>
-                <span>Taxiways, holding points and stands, with a route check. View only.</span>
+                <b>Kathmandu Ground</b>
+                <span>Play Kathmandu Ground (Beginner or Professional), or look around the map.</span>
               </button>
             </div>
           </>

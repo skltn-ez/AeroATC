@@ -344,7 +344,6 @@ function MapViewer({ onPlay, onClose }: { onPlay: (mode: 'beginner' | 'pro') => 
           <h1 class="brand-name" style="margin:0">
             Kathmandu ground map
           </h1>
-          <span class="chip ground-chip">PREVIEW · VIEW ONLY</span>
         </div>
         <span class="dim">
           {MAP.json.finished ? 'With the expansion finished' : `Airport as of ${formatDate(MAP.json.date)}`}
