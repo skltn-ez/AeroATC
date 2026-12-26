@@ -9,6 +9,7 @@ import {
   type DrawScope,
   type HitMap,
 } from '../common';
+import { drawRose, hdg3, roseLayout } from '../headings';
 
 const C = {
   ring: '#1A2638',
@@ -166,6 +167,19 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
   const pos = new Map<number, Vec>();
   for (const ac of sim.aircraft.filter(onRadar)) pos.set(ac.id, S(smoothPos(ac, scene.tickFraction, TICK)));
 
+  if (scene.showHeadings) {
+    const sel = scene.selectedId !== null ? sim.byId(scene.selectedId) : undefined;
+    const selPos = sel ? pos.get(sel.id) : undefined;
+    const rose = roseLayout(view, o, selPos ?? null);
+    drawRose(
+      ctx,
+      rose,
+      sel && selPos ? sel.hdg : null,
+      { ring: '#3A4D6B', text: '#8B97AB', heading: C.blue },
+      MONO,
+    );
+  }
+
   // intent lines
   if (scene.showIntent) {
     ctx.setLineDash([3, 4]);
@@ -308,7 +322,8 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
       ac.callsign +
       (ac.priority ? ` ${priorityTag(ac.priority)}` : '') +
       (mine && scene.isNew(ac.callsign) ? ' •' : '');
-    const line2 = dataLine(ac, mine);
+    const line2Base = dataLine(ac, mine);
+    const line2 = scene.showHeadings && line2Base !== 'LANDED' ? `${line2Base} ${hdg3(ac.hdg)}°` : line2Base;
     ctx.font = `700 12px ${MONO}`;
     const w1 = ctx.measureText(line1 + (selected ? `  ${ac.type}` : '')).width;
     ctx.font = `11px ${MONO}`;

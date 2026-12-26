@@ -14,6 +14,7 @@ interface DcbProps {
   setDcb: (d: RealisticOptions) => void;
   onCycleRange: () => void;
   onRecenter: () => void;
+  onToggleHeadings: () => void;
   onModern: () => void;
   onSettings: () => void;
   onLearn: () => void;
@@ -41,6 +42,7 @@ export function RealisticDcb({
   setDcb,
   onCycleRange,
   onRecenter,
+  onToggleHeadings,
   onModern,
   onSettings,
   onLearn,
@@ -64,6 +66,12 @@ export function RealisticDcb({
         () => session.selectedId !== null && session.toggleHalo(session.selectedId),
         session.selectedId !== null && session.halos.has(session.selectedId),
         '3 NM separation ring around the selected aircraft (key H)',
+      )}
+      {B(
+        'HDG',
+        onToggleHeadings,
+        session.settings.showHeadings,
+        'Compass rose and headings in the data blocks (key C)',
       )}
       {B(`BRITE\n${Math.round(dcb.brite * 100)}`, () =>
         setDcb({ ...dcb, brite: dcb.brite <= 0.5 ? 1 : dcb.brite - 0.25 }),

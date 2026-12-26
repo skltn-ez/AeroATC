@@ -327,7 +327,7 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
     </label>
   );
   const toggle = (
-    key: 'voice' | 'radioFx' | 'showTrails' | 'showIntent' | 'autoCab',
+    key: 'voice' | 'radioFx' | 'showTrails' | 'showIntent' | 'showHeadings' | 'autoCab',
     label: string,
     hint?: string,
   ) => (
@@ -510,6 +510,11 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
           'showIntent',
           'Intent lines',
           'Dashed line showing each cleared heading or route (Modern display).',
+        )}
+        {toggle(
+          'showHeadings',
+          'Headings',
+          'Compass rose around the selected aircraft, or the airport, and headings in the data blocks (key C).',
         )}
 
         <div style="display:flex;justify-content:flex-end">

@@ -610,7 +610,8 @@ function Approach() {
         <dt>Radar vectors</dt>
         <dd>
           Headings, levels and speeds you give to steer aircraft, instead of letting them fly a published
-          route.
+          route. Press <kbd>C</kbd> (or the Headings button) for a compass rose around the selected aircraft,
+          to read off the heading to give.
         </dd>
         <dt>Initial approach fix (IAF)</dt>
         <dd>

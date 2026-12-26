@@ -15,10 +15,19 @@ interface Props {
   range: number;
   recenter: number;
   onCycleRange: () => void;
+  onToggleHeadings: () => void;
 }
 
 /** The radar canvas. Owns the frame loop: advances the session, then draws. */
-export function ScopeView({ session, realistic, dcb, range, recenter, onCycleRange }: Props) {
+export function ScopeView({
+  session,
+  realistic,
+  dcb,
+  range,
+  recenter,
+  onCycleRange,
+  onToggleHeadings,
+}: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const view = useRef<View>({ cx: 0, cy: 2, scale: 8, w: 800, h: 600 });
   const hit = useRef<HitMap>({ targets: [], labels: [] });
@@ -56,6 +65,7 @@ export function ScopeView({ session, realistic, dcb, range, recenter, onCycleRan
         showTrails: st.showTrails,
         showIntent: st.showIntent && (s.mode === 'beginner' || !real),
         showConflicts: s.mode === 'beginner' || !real,
+        showHeadings: st.showHeadings,
         isNew: (cs) => !s.wasContacted(cs),
         guide: s.finished ? undefined : s.lesson?.guide,
         halos: s.halos,
@@ -175,6 +185,15 @@ export function ScopeView({ session, realistic, dcb, range, recenter, onCycleRan
               title="3 NM separation ring around the selected aircraft (key H)"
             >
               Halo <kbd>H</kbd>
+            </button>
+            <button
+              type="button"
+              class="chipbtn"
+              aria-pressed={session.settings.showHeadings}
+              onClick={onToggleHeadings}
+              title="Compass rose around the selected aircraft, or the airport, and headings in the data blocks (key C)"
+            >
+              Headings <kbd>C</kbd>
             </button>
             <span class="chipbtn">QNH {session.sim.qnh}</span>
             <span class="chipbtn">

@@ -126,10 +126,10 @@ export function App() {
       if (text) session.transmit(text, 'voice', blocked);
     });
   };
-  const live = useRef({ pttDown, pttUp, session });
-  live.current = { pttDown, pttUp, session };
+  const live = useRef({ pttDown, pttUp, session, patch });
+  live.current = { pttDown, pttUp, session, patch };
 
-  // Keyboard: PTT key (hold), Enter to type, Escape to deselect, H for a halo on the selected aircraft.
+  // Keyboard: PTT key (hold), Enter to type, Escape to deselect, H for a halo, C for headings.
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       const { session: s, pttDown: d } = live.current;
@@ -144,6 +144,15 @@ export function App() {
       } else if (e.key === 'Escape') s.select(null);
       else if ((e.key === 'h' || e.key === 'H') && s.selectedId !== null && s.scenario.view !== 'tower')
         s.toggleHalo(s.selectedId);
+      else if (
+        (e.key === 'c' || e.key === 'C') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat &&
+        s.scenario.view !== 'tower'
+      )
+        live.current.patch({ showHeadings: !settingsRef.current.showHeadings });
     };
     const up = (e: KeyboardEvent) => {
       if (e.code === settingsRef.current.pttKey) live.current.pttUp();
@@ -349,6 +358,7 @@ function Game(p: GameProps) {
           setDcb={p.setDcb}
           onCycleRange={p.onCycleRange}
           onRecenter={p.onRecenter}
+          onToggleHeadings={() => p.patch({ showHeadings: !settings.showHeadings })}
           onModern={() => p.patch({ display: 'modern' })}
           onSettings={() => p.setShowSettings(true)}
           onLearn={p.onLearn}
@@ -390,6 +400,7 @@ function Game(p: GameProps) {
               range={p.range}
               recenter={p.recenter}
               onCycleRange={p.onCycleRange}
+              onToggleHeadings={() => p.patch({ showHeadings: !settings.showHeadings })}
             />
           )}
           {realistic && (

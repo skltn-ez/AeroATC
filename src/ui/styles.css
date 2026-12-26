@@ -270,6 +270,10 @@ button {
   background: rgba(13, 20, 34, 0.85);
   color: var(--text2);
 }
+.scope-tools .chipbtn[aria-pressed='true'] {
+  border-color: #5cc8ff;
+  color: #9adcff;
+}
 .strips {
   display: flex;
   flex-direction: column;

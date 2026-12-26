@@ -17,6 +17,8 @@ export interface Settings {
   freeRate: number;
   showTrails: boolean;
   showIntent: boolean;
+  /** Radar: compass rose and headings in the data blocks. */
+  showHeadings: boolean;
   /** KeyboardEvent.code of the push-to-talk key. */
   pttKey: string;
   /** Tower view graphics; auto picks by measured frame time. */
@@ -41,6 +43,7 @@ export const DEFAULT_SETTINGS: Settings = {
   freeRate: 12,
   showTrails: true,
   showIntent: true,
+  showHeadings: false,
   pttKey: 'Space',
   graphics: 'auto',
   menuSound: false,

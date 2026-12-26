@@ -10,6 +10,7 @@ import {
   type Scene,
   type View,
 } from '../common';
+import { drawRose, hdg3, roseLayout } from '../headings';
 import type { Airport } from '../../core';
 
 export interface RealisticOptions {
@@ -26,7 +27,7 @@ const MONO = "'Atkinson Hyperlegible Mono Variable', 'Atkinson Hyperlegible Mono
 const SWEEP = 4; // seconds between position updates, like a real approach radar
 
 /** Per-aircraft positions frozen at the last sweep. */
-const shown = new Map<number, { pos: Vec; alt: number; gs: number; history: Vec[] }>();
+const shown = new Map<number, { pos: Vec; alt: number; gs: number; hdg: number; history: Vec[] }>();
 let lastSweep = -1;
 let lastSim: unknown = null;
 
@@ -60,7 +61,7 @@ export function drawRealistic(
       alive.add(ac.id);
       const prev = shown.get(ac.id);
       const history = prev ? [prev.pos, ...prev.history].slice(0, 5) : [];
-      shown.set(ac.id, { pos: { ...ac.pos }, alt: ac.alt, gs: ac.gs, history });
+      shown.set(ac.id, { pos: { ...ac.pos }, alt: ac.alt, gs: ac.gs, hdg: ac.hdg, history });
     }
     for (const id of shown.keys()) if (!alive.has(id)) shown.delete(id);
   }
@@ -132,6 +133,19 @@ export function drawRealistic(
       const s = S(pos);
       ctx.fillText(`+${name}`, s.x - 3, s.y + 3);
     }
+  }
+
+  if (scene.showHeadings) {
+    const sel = scene.selectedId !== null ? sim.byId(scene.selectedId) : null;
+    const selShown = sel ? shown.get(sel.id) : undefined;
+    const rose = roseLayout(view, c, selShown ? S(selShown.pos) : null);
+    drawRose(
+      ctx,
+      rose,
+      selShown ? selShown.hdg : null,
+      { ring: '#5A5A5A', text: '#9A9A9A', heading: '#FFFF60' },
+      MONO,
+    );
   }
 
   const { loss } = conflictIds(sim.conflicts);
@@ -207,7 +221,7 @@ export function drawRealistic(
       ac.callsign +
       (ac.priority ? ` ${priorityTag(ac.priority)}` : '') +
       (scene.isNew(ac.callsign) && ac.comms === 'app' ? '*' : '');
-    const l2 = `${fl3(s.alt)} ${String(Math.round(s.gs / 10)).padStart(2, '0')}${ac.nav.mode === 'loc' ? ' I' : ''}`;
+    const l2 = `${fl3(s.alt)} ${String(Math.round(s.gs / 10)).padStart(2, '0')}${ac.nav.mode === 'loc' ? ' I' : ''}${scene.showHeadings ? ` H${hdg3(s.hdg)}` : ''}`;
     const w = Math.max(ctx.measureText(l1).width, ctx.measureText(l2).width);
     const bx = lead[0]! < -0.1 ? lx - w - 2 : lx + 2;
     const by = lead[1]! > 0.1 ? ly + size : ly - size - 2;

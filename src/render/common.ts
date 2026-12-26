@@ -52,6 +52,7 @@ export interface Scene {
   showTrails: boolean;
   showIntent: boolean;
   showConflicts: boolean;
+  showHeadings: boolean;
   /** Callsigns the player has not answered yet (check-in pending). */
   isNew: (callsign: string) => boolean;
   /** Lessons: a path to fly (NM), with labels along it. */
