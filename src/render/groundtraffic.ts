@@ -1,0 +1,439 @@
+/**
+ * Live ground traffic overlay: drawn on a transparent canvas above GroundMapView every frame.
+ * Pure label/picking helpers first (no DOM), then the canvas renderer.
+ */
+import type { Airport } from '../core';
+import { sizeFor } from '../core/aircraft/size';
+import type { P2 } from '../core/ground/graph';
+import type { GroundAircraft, WaitReason } from '../core/ground/types';
+import { detailAt, toPx, toRunway, type Detail, type MapFrame } from './groundmap';
+import { drawPlane } from './planform';
+
+export interface TrafficScene {
+  ap: Pick<Airport, 'config' | 'runways'>;
+  frame: MapFrame;
+  aircraft: readonly Readonly<GroundAircraft>[];
+  selected: string | null;
+  /** A route being built by the player. */
+  draft?: readonly P2[] | null;
+  draftOk?: boolean;
+  time: number;
+}
+
+export type LabelTone = 'normal' | 'warn' | 'alert';
+
+export interface TrafficLabel {
+  lines: string[];
+  tone: LabelTone;
+}
+
+export interface LabelItem {
+  id: string;
+  /** Anchor point in canvas pixels (aircraft nose). */
+  ax: number;
+  ay: number;
+  w: number;
+  h: number;
+}
+
+export interface LabelBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const FONT = '"Atkinson Hyperlegible Mono Variable", ui-monospace, monospace';
+const FONT_PX = 11;
+const LINE_H = 13;
+const PAD_X = 6;
+const PAD_Y = 4;
+const LABEL_GAP = 3;
+const CANVAS_PAD = 2;
+const MAX_TETHER_PX = 110;
+const PICK_RADIUS_PX = 14;
+
+function waitText(reason: WaitReason, waitingFor: string | null): string {
+  switch (reason) {
+    case 'clearance':
+      return 'waiting for you';
+    case 'told':
+      return 'holding, told to';
+    case 'runwayHold':
+      return 'at the runway hold';
+    case 'traffic':
+      return waitingFor ? `behind ${waitingFor}` : 'behind traffic';
+    case 'giveWay':
+      return waitingFor ? `giving way to ${waitingFor}` : 'giving way';
+    case 'headOn':
+      return waitingFor ? `HEAD-ON with ${waitingFor}` : 'HEAD-ON';
+  }
+}
+
+function waitTone(reason: WaitReason | null): LabelTone {
+  if (reason === 'headOn') return 'alert';
+  if (reason === 'clearance') return 'warn';
+  return 'normal';
+}
+
+/** Format an aircraft's data-block lines and border tone. */
+export function trafficLabel(ac: Readonly<GroundAircraft>, detail: Detail = 'near'): TrafficLabel {
+  const tone = waitTone(ac.waiting);
+  const lines: string[] = [ac.callsign];
+  if (detail !== 'far') {
+    const kind = ac.kind === 'arrival' ? 'ARR' : 'DEP';
+    const target = ac.goal?.id ?? ac.stand ?? '?';
+    lines.push(`${kind} ${ac.type} \u2192 ${target}`);
+  }
+  if (ac.waiting !== null && (detail !== 'far' || ac.waiting === 'headOn' || ac.waiting === 'clearance')) {
+    lines.push(waitText(ac.waiting, ac.waitingFor));
+  }
+  return { lines, tone };
+}
+
+function boxesOverlap(a: LabelBox, b: LabelBox, gap: number): boolean {
+  return a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+}
+
+function clampToCanvas(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  cw: number,
+  ch: number,
+): { x: number; y: number } {
+  const maxX = Math.max(CANVAS_PAD, cw - w - CANVAS_PAD);
+  const maxY = Math.max(CANVAS_PAD, ch - h - CANVAS_PAD);
+  return {
+    x: Math.max(CANVAS_PAD, Math.min(maxX, x)),
+    y: Math.max(CANVAS_PAD, Math.min(maxY, y)),
+  };
+}
+
+function insideCanvas(b: LabelBox, cw: number, ch: number): boolean {
+  return b.x >= 0 && b.y >= 0 && b.x + b.w <= cw && b.y + b.h <= ch;
+}
+
+function distToBox(px: number, py: number, b: LabelBox): number {
+  const nx = Math.max(b.x, Math.min(b.x + b.w, px));
+  const ny = Math.max(b.y, Math.min(b.y + b.h, py));
+  return Math.hypot(px - nx, py - ny);
+}
+
+function candidatePositions(ax: number, ay: number, w: number, h: number): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  const rings = [14, 34, 58, 86, 118, 154, 194, 240, 290];
+  for (const d of rings) {
+    // right, left, above, below first
+    out.push({ x: ax + d, y: ay - h / 2 });
+    out.push({ x: ax - d - w, y: ay - h / 2 });
+    out.push({ x: ax - w / 2, y: ay - d - h });
+    out.push({ x: ax - w / 2, y: ay + d });
+    // diagonals
+    out.push({ x: ax + d, y: ay - d - h });
+    out.push({ x: ax + d, y: ay + d });
+    out.push({ x: ax - d - w, y: ay - d - h });
+    out.push({ x: ax - d - w, y: ay + d });
+  }
+  return out;
+}
+
+/**
+ * Place aircraft labels without overlaps, inside the canvas, keeping each label's last position while it
+ * still fits so labels do not jump.
+ */
+export function placeTrafficLabels(
+  items: readonly LabelItem[],
+  w: number,
+  h: number,
+  last?: ReadonlyMap<string, { x: number; y: number }>,
+): Map<string, { x: number; y: number }> {
+  const result = new Map<string, { x: number; y: number }>();
+  const placed: LabelBox[] = [];
+  const fits = (box: LabelBox) =>
+    insideCanvas(box, w, h) && !placed.some((p) => boxesOverlap(p, box, LABEL_GAP));
+
+  for (const it of items) {
+    const prev = last?.get(it.id);
+    if (prev) {
+      const box: LabelBox = { x: prev.x, y: prev.y, w: it.w, h: it.h };
+      if (distToBox(it.ax, it.ay, box) <= MAX_TETHER_PX && fits(box)) {
+        placed.push(box);
+        result.set(it.id, { x: box.x, y: box.y });
+        continue;
+      }
+    }
+
+    let chosen: LabelBox | null = null;
+    for (const c of candidatePositions(it.ax, it.ay, it.w, it.h)) {
+      const cl = clampToCanvas(c.x, c.y, it.w, it.h, w, h);
+      const box: LabelBox = { x: cl.x, y: cl.y, w: it.w, h: it.h };
+      if (fits(box)) {
+        chosen = box;
+        break;
+      }
+    }
+
+    // Fallback scan so dense clusters still find free space inside the canvas.
+    if (!chosen) {
+      const stepX = Math.max(16, Math.floor(it.w / 2));
+      const stepY = Math.max(12, Math.floor(it.h / 2));
+      let bestDist = Infinity;
+      for (let y = CANVAS_PAD; y + it.h <= h - CANVAS_PAD; y += stepY) {
+        for (let x = CANVAS_PAD; x + it.w <= w - CANVAS_PAD; x += stepX) {
+          const box: LabelBox = { x, y, w: it.w, h: it.h };
+          if (!fits(box)) continue;
+          const d = distToBox(it.ax, it.ay, box);
+          if (d < bestDist) {
+            bestDist = d;
+            chosen = box;
+          }
+        }
+      }
+    }
+
+    if (chosen) {
+      placed.push(chosen);
+      result.set(it.id, { x: chosen.x, y: chosen.y });
+    }
+  }
+
+  return result;
+}
+
+/** Heading in degrees true -> screen-space angle in radians (matches GroundMapView). */
+function headingPxRad(ap: Pick<Airport, 'config' | 'runways'>, pos: P2, headingDeg: number): number {
+  const r = toRunway(ap, pos);
+  const hrad = (headingDeg * Math.PI) / 180;
+  const d = toRunway(ap, { x: pos.x + Math.sin(hrad) * 10, z: pos.z - Math.cos(hrad) * 10 });
+  return Math.atan2(d.y - r.y, d.x - r.x);
+}
+
+function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const l2 = abx * abx + aby * aby;
+  const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / l2)) : 0;
+  return Math.hypot(px - (ax + abx * t), py - (ay + aby * t));
+}
+
+/**
+ * Return the callsign under `(px, py)`, within its body or 14 px of its nose-to-tail line (nearest wins).
+ * When `labels` is passed, clicking inside a label box also picks that aircraft.
+ */
+export function pickAircraft(
+  ap: Pick<Airport, 'config' | 'runways'>,
+  frame: MapFrame,
+  aircraft: readonly Readonly<GroundAircraft>[],
+  px: number,
+  py: number,
+  labels?: ReadonlyMap<string, LabelBox>,
+): string | null {
+  if (labels) {
+    for (const ac of aircraft) {
+      const box = labels.get(ac.callsign);
+      if (box && px >= box.x && px <= box.x + box.w && py >= box.y && py <= box.y + box.h) {
+        return ac.callsign;
+      }
+    }
+  }
+
+  let best: { callsign: string; d: number } | null = null;
+  for (const ac of aircraft) {
+    const nose = toPx(ap, frame, ac.pos);
+    const ang = headingPxRad(ap, ac.pos, ac.headingDeg);
+    const { len, span } = sizeFor(ac.type);
+    const scale = Math.max(frame.scale, 9 / len);
+    const lenPx = len * scale;
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    const tail = { x: nose.x - cos * lenPx, y: nose.y - sin * lenPx };
+    const d = distToSegment(px, py, nose.x, nose.y, tail.x, tail.y);
+
+    const dx = px - nose.x;
+    const dy = py - nose.y;
+    const along = dx * cos + dy * sin;
+    const across = Math.abs(-dx * sin + dy * cos);
+    const inBody = along >= -lenPx && along <= 0 && across <= (span * scale) / 2;
+
+    if ((d <= PICK_RADIUS_PX || inBody) && (best === null || d < best.d)) {
+      best = { callsign: ac.callsign, d };
+    }
+  }
+  return best?.callsign ?? null;
+}
+
+function strokePolyline(g: CanvasRenderingContext2D, pts: { x: number; y: number }[]): void {
+  if (pts.length === 0) return;
+  g.beginPath();
+  pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+  g.stroke();
+}
+
+function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  const rr = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + rr, y);
+  g.arcTo(x + w, y, x + w, y + h, rr);
+  g.arcTo(x + w, y + h, x, y + h, rr);
+  g.arcTo(x, y + h, x, y, rr);
+  g.arcTo(x, y, x + w, y, rr);
+  g.closePath();
+}
+
+function borderColour(tone: LabelTone): string {
+  if (tone === 'alert') return '#ff7b72';
+  if (tone === 'warn') return '#f2b84b';
+  return '#33425c';
+}
+
+function aircraftColour(ac: Readonly<GroundAircraft>, selected: boolean): string {
+  if (selected) return '#ffffff';
+  return ac.kind === 'arrival' ? '#8fd3ff' : '#f2c94c';
+}
+
+/** Transparent overlay canvas for live ground aircraft, routes and data blocks. */
+export class GroundTrafficView {
+  private lastLabels = new Map<string, { x: number; y: number }>();
+
+  constructor(private canvas: HTMLCanvasElement) {}
+
+  draw(scene: TrafficScene): void {
+    const c = this.canvas;
+    const dpr = window.devicePixelRatio || 1;
+    const w = scene.frame.w;
+    const h = scene.frame.h;
+    if (!w || !h) return;
+    const W = Math.round(w * dpr);
+    const H = Math.round(h * dpr);
+    if (c.width !== W || c.height !== H) {
+      c.width = W;
+      c.height = H;
+    }
+
+    const g = c.getContext('2d')!;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+
+    const { ap, frame } = scene;
+    const p2 = (p: P2) => toPx(ap, frame, p);
+
+    // Selected aircraft's way ahead
+    const selAc = scene.selected ? scene.aircraft.find((a) => a.callsign === scene.selected) : undefined;
+    if (selAc && selAc.ahead.length >= 2) {
+      const pts = selAc.ahead.map(p2);
+      g.save();
+      g.strokeStyle = 'rgba(92,200,255,0.8)';
+      g.lineWidth = 3;
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.setLineDash([]);
+      strokePolyline(g, pts);
+      const a = pts[pts.length - 2]!;
+      const b = pts[pts.length - 1]!;
+      const perp = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2;
+      const bar = 6;
+      g.beginPath();
+      g.moveTo(b.x - Math.cos(perp) * bar, b.y - Math.sin(perp) * bar);
+      g.lineTo(b.x + Math.cos(perp) * bar, b.y + Math.sin(perp) * bar);
+      g.stroke();
+      g.restore();
+    }
+
+    // Draft route being built by the player
+    if (scene.draft && scene.draft.length >= 2) {
+      const pts = scene.draft.map(p2);
+      g.save();
+      g.strokeStyle = scene.draftOk ? '#ffffff' : '#ff7b72';
+      g.lineWidth = 3;
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.setLineDash([8, 6]);
+      strokePolyline(g, pts);
+      g.restore();
+    }
+
+    // Aircraft (draw selected last so it sits on top)
+    const ordered = [...scene.aircraft].sort((a, b) => {
+      const as = a.callsign === scene.selected ? 1 : 0;
+      const bs = b.callsign === scene.selected ? 1 : 0;
+      return as - bs;
+    });
+    for (const ac of ordered) {
+      const isSelected = ac.callsign === scene.selected;
+      const at = p2(ac.pos);
+      const ang = headingPxRad(ap, ac.pos, ac.headingDeg);
+      g.save();
+      if (ac.phase === 'parked' && !isSelected) g.globalAlpha = 0.55;
+      drawPlane(g, frame, at, ang, ac.type, aircraftColour(ac, isSelected));
+      g.restore();
+    }
+
+    // Labels for non-parked aircraft and always for the selected one
+    const detail = detailAt(frame.scale);
+    g.font = `${FONT_PX}px ${FONT}`;
+    const labelSpecs: {
+      item: LabelItem;
+      label: TrafficLabel;
+    }[] = [];
+    for (const ac of ordered) {
+      const isSelected = ac.callsign === scene.selected;
+      if (ac.phase === 'parked' && !isSelected) continue;
+      const label = trafficLabel(ac, detail);
+      const textW = Math.max(...label.lines.map((ln) => g.measureText(ln).width));
+      const boxW = Math.ceil(textW + PAD_X * 2);
+      const boxH = label.lines.length * LINE_H + PAD_Y * 2;
+      const at = p2(ac.pos);
+      labelSpecs.push({
+        item: { id: ac.callsign, ax: at.x, ay: at.y, w: boxW, h: boxH },
+        label,
+      });
+    }
+
+    const placed = placeTrafficLabels(
+      labelSpecs.map((s) => s.item),
+      w,
+      h,
+      this.lastLabels,
+    );
+    this.lastLabels = placed;
+
+    for (const spec of labelSpecs) {
+      const pos = placed.get(spec.item.id);
+      if (!pos) continue;
+      const { w: bw, h: bh, ax, ay } = spec.item;
+      const border = borderColour(spec.label.tone);
+
+      // Leader line from nearest point on label box to aircraft nose
+      const lx = Math.max(pos.x, Math.min(pos.x + bw, ax));
+      const ly = Math.max(pos.y, Math.min(pos.y + bh, ay));
+      g.save();
+      g.strokeStyle = border;
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(lx, ly);
+      g.lineTo(ax, ay);
+      g.stroke();
+
+      // Label box
+      g.fillStyle = 'rgba(13,20,34,0.88)';
+      roundRect(g, pos.x, pos.y, bw, bh, 3);
+      g.fill();
+      g.strokeStyle = border;
+      g.lineWidth = 1;
+      roundRect(g, pos.x, pos.y, bw, bh, 3);
+      g.stroke();
+
+      // Label text
+      g.fillStyle = '#e6edf7';
+      g.font = `${FONT_PX}px ${FONT}`;
+      g.textAlign = 'left';
+      g.textBaseline = 'top';
+      spec.label.lines.forEach((line, i) => {
+        g.fillText(line, pos.x + PAD_X, pos.y + PAD_Y + i * LINE_H + 1);
+      });
+      g.restore();
+    }
+  }
+}

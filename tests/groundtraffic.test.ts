@@ -1,0 +1,243 @@
+import { describe, expect, test } from 'vitest';
+import { GROUND_MAPS, VNKT } from '../src/core';
+import type { GroundAircraft } from '../src/core/ground/types';
+import { fitFrame, fromPx, toPx, zoomFrame } from '../src/render/groundmap';
+import {
+  GroundTrafficView,
+  pickAircraft,
+  placeTrafficLabels,
+  trafficLabel,
+  type LabelBox,
+  type LabelItem,
+  type TrafficScene,
+} from '../src/render/groundtraffic';
+
+const ap = VNKT;
+const map = GROUND_MAPS.VNKT!;
+
+function makeAc(overrides: Partial<GroundAircraft> = {}): GroundAircraft {
+  return {
+    id: 1,
+    callsign: 'BHA205',
+    type: 'AT72',
+    kind: 'arrival',
+    phase: 'taxi',
+    comms: 'ground',
+    pos: { x: 0, z: 0 },
+    headingDeg: 22,
+    speedKt: 15,
+    stand: '5',
+    cleared: true,
+    started: true,
+    goal: { kind: 'stand', id: '5' },
+    via: ['F'],
+    ahead: [],
+    holdShort: null,
+    waiting: null,
+    waitingFor: null,
+    stoppedAt: null,
+    ...overrides,
+  };
+}
+
+describe('trafficLabel', () => {
+  test('formats arrival and departure two-line labels, falling back to ? when no stand or goal', () => {
+    const arr = makeAc({ callsign: 'AIC214', type: 'A320', kind: 'arrival', stand: '5', goal: null });
+    expect(trafficLabel(arr)).toEqual({
+      lines: ['AIC214', 'ARR A320 \u2192 5'],
+      tone: 'normal',
+    });
+
+    const dep = makeAc({
+      callsign: 'THA319',
+      type: 'AT72',
+      kind: 'departure',
+      stand: '5',
+      goal: { kind: 'hold', id: 'L' },
+    });
+    expect(trafficLabel(dep)).toEqual({
+      lines: ['THA319', 'DEP AT72 \u2192 L'],
+      tone: 'normal',
+    });
+
+    const unknown = makeAc({ callsign: 'RNA401', type: 'A320', kind: 'arrival', stand: null, goal: null });
+    expect(trafficLabel(unknown)).toEqual({
+      lines: ['RNA401', 'ARR A320 \u2192 ?'],
+      tone: 'normal',
+    });
+  });
+
+  test('formats waiting reasons and tones', () => {
+    expect(trafficLabel(makeAc({ waiting: 'clearance' }))).toEqual({
+      lines: ['BHA205', 'ARR AT72 \u2192 5', 'waiting for you'],
+      tone: 'warn',
+    });
+    expect(trafficLabel(makeAc({ waiting: 'told' }))).toEqual({
+      lines: ['BHA205', 'ARR AT72 \u2192 5', 'holding, told to'],
+      tone: 'normal',
+    });
+    expect(trafficLabel(makeAc({ waiting: 'runwayHold' }))).toEqual({
+      lines: ['BHA205', 'ARR AT72 \u2192 5', 'at the runway hold'],
+      tone: 'normal',
+    });
+    expect(trafficLabel(makeAc({ waiting: 'traffic', waitingFor: 'BHA205' }))).toEqual({
+      lines: ['BHA205', 'ARR AT72 \u2192 5', 'behind BHA205'],
+      tone: 'normal',
+    });
+    expect(trafficLabel(makeAc({ waiting: 'giveWay', waitingFor: 'BHA205' }))).toEqual({
+      lines: ['BHA205', 'ARR AT72 \u2192 5', 'giving way to BHA205'],
+      tone: 'normal',
+    });
+    expect(trafficLabel(makeAc({ waiting: 'headOn', waitingFor: 'BHA205' }))).toEqual({
+      lines: ['BHA205', 'ARR AT72 \u2192 5', 'HEAD-ON with BHA205'],
+      tone: 'alert',
+    });
+  });
+
+  test('far zoom shows only callsign, plus third line for headOn and clearance', () => {
+    expect(trafficLabel(makeAc({ waiting: null }), 'far').lines).toEqual(['BHA205']);
+    expect(trafficLabel(makeAc({ waiting: 'traffic', waitingFor: 'AIC214' }), 'far').lines).toEqual([
+      'BHA205',
+    ]);
+    expect(trafficLabel(makeAc({ waiting: 'told' }), 'far').lines).toEqual(['BHA205']);
+    expect(trafficLabel(makeAc({ waiting: 'clearance' }), 'far')).toEqual({
+      lines: ['BHA205', 'waiting for you'],
+      tone: 'warn',
+    });
+    expect(trafficLabel(makeAc({ waiting: 'headOn', waitingFor: 'AIC214' }), 'far')).toEqual({
+      lines: ['BHA205', 'HEAD-ON with AIC214'],
+      tone: 'alert',
+    });
+  });
+});
+
+describe('placeTrafficLabels', () => {
+  const overlap = (a: LabelBox, b: LabelBox) =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+  test('places 20 aircraft in a tight cluster with no overlaps and inside the canvas', () => {
+    const w = 1000;
+    const h = 700;
+    const items: LabelItem[] = Array.from({ length: 20 }, (_, i) => ({
+      id: `AC${i + 1}`,
+      ax: 500 + (i % 4) * 5,
+      ay: 350 + Math.floor(i / 4) * 5,
+      w: 110,
+      h: 34,
+    }));
+
+    const placed = placeTrafficLabels(items, w, h);
+    expect(placed.size).toBe(20);
+
+    const boxes: LabelBox[] = [];
+    for (const it of items) {
+      const p = placed.get(it.id);
+      expect(p).toBeDefined();
+      const box = { x: p!.x, y: p!.y, w: it.w, h: it.h };
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.w).toBeLessThanOrEqual(w);
+      expect(box.y + box.h).toBeLessThanOrEqual(h);
+      boxes.push(box);
+    }
+
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        expect(overlap(boxes[i]!, boxes[j]!)).toBe(false);
+      }
+    }
+  });
+
+  test('keeps labels inside the canvas near edges and corners', () => {
+    const w = 600;
+    const h = 400;
+    const items: LabelItem[] = [
+      { id: 'TL', ax: 2, ay: 2, w: 100, h: 30 },
+      { id: 'TR', ax: w - 2, ay: 2, w: 100, h: 30 },
+      { id: 'BL', ax: 2, ay: h - 2, w: 100, h: 30 },
+      { id: 'BR', ax: w - 2, ay: h - 2, w: 100, h: 30 },
+    ];
+    const placed = placeTrafficLabels(items, w, h);
+    expect(placed.size).toBe(4);
+    for (const it of items) {
+      const p = placed.get(it.id)!;
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.y).toBeGreaterThanOrEqual(0);
+      expect(p.x + it.w).toBeLessThanOrEqual(w);
+      expect(p.y + it.h).toBeLessThanOrEqual(h);
+    }
+  });
+
+  test('is stable when nothing moved', () => {
+    const w = 1000;
+    const h = 700;
+    const items: LabelItem[] = Array.from({ length: 10 }, (_, i) => ({
+      id: `BHA${100 + i}`,
+      ax: 300 + (i % 3) * 12,
+      ay: 250 + Math.floor(i / 3) * 12,
+      w: 115,
+      h: 34,
+    }));
+    const first = placeTrafficLabels(items, w, h);
+    const second = placeTrafficLabels(items, w, h, first);
+    for (const it of items) {
+      expect(second.get(it.id)).toEqual(first.get(it.id));
+    }
+  });
+});
+
+describe('pickAircraft', () => {
+  test('picks aircraft at nose, within 14 px of nose-to-tail line, or inside wide body; nearest wins', () => {
+    const base = fitFrame(ap, map, 1200, 700);
+    const stand5 = map.stands.find((s) => s.id === '5')!;
+    const s5px = toPx(ap, base, stand5.stop);
+    const frame = zoomFrame(base, base, 6, s5px.x, s5px.y); // zoomed in: ~1.5+ px/m
+
+    const ac1 = makeAc({
+      callsign: 'AIC214',
+      type: 'A388',
+      pos: stand5.stop,
+      headingDeg: stand5.headingDeg,
+    });
+    const nose1 = toPx(ap, frame, ac1.pos);
+
+    // At nose
+    expect(pickAircraft(ap, frame, [ac1], nose1.x, nose1.y)).toBe('AIC214');
+
+    // Within 14 px of nose
+    expect(pickAircraft(ap, frame, [ac1], nose1.x + 10, nose1.y)).toBe('AIC214');
+
+    // Far away -> null
+    expect(pickAircraft(ap, frame, [ac1], nose1.x + 250, nose1.y + 250)).toBeNull();
+
+    // Nearest wins when two aircraft are near each other
+    const offsetPos = fromPx(ap, frame, nose1.x + 30, nose1.y);
+    const ac2 = makeAc({
+      id: 2,
+      callsign: 'BHA205',
+      type: 'AT72',
+      pos: offsetPos,
+      headingDeg: stand5.headingDeg,
+    });
+    const nose2 = toPx(ap, frame, ac2.pos);
+    expect(pickAircraft(ap, frame, [ac1, ac2], nose1.x + 5, nose1.y)).toBe('AIC214');
+    expect(pickAircraft(ap, frame, [ac1, ac2], nose2.x + 2, nose2.y)).toBe('BHA205');
+  });
+
+  test('picks aircraft when clicking its label box if labels are passed', () => {
+    const frame = fitFrame(ap, map, 1200, 700);
+    const ac = makeAc({ callsign: 'BHA205', pos: { x: 0, z: 0 } });
+    const labels = new Map<string, LabelBox>([['BHA205', { x: 800, y: 500, w: 100, h: 30 }]]);
+    expect(pickAircraft(ap, frame, [ac], 850, 515)).toBeNull();
+    expect(pickAircraft(ap, frame, [ac], 850, 515, labels)).toBe('BHA205');
+  });
+
+  test('GroundTrafficView and TrafficScene type-check without a DOM', () => {
+    const checkType = (view: GroundTrafficView, scene: TrafficScene) => {
+      void view;
+      void scene;
+    };
+    expect(typeof GroundTrafficView).toBe('function');
+    expect(typeof checkType).toBe('function');
+  });
+});
