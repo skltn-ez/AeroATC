@@ -37,6 +37,7 @@ export * from './ground/graph';
 export * from './ground/map';
 export * from './ground/groundTraffic';
 export * from './ground/types';
+export * from './ground/runwayPaths';
 export * from './aircraft/size';
 export type { TrafficConfig, SpawnSpec, PlannedDeparture } from './traffic/spawner';
 
