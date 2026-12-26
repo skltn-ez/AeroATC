@@ -3,10 +3,12 @@
  * No WebGL or DOM (runs in tests). Output is world metres on the ground plane: [x0, z0, x1, z1, ...]
  * in triangle order. Polygons (aprons, runway areas) are triangulated by the renderer.
  */
-import { headingVec, project, reciprocalRunway, type Airport, type Runway } from '../../core';
+import { headingVec, reciprocalRunway, type Airport, type Runway } from '../../core';
+import { llToGround, type LatLon, type P2, type TaxiLine } from '../../core/ground/graph';
 import { M_PER_NM, toWorld } from './math';
 
-export type LatLon = [number, number];
+export type { LatLon, P2 };
+export { llToGround };
 /** A polygon: outer ring first, then holes. */
 export type Polygon = LatLon[][];
 
@@ -15,7 +17,7 @@ export interface GroundData {
   runways: Polygon[];
   aprons: Polygon[];
   taxiwayAreas: Polygon[];
-  taxiways: { w: number; pts: LatLon[] }[];
+  taxiways: TaxiLine[];
   holds: LatLon[][];
   /** Airside grass. */
   grass: Polygon[];
@@ -35,16 +37,6 @@ export type BuildingStyle = 'terminal' | 'hangar' | 'office' | 'plain';
 export interface BuildingData {
   buildings: { h: number; mh?: number; s: BuildingStyle; r: LatLon[] }[];
 }
-
-export interface P2 {
-  x: number;
-  z: number;
-}
-
-export const llToGround = (ap: Pick<Airport, 'lat' | 'lon'>, [lat, lon]: LatLon): P2 => {
-  const w = toWorld(project(lat, lon, ap.lat, ap.lon));
-  return { x: w.x, z: w.z };
-};
 
 /** Push a quad from a centre segment a→b with half-width h. */
 function quad(out: number[], a: P2, b: P2, h: number) {

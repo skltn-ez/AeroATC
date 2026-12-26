@@ -12,8 +12,10 @@ import {
   type Tower,
   type Vec,
 } from '../../core';
+import { M_PER_NM } from '../../core/ground/graph';
+import { SIZES } from '../../core/aircraft/size';
 
-export const M_PER_NM = 1852;
+export { M_PER_NM };
 export const M_PER_FT = 0.3048;
 
 export interface P3 {
@@ -130,22 +132,29 @@ const twin = (len: number, span: number, d: number, fin: number, engD: number): 
   gearH: d * 0.82,
 });
 
+const twinOf = (type: string, d: number, fin: number, engD: number): Airframe => {
+  const sz = SIZES[type]!;
+  return twin(sz.len, sz.span, d, fin, engD);
+};
+
 /** Published overall dimensions, rounded. */
 const AIRFRAMES: Record<string, Airframe> = {
-  B738: twin(39.5, 35.8, 3.76, 6.4, 2.1),
-  B38M: twin(39.5, 35.9, 3.76, 6.4, 2.3),
-  A320: twin(37.6, 35.8, 3.95, 5.9, 2.2),
-  A20N: twin(37.6, 35.8, 3.95, 5.9, 2.5),
-  A321: twin(44.5, 35.8, 3.95, 5.9, 2.2),
-  E190: twin(36.2, 28.7, 3.0, 5.3, 1.7),
-  E195: twin(38.7, 28.7, 3.0, 5.3, 1.7),
-  A332: twin(58.8, 60.3, 5.64, 8.6, 3.1),
-  A333: twin(63.7, 60.3, 5.64, 8.6, 3.1),
-  B772: twin(63.7, 60.9, 6.2, 9.2, 3.6),
-  B77W: twin(73.9, 64.8, 6.2, 9.2, 3.8),
-  B789: twin(62.8, 60.1, 5.77, 8.4, 3.4),
-  A388: { len: 72.7, span: 79.8, d: 7.14, fin: 10.5, engines: 4, engD: 3.1, engL: 5.6, gearH: 5.2 },
-  PC12: { len: 14.4, span: 16.3, d: 1.6, fin: 2.6, engines: 1, engD: 0.9, engL: 2.2, gearH: 1.4, prop: true },
+  B738: twinOf('B738', 3.76, 6.4, 2.1),
+  B38M: twinOf('B38M', 3.76, 6.4, 2.3),
+  A320: twinOf('A320', 3.95, 5.9, 2.2),
+  A20N: twinOf('A20N', 3.95, 5.9, 2.5),
+  A321: twinOf('A321', 3.95, 5.9, 2.2),
+  E190: twinOf('E190', 3.0, 5.3, 1.7),
+  E195: twinOf('E195', 3.0, 5.3, 1.7),
+  A332: twinOf('A332', 5.64, 8.6, 3.1),
+  A333: twinOf('A333', 5.64, 8.6, 3.1),
+  B772: twinOf('B772', 6.2, 9.2, 3.6),
+  B77W: twinOf('B77W', 6.2, 9.2, 3.8),
+  B789: twinOf('B789', 5.77, 8.4, 3.4),
+  AT72: twinOf('AT72', 2.77, 4.9, 1.2),
+  DH8D: twinOf('DH8D', 2.69, 4.8, 1.3),
+  A388: { ...SIZES.A388!, d: 7.14, fin: 10.5, engines: 4, engD: 3.1, engL: 5.6, gearH: 5.2 },
+  PC12: { ...SIZES.PC12!, d: 1.6, fin: 2.6, engines: 1, engD: 0.9, engL: 2.2, gearH: 1.4, prop: true },
 };
 
 export const airframe = (type: string): Airframe => AIRFRAMES[type] ?? AIRFRAMES.B738!;
