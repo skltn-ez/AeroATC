@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { AIRPORTS, GROUND_MAPS, llToGround, sizeFor } from '../src/core';
 import { unpack } from '../src/render/groundscene';
+import { SIZES } from '../src/core/aircraft/size';
 import { planform } from '../src/render/planform';
 import { apronFrame, fitFrame, paintedHold, toPx } from '../src/render/groundmap';
 import { EXAMPLE_PARKED } from '../src/ui/groundRoute';
@@ -35,30 +36,20 @@ describe('groundscene', () => {
     ]);
   });
 
-  test('planform is symmetric, and length/span match for B738, A333, AT72, DH8D', () => {
-    for (const type of ['B738', 'A333', 'AT72', 'DH8D']) {
-      const rings = planform(type);
-      expect(rings.length).toBeGreaterThanOrEqual(3);
-      const all = rings.flatMap((r) => {
-        const pts: { x: number; y: number }[] = [];
-        for (let i = 0; i < r.length; i += 2) pts.push({ x: r[i]!, y: r[i + 1]! });
-        return pts;
-      });
-      expect(all.length).toBeGreaterThanOrEqual(24);
-      const xs = all.map((p) => p.x);
-      const ys = all.map((p) => p.y);
-      const len = Math.max(...xs) - Math.min(...xs);
-      const span = Math.max(...ys) - Math.min(...ys);
-      expect(len).toBeCloseTo(sizeFor(type).len, 0);
-      expect(Math.abs(len - sizeFor(type).len)).toBeLessThanOrEqual(0.5);
-      expect(span).toBeCloseTo(sizeFor(type).span, 0);
-      expect(Math.abs(span - sizeFor(type).span)).toBeLessThanOrEqual(0.5);
-      // symmetric about y = 0
-      for (const p of all) {
-        const mirror = all.find((q) => Math.abs(q.x - p.x) < 0.05 && Math.abs(q.y + p.y) < 0.05);
-        expect(mirror, `${type} missing mirror for ${p.x},${p.y}`).toBeTruthy();
-      }
+  test('every aircraft type has its own outline, nose forward, at its published length and span', () => {
+    for (const [type, size] of Object.entries(SIZES)) {
+      const all = planform(type).outline.flat();
+      const xs = all.filter((_, i) => i % 2 === 0);
+      const ys = all.filter((_, i) => i % 2 === 1);
+      expect(Math.max(...xs), type).toBeCloseTo(size.len / 2, 1);
+      expect(Math.min(...xs), type).toBeCloseTo(-size.len / 2, 1);
+      expect(Math.max(...ys), type).toBeCloseTo(size.span / 2, 1);
+      expect(Math.min(...ys), type).toBeCloseTo(-size.span / 2, 1);
+      // the tailplane, the widest part of the last fifth, is much narrower than the wing
+      const back = ys.filter((_, i) => xs[i]! < -size.len * 0.3);
+      expect(Math.max(...back), type).toBeLessThan(size.span * 0.3);
     }
+    expect(planform('XXXX')).toBe(planform('B738'));
   });
 
   test('EXAMPLE_PARKED fits its stands, uses each stand once, none unused', () => {
