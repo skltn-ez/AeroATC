@@ -159,7 +159,7 @@ const ils: Matcher = (c) => {
   } else if (c.w(i, 'vor')) {
     kind = 'VOR';
     i++;
-    if (c.w(i, 'dme')) i++;
+    if (c.w(i, 'dme', 'miles')) i++; // normalize turns "DME" into "miles"
   }
   const hasApproach = c.w(i, 'approach');
   if (hasApproach) i++;
@@ -978,7 +978,13 @@ export function parse(text: string, ctx: ParseContext): ParseResult {
       expected: 'An instruction such as "turn left heading 270" or "descend flight level 70".',
     });
   } else if (res.unknown.length) {
-    res.issues.push({ severity: 'info', rule: 'unknown-words', said: res.unknown.join(' '), expected: '' });
+    // a clearance that got lost matters: the pilot flies on without it
+    res.issues.push({
+      severity: res.unknown.includes('cleared') ? 'warn' : 'info',
+      rule: 'unknown-words',
+      said: res.unknown.join(' '),
+      expected: '',
+    });
   }
   return res;
 }

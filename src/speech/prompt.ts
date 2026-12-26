@@ -1,3 +1,4 @@
+import { approachName, runwayById } from '../core';
 import type { ParseContext } from '../phraseology/parser';
 
 /** Callsigns written into the prompt; Whisper allows 224 prompt tokens and 12 transmissions use about 130. */
@@ -35,15 +36,15 @@ export function asrPrompt(ctx: ParseContext): string {
         ]
       : [
           'identified',
-          'turn left heading 210',
+          ap.approachGate ? 'turn right heading 355' : 'turn left heading 210',
           'fly heading 360',
-          `descend altitude 3000, QNH ${ctx.qnh}`,
+          `descend altitude ${ap.approachGate?.altitudeFt ?? 3000}, QNH ${ctx.qnh}`,
           'climb flight level 100',
           'reduce speed 220 knots',
           'resume normal speed',
           ...[...new Set(ap.stars.map((s) => s.iaf))].map((fix) => `proceed direct ${fix}`),
           'hold as published',
-          `cleared ILS approach runway ${landing}`,
+          `cleared ${approachName(runwayById(ap, landing))} approach runway ${landing}`,
           `contact Tower ${f.tower.mhz}`,
           'go around',
         ];

@@ -146,6 +146,12 @@ const PHRASE_FIX: [RegExp, string][] = [
   [/\bi ls\b/g, 'ils'],
   [/\bv o r\b/g, 'vor'],
   [/\bv or\b/g, 'vor'],
+  // Whisper's spellings of "V O R" ("cleared BOR approach"), only right before "approach"
+  [
+    /\b(?:[bvdp] ?o ?r|[bv]o?ar|voor|vore|bore|vr|vlr|vio?r|(?:the|be|we|v) ?(?:o r|or|oar))(?= (?:dme )?approach)/g,
+    'vor',
+  ],
+  [/\bdirect contact\b/g, 'radar contact'],
   [/\bd m e\b/g, 'dme'],
   [/\bthe send\b/g, 'descend'],
   [/\bthis and\b/g, 'descend'],

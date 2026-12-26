@@ -79,10 +79,18 @@ export function approachAdvice(
     };
   // VOR: crossed the final without joining it and flying away from it: turn it back on
   const { along, xte } = runwayFrame(ac.pos, rwy);
-  const missed = !!rwy.vor && Math.abs(xte) > 0.5 && xte * angleDiff(rwy.heading, ac.track) > 0;
+  const gate = opts.airport.approachGate;
+  const nav = ac.nav;
+  const onRoute =
+    !!gate &&
+    (nav.mode === 'direct' || nav.mode === 'hold') &&
+    (nav.fix === gate.fix || (nav.mode === 'direct' && nav.then.includes(gate.fix)));
+  const missed = !!rwy.vor && !onRoute && Math.abs(xte) > 0.5 && xte * angleDiff(rwy.heading, ac.track) > 0;
   if (ac.ilsArmed && !missed)
     return {
-      why: `Cleared for the ${name}: it turns onto the final by itself when it gets there. Just check its heading crosses the final at 30° or less.`,
+      why: onRoute
+        ? `Cleared for the ${name}: it flies to ${gate!.fix} and turns onto the final there by itself.`
+        : `Cleared for the ${name}: it turns onto the final by itself when it gets there. Just check its heading crosses the final at 30° or less.`,
       say: [],
     };
 
@@ -91,9 +99,24 @@ export function approachAdvice(
   const alt = (ft: number): Command => ({ type: 'altitude', altitude: ft, fl: false, qnh: opts.qnh });
   const descend = (ft: number): Command[] => (ac.tgtAlt > ft ? [alt(ft)] : []);
 
-  const gate = opts.airport.approachGate;
   if (rwy.vor && gate) {
     const top = rwy.vor.profile[rwy.vor.profile.length - 1]![0];
+    // on the arrival route: it joins the final at the gate fix by itself once cleared, no heading needed
+    if (onRoute) {
+      const near =
+        Math.hypot(ac.pos.x - opts.airport.fixes[gate.fix]!.x, ac.pos.y - opts.airport.fixes[gate.fix]!.y) <
+        10;
+      const level = ac.tgtAlt !== gate.altitudeFt ? [alt(gate.altitudeFt)] : [];
+      if (near)
+        return {
+          why: `Near ${gate.fix}: clear the approach now. It flies to ${gate.fix} and turns onto the final there by itself, so no heading is needed.`,
+          say: [[...level, { type: 'ils', runway: rwy.id }]],
+        };
+      return {
+        why: `It flies its arrival route to ${gate.fix} by itself, and holds there if you do nothing. ${level.length ? `Bring it down to ${gate.altitudeFt} ft on the way, or one level higher if another aircraft is there first.` : `Within about 10 miles of ${gate.fix}, clear the approach.`}`,
+        say: level.length ? [level] : [],
+      };
+    }
     if (
       Math.abs(xte) <= 4 &&
       along - Math.abs(xte) * 1.75 <= rwy.vor.rangeNm - 2 &&
@@ -105,21 +128,6 @@ export function approachAdvice(
       return {
         why: `Join the final before the descent starts, at ${gate.altitudeFt} ft or below: the descent is steep, so an aircraft that joins high or late has to go around.`,
         say: [[{ type: 'heading', heading: hdg }, ...level, { type: 'ils', runway: rwy.id }]],
-      };
-    }
-    const nav = ac.nav;
-    const onRoute =
-      (nav.mode === 'direct' || nav.mode === 'hold') &&
-      (nav.fix === gate.fix || (nav.mode === 'direct' && nav.then.includes(gate.fix)));
-    if (onRoute) {
-      if (ac.tgtAlt !== gate.altitudeFt)
-        return {
-          why: `It flies its arrival route to ${gate.fix} by itself. Bring it down to ${gate.altitudeFt} ft on the way, or one level higher if another aircraft is there first.`,
-          say: [[alt(gate.altitudeFt)]],
-        };
-      return {
-        why: `It flies its arrival route to ${gate.fix} by itself, and holds there if you do nothing. Next: about 4 miles from the final, turn it on and clear the approach.`,
-        say: [],
       };
     }
     const level = ac.tgtAlt !== gate.altitudeFt ? [alt(gate.altitudeFt)] : [];

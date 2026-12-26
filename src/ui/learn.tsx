@@ -825,10 +825,15 @@ function Procedure({ say }: { say: Say }) {
             ft apart, when several come in together.
           </li>
           <li>
-            <b>Intercept.</b> About 4 miles from the final give heading{' '}
-            {String(interceptHeading(RW.heading, 1)).padStart(3, '0')} from the {RIGHT_SIDE} or{' '}
-            {String(interceptHeading(RW.heading, -1)).padStart(3, '0')} from the {LEFT_SIDE} and clear the VOR
-            approach in the same call.
+            <b>Clear the approach.</b> Within about 10 miles of {gateFix}, say “cleared VOR approach runway{' '}
+            {AIRPORT.config.landing}”. It flies to {gateFix} and turns onto the final there by itself: no
+            heading needed.
+          </li>
+          <li>
+            <b>Or give a heading.</b> For an aircraft you took off its route: about 4 miles from the final
+            give heading {String(interceptHeading(RW.heading, 1)).padStart(3, '0')} from the {RIGHT_SIDE} or{' '}
+            {String(interceptHeading(RW.heading, -1)).padStart(3, '0')} from the {LEFT_SIDE}, with the
+            approach clearance in the same call. The wrong one of the two turns it away from the final.
           </li>
           <li>
             <b>Hand off.</b> Once established, send it to {TWR.name} on {TWR.mhz}.
@@ -840,6 +845,11 @@ function Procedure({ say }: { say: Say }) {
         </ol>
         <CommandDocs
           docs={[
+            {
+              title: 'The approach clearance',
+              cmds: [{ type: 'ils', runway: AIRPORT.config.landing }],
+              note: `On the arrival route, near ${gateFix}.`,
+            },
             {
               title: 'The intercept call',
               cmds: [

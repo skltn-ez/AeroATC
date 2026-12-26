@@ -342,6 +342,18 @@ function normalSpeed(ac: Aircraft, along: number, rwy: Runway, ap: Airport): num
   return ac.nav.mode === 'hold' ? Math.min(normal, ap.holds[ac.nav.fix]?.maxKt ?? normal) : normal;
 }
 
+/** Turn radius in NM. */
+const turnRadius = (ac: Aircraft, tas: number) => ac.gs / 3600 / (turnRate(tas) * DEG);
+
+/** The point lies inside the circle the aircraft would fly turning towards it: it would orbit it for ever. */
+function insideTurn(ac: Aircraft, p: Vec, tas: number): boolean {
+  const r = turnRadius(ac, tas);
+  const off = angleDiff(ac.track, bearing(ac.pos, p));
+  if (Math.abs(off) < 20) return false;
+  const c = (ac.track + (off > 0 ? 90 : -90)) * DEG;
+  return dist({ x: ac.pos.x + r * Math.sin(c), y: ac.pos.y + r * Math.cos(c) }, p) < r * 0.95;
+}
+
 /** Advance one aircraft by dt seconds. Returns events; 'vacated' / 'leftAirspace' / 'gone' mean "remove me". */
 export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
   const ev: StepEvent[] = [];
@@ -361,9 +373,20 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
     case 'direct': {
       const fix = ap.fixes[ac.nav.fix]!;
       if (ac.alt < ap.elevationFt + 600) break; // departures: runway track until safely airborne
-      if (dist(ac.pos, fix) < Math.max(0.4, (ac.gs / 3600) * dt * 2)) {
-        const next = ac.nav.then[0];
-        if (next) ac.nav = { mode: 'direct', fix: next, then: ac.nav.then.slice(1), hold: ac.nav.hold };
+      const next = ac.nav.then[0];
+      // more fixes to come: start the turn early, so it rolls out on the next leg instead of overshooting it
+      const turn = next ? Math.abs(angleDiff(ac.track, bearing(fix, ap.fixes[next]!))) : 0;
+      const lead = next ? turnRadius(ac, tas) * Math.tan((Math.min(turn, 120) / 2) * DEG) : 0;
+      const inside = insideTurn(ac, fix, tas);
+      const joins = ac.nav.hold || (!!ac.ilsArmed && ac.nav.fix === ap.approachGate?.fix);
+      if (dist(ac.pos, fix) < Math.max(0.4, (ac.gs / 3600) * dt * 2, lead) || (inside && (next || joins))) {
+        // cleared for the approach on the arrival route: the route leads into the final at the gate fix
+        if (!next && ac.ilsArmed && ac.nav.fix === ap.approachGate?.fix) {
+          ac.nav = { mode: 'loc' };
+          ac.turn = undefined;
+          ac.phase = 'approach';
+        } else if (next)
+          ac.nav = { mode: 'direct', fix: next, then: ac.nav.then.slice(1), hold: ac.nav.hold };
         else if (ac.nav.hold) {
           ac.nav = {
             mode: 'hold',
@@ -377,7 +400,7 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
           ac.nav = { mode: 'heading' };
           ac.tgtHdg = Math.round(ac.hdg) || 360;
         }
-      } else steer(ac, headingForTrack(bearing(ac.pos, fix), tas, env.wind), dt, tas);
+      } else if (!inside) steer(ac, headingForTrack(bearing(ac.pos, fix), tas, env.wind), dt, tas);
       break;
     }
     case 'hold': {
@@ -388,7 +411,7 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
       const side = turn === 'left' ? -1 : 1;
       if (h.leg === 'toFix') {
         steer(ac, headingForTrack(bearing(ac.pos, fix), tas, env.wind), dt, tas);
-        if (dist(ac.pos, fix) < 0.5) {
+        if (dist(ac.pos, fix) < 0.5 || insideTurn(ac, fix, tas)) {
           h.leg = h.entered === false ? holdEntry(ac.hdg, h.inbound, turn) : 'outbound';
           h.entered = true;
           h.timer = 0;
@@ -505,7 +528,7 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
   const rwyApp = rwy.ils ?? rwy.vor;
   if (ac.ilsArmed && ac.nav.mode !== 'loc' && !onGround && rwyApp) {
     const off = Math.abs(angleDiff(ac.track, rwy.heading));
-    const radius = ac.gs / 3600 / (turnRate(tas) * DEG);
+    const radius = turnRadius(ac, tas);
     const lead = radius * (1 - Math.cos(Math.min(off, 90) * DEG)) + 0.1;
     const angleOk = env.strictIls ? off <= (ap.maxInterceptDeg ?? 30) : off < 150;
     if (frame.along > 0.5 && frame.along < rwyApp.rangeNm && Math.abs(frame.xte) < lead && angleOk) {

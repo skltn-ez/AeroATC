@@ -65,7 +65,7 @@ export const emptyStats = (): Stats => ({
 export function phraseScore(issues: readonly Issue[]): number {
   if (issues.some((i) => i.severity === 'error')) return 0;
   const cost = issues.reduce(
-    (s, i) => s + (i.severity === 'warn' ? 20 : i.rule === 'unknown-words' ? 0 : 5),
+    (s, i) => s + (i.rule === 'unknown-words' ? 0 : i.severity === 'warn' ? 20 : 5),
     0,
   );
   return Math.max(0, 100 - cost);

@@ -372,6 +372,7 @@ function Entry({
       i.rule !== 'unknown-words' &&
       (verbosity === 'all' || (verbosity === 'errors' && i.severity !== 'info')),
   );
+  const missed = e.issues.find((i) => i.rule === 'unknown-words');
   const errors = e.issues.filter((i) => i.severity === 'error');
   return (
     <div class="entry you">
@@ -389,7 +390,14 @@ function Entry({
         </div>
       )}
       {!e.understood && errors.map((i) => <div class="note error">✕ {RULE_TEXT[i.rule] ?? i.rule}</div>)}
-      {e.understood && !e.issues.some((i) => i.rule !== 'unknown-words') && verbosity !== 'off' && (
+      {e.understood && missed && verbosity !== 'off' && (
+        <div class={`note ${missed.severity}`}>
+          {missed.severity === 'warn'
+            ? `! The clearance was not understood (“${missed.said}”). Say it again.`
+            : `· Not understood, ignored: “${missed.said}”`}
+        </div>
+      )}
+      {e.understood && !e.issues.length && verbosity !== 'off' && (
         <div class="ok">✓ Standard phraseology</div>
       )}
       {e.understood &&
