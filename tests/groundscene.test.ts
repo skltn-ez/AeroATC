@@ -52,7 +52,7 @@ describe('groundscene', () => {
     expect(planform('XXXX')).toBe(planform('B738'));
     // every type has lines inside its outline, the turboprops their propellers too
     for (const type of Object.keys(SIZES)) expect(planform(type).detail.length, type).toBeGreaterThan(5);
-    expect(['AT72', 'DH8D'].map((t) => planform(t).outline.length)).toEqual([3, 3]);
+    expect(['AT72', 'DH8D', 'DHC6', 'D228'].map((t) => planform(t).outline.length)).toEqual([3, 3, 3, 3]);
   });
 
   test('EXAMPLE_PARKED fits its stands, uses each stand once, none unused', () => {
@@ -66,9 +66,9 @@ describe('groundscene', () => {
       const sz = sizeFor(p.type);
       expect(sz.span).toBeLessThanOrEqual(s!.maxSpan);
     }
-    // about half of the 39
+    // most of the 39
     expect(EXAMPLE_PARKED.length).toBeGreaterThanOrEqual(10);
-    expect(EXAMPLE_PARKED.length).toBeLessThanOrEqual(20);
+    expect(EXAMPLE_PARKED.length).toBeLessThanOrEqual(26);
     // stand 5 empty
     expect(EXAMPLE_PARKED.find((p) => p.stand === '5')).toBeUndefined();
     // at least 6 stands left empty
@@ -82,8 +82,8 @@ describe('groundscene', () => {
     for (const p of EXAMPLE_PARKED.filter((p) => p.type === 'A320' || p.type === 'B738')) {
       expect(p.stand).toMatch(/^N?\d+$/);
     }
-    // AT72/DH8D on D stands
-    for (const p of EXAMPLE_PARKED.filter((p) => p.type === 'AT72' || p.type === 'DH8D')) {
+    // the domestic types on D stands
+    for (const p of EXAMPLE_PARKED.filter((p) => ['AT72', 'DH8D', 'CRJ2', 'DHC6', 'D228'].includes(p.type))) {
       expect(p.stand.startsWith('D')).toBe(true);
     }
   });
@@ -107,6 +107,30 @@ describe('groundscene', () => {
         expect(d).toBeGreaterThan((sizeFor(o.type).span + sizeFor(b.type).span) / 2);
       }
     }
+  });
+
+  test('no two example aircraft touch', () => {
+    const shapes = examplePlanes(ap, map).map((p) => {
+      const h = (p.headingDeg * Math.PI) / 180;
+      const half = sizeFor(p.type).len / 2;
+      const line = planform(p.type).outline[0]!;
+      const ring: { x: number; z: number }[] = [];
+      for (let i = 0; i < line.length; i += 2) {
+        const [along, right] = [line[i]! - half, line[i + 1]!];
+        ring.push({
+          x: p.p.x + Math.sin(h) * along + Math.cos(h) * right,
+          z: p.p.z - Math.cos(h) * along + Math.sin(h) * right,
+        });
+      }
+      return { name: `${p.type} at ${p.p.x.toFixed(0)}, ${p.p.z.toFixed(0)}`, ring };
+    });
+    for (const a of shapes)
+      for (const b of shapes)
+        if (a !== b)
+          expect(
+            a.ring.some((q) => pointInRing(q, b.ring)),
+            `${a.name} in ${b.name}`,
+          ).toBe(false);
   });
 
   test('apronFrame contains every stand in play at 1200x700 and its scale is above the base scale', () => {

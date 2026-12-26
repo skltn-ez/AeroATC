@@ -22,6 +22,9 @@ export const SIZES: Record<string, AircraftSize> = {
   PC12: { len: 14.4, span: 16.3 },
   AT72: { len: 27.2, span: 27.1 },
   DH8D: { len: 32.8, span: 28.4 },
+  CRJ2: { len: 26.8, span: 21.2 },
+  DHC6: { len: 15.8, span: 19.8 },
+  D228: { len: 16.6, span: 17 },
 };
 
 export function sizeFor(type: string): AircraftSize {

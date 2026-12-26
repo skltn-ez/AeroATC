@@ -125,7 +125,12 @@ test('stand sizes: every stand has one, and a bigger one never takes less', () =
   expect(ids('L').slice(0, 6)).toEqual(['6', '7', '8', '9', '10', '11']);
   expect(ids('XL').slice(0, 5)).toEqual(['1', '2', '3', '4', '5']);
   // what the key promises for a size fits every stand of that size
-  const fits = { M: ['AT72', 'DH8D'], L: ['A320', 'B738'], XL: ['A333'] } as const;
+  const fits = {
+    S: ['DHC6', 'D228'],
+    M: ['AT72', 'DH8D', 'CRJ2'],
+    L: ['A320', 'B738'],
+    XL: ['A333'],
+  } as const;
   for (const [size, types] of Object.entries(fits))
     for (const s of map.stands.filter((s) => !s.unused && standSize(s) === size))
       for (const t of types) expect(sizeFor(t).span, `${t} on ${s.id}`).toBeLessThanOrEqual(s.maxSpan);

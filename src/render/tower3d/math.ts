@@ -153,6 +153,9 @@ const AIRFRAMES: Record<string, Airframe> = {
   B789: twinOf('B789', 5.77, 8.4, 3.4),
   AT72: twinOf('AT72', 2.77, 4.9, 1.2),
   DH8D: twinOf('DH8D', 2.69, 4.8, 1.3),
+  CRJ2: twinOf('CRJ2', 2.69, 3.5, 1.3),
+  DHC6: twinOf('DHC6', 1.9, 3, 0.8),
+  D228: twinOf('D228', 1.6, 2.6, 0.7),
   A388: { ...SIZES.A388!, d: 7.14, fin: 10.5, engines: 4, engD: 3.1, engL: 5.6, gearH: 5.2 },
   PC12: { ...SIZES.PC12!, d: 1.6, fin: 2.6, engines: 1, engD: 0.9, engL: 2.2, gearH: 1.4, prop: true },
 };

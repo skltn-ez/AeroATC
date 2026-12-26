@@ -208,7 +208,7 @@ export type StandSize = 'S' | 'M' | 'L' | 'XL';
 /** The game's own four sizes of stand, by the widest wingspan it takes, with what fits. */
 export const STAND_SIZES: { size: StandSize; below: number; fits: string }[] = [
   { size: 'S', below: 24, fits: 'Twin Otter' },
-  { size: 'M', below: 36, fits: 'ATR 72, Dash 8' },
+  { size: 'M', below: 36, fits: 'ATR 72, Dash 8, CRJ-200' },
   { size: 'L', below: 52, fits: 'A320, 737' },
   { size: 'XL', below: Infinity, fits: 'A330' },
 ];

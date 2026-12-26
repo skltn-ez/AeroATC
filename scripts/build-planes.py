@@ -22,6 +22,17 @@ TURBOPROPS = {
              "fin": -7.6},
     "DH8D": {"nose": 16.4, "wing": (2.7, -0.3), "body": 1.4, "engine": 4.45, "half": 0.48, "prop": (5.4, 4.11), "tail": (-14.0, -15.5),
              "fin": -9.4},
+    "D228": {"nose": 8.0, "wing": (2.2, -0.15), "body": 0.7, "engine": 2.5, "half": 0.35, "prop": (3.3, 2.73), "tail": (-7.0, -8.15),
+             "fin": -5.0, "glass": 0.62},
+    "DHC6": {"nose": 6.5, "wing": (2.6, 0.62), "body": 0.92, "engine": 2.85, "half": 0.4, "prop": (4.15, 2.59), "tail": (-5.95, -7.3),
+             "fin": -4.9, "glass": 0.85},
+}
+# The set has no Twin Otter, so this outline is ours: one side, nose to tail, in metres. Published are the length, the span,
+# the tailplane's span, the propeller and the wing's area (so its depth, as the wing is straight); the rest is by eye.
+OURS = {
+    "DHC6": [(7.885, 0), (7.7, 0.3), (7.1, 0.55), (5.9, 0.78), (5.0, 0.92), (2.6, 0.92), (2.6, 2.4), (3.9, 2.45), (4.1, 2.65),
+             (4.1, 3.05), (3.9, 3.25), (2.6, 3.3), (2.6, 9.6), (2.45, 9.905), (0.75, 9.905), (0.62, 9.6), (0.62, 0.92),
+             (-3.0, 0.85), (-5.9, 0.42), (-6.05, 2.95), (-6.2, 3.145), (-7.25, 3.145), (-7.35, 2.95), (-7.3, 0.25), (-7.885, 0.1)],
 }
 
 
@@ -29,6 +40,7 @@ def turboprop(t):
     """(propellers as thin filled bars, the lines inside)."""
     n, (w0, w1), b, e, h = t["nose"], t["wing"], t["body"], t["engine"], t["half"]
     (px, d), (t0, t1), fin = t["prop"], t["tail"], t["fin"]
+    g = t.get("glass", 1)  # the cockpit's width against an ATR's
     bars, inner = [], []
     for k in (1, -1):
         y = e * k
@@ -37,9 +49,9 @@ def turboprop(t):
         inner.append([w0, y - h, w1 + 0.7, y - h * 0.8, w1 + 0.2, y, w1 + 0.7, y + h * 0.8, w0, y + h])
         inner.append([px - 0.35, y - h * 0.8, px - 0.35, y + h * 0.8])
         # side windows of the cockpit
-        inner.append([n - 1.0, 0.72 * k, n - 1.7, 0.95 * k, n - 1.6, 0.55 * k])
-    inner.append([n - 1.0, -0.72, n - 0.75, -0.35, n - 0.7, 0, n - 0.75, 0.35, n - 1.0, 0.72])
-    inner.append([n - 1.6, -0.55, n - 1.35, -0.25, n - 1.32, 0, n - 1.35, 0.25, n - 1.6, 0.55])
+        inner.append([n - 1.0, 0.72 * g * k, n - 1.7, 0.95 * g * k, n - 1.6, 0.55 * g * k])
+    inner.append([n - 1.0, -0.72 * g, n - 0.75, -0.35 * g, n - 0.7, 0, n - 0.75, 0.35 * g, n - 1.0, 0.72 * g])
+    inner.append([n - 1.6, -0.55 * g, n - 1.35, -0.25 * g, n - 1.32, 0, n - 1.35, 0.25 * g, n - 1.6, 0.55 * g])
     inner.append([n - 0.7, 0, n - 1.32, 0])
     # high wing and T-tail: their edges cross the fuselage on top
     inner += [[x, -y, x, y] for x, y in ((w0, b), (w1, b), (t0, 0.5), (t1, 0.2))]
@@ -122,8 +134,11 @@ def main():
     out = {}
     for name, length, span in sizes:
         length, span = float(length), float(span)
-        root = ET.parse(src / f"{FILES.get(name, name)}.svg").getroot()
-        paths = list(drawn(root))
+        if name in OURS:  # nose up and y down, like the files
+            half = OURS[name]
+            paths = [[[(y, -x) for x, y in half] + [(-y, -x) for x, y in half[::-1]]]]
+        else:
+            paths = list(drawn(ET.parse(src / f"{FILES.get(name, name)}.svg").getroot()))
         # the outline is the path that reaches furthest across
         width = lambda subs: max(x for s in subs for x, _ in s) - min(x for s in subs for x, _ in s)
         paths.sort(key=width, reverse=True)
