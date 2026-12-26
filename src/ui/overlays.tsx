@@ -7,6 +7,7 @@ import {
   runwayById,
   typeName,
   AIRPORTS,
+  GROUND_MAPS,
   type Aircraft,
   type Command,
   type PlayerRole,
@@ -73,6 +74,7 @@ const TABS = [
     hint: `Start here: guide arrivals onto the ${approachName(runwayById(AIRPORT, AIRPORT.config.landing))}, one short lesson at a time.`,
   },
   { id: 'tower', label: 'Tower', hint: 'Clear aircraft to land and take off, from the tower cab.' },
+  { id: 'ground', label: 'Ground', hint: 'Look at the airport from above. Playing Ground comes later.' },
   {
     id: 'free',
     label: 'Free play',
@@ -85,15 +87,17 @@ const TABS = [
 
 /**
  * The tabs that have something to show at this airport: radar training needs a lesson or a drill, tower a lesson or
- * a Pro scenario, and free play and Pro a non-tower beginner or Pro scenario. Order follows TABS.
+ * a Pro scenario, ground a ground map, and free play and Pro a non-tower beginner or Pro scenario. Order follows TABS.
  */
-export function menuTabs(list: Scenario[]): (typeof TABS)[number][] {
+export function menuTabs(list: Scenario[], ground = false): (typeof TABS)[number][] {
   return TABS.filter((t) => {
     switch (t.id) {
       case 'radar':
         return list.some((s) => !s.view && (s.lesson || s.drill));
       case 'tower':
         return list.some((s) => s.view === 'tower' && (s.lesson || s.mode === 'pro'));
+      case 'ground':
+        return ground;
       case 'free':
         return list.some((s) => !s.lesson && !s.drill && s.mode === 'beginner');
       case 'pro':
@@ -110,6 +114,7 @@ export function Menu({
   onStart,
   onSettings,
   onLearn,
+  onGround,
   sound,
   onSound,
 }: {
@@ -117,11 +122,12 @@ export function Menu({
   onStart: (s: Scenario) => void;
   onSettings: () => void;
   onLearn: () => void;
+  onGround: () => void;
   sound: boolean;
   onSound: (on: boolean) => void;
 }) {
   const ref = useDialog();
-  const tabs = menuTabs(PLAYABLE);
+  const tabs = menuTabs(PLAYABLE, !!GROUND_MAPS[AIRPORT.icao]);
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>(tabs[0]?.id ?? 'radar');
   const group = (title: string, list: Scenario[]) => {
     if (list.length === 0) return null;
@@ -253,6 +259,17 @@ export function Menu({
               'Professional scenarios',
               PLAYABLE.filter((s) => s.view === 'tower' && !s.lesson && s.mode === 'pro'),
             )}
+          </>
+        )}
+        {tab === 'ground' && (
+          <>
+            <h2>Ground</h2>
+            <div class="cards">
+              <button type="button" class="card" onClick={onGround}>
+                <b>Kathmandu ground map</b>
+                <span>Taxiways, holding points and stands, with a route check. View only.</span>
+              </button>
+            </div>
           </>
         )}
         {tab === 'free' &&

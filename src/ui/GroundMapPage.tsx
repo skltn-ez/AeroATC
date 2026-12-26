@@ -1,0 +1,394 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { AIRPORTS, GROUND_MAPS, type GroundMap } from '../core';
+import {
+  GroundMapView,
+  fitFrame,
+  panFrame,
+  pickStandOrHold,
+  zoomFrame,
+  type MapFrame,
+} from '../render/groundmap';
+import { formatRoute, routeInfo } from './groundRoute';
+
+const AP = AIRPORTS.VNKT!;
+const MAP: GroundMap = GROUND_MAPS.VNKT!;
+
+function formatDate(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const months = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  if (!y || !m || !d) return iso;
+  return `${d} ${months[m - 1]} ${y}`;
+}
+
+export function GroundMapPage({ onClose }: { onClose: () => void }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewRef = useRef<GroundMapView | null>(null);
+  const frameRef = useRef<MapFrame | null>(null);
+  const baseRef = useRef<MapFrame | null>(null);
+  const dragRef = useRef<{ x: number; y: number; moved: boolean; id: number } | null>(null);
+  const sizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
+
+  const [from, setFrom] = useState<string>(MAP.stands.find((s) => !s.unused)?.id ?? '');
+  const [to, setTo] = useState<string>(MAP.holds.find((h) => h.kind === 'runway')?.id ?? '');
+  const [toStand, setToStand] = useState(false);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const [, bump] = useState(0);
+
+  const route = useMemo(() => routeInfo(MAP, from, to, toStand), [from, to, toStand]);
+  const routeText = formatRoute(route);
+
+  // taxiway name+status groups for the panel
+  const taxiGroups = useMemo(() => {
+    const seen = new Map<string, { name: string; status: string }>();
+    for (const t of MAP.json.taxiways) {
+      if (!t.ref) continue;
+      const key = `${t.ref}|${t.status}`;
+      if (!seen.has(key)) seen.set(key, { name: t.ref, status: t.status });
+    }
+    const statusOrder: Record<string, number> = { open: 0, works: 1, closed: 2 };
+    return [...seen.values()].sort(
+      (a, b) => (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9) || a.name.localeCompare(b.name),
+    );
+  }, []);
+
+  const standsByArea = useMemo(() => {
+    const groups = new Map<string, { id: string; unused: boolean }[]>();
+    for (const s of MAP.stands) {
+      if (s.unused) continue;
+      const list = groups.get(s.area) ?? [];
+      list.push({ id: s.id, unused: s.unused });
+      groups.set(s.area, list);
+    }
+    return groups;
+  }, []);
+
+  const runwayHolds = useMemo(() => MAP.holds.filter((h) => h.kind === 'runway'), []);
+
+  function redraw() {
+    const canvas = canvasRef.current;
+    const frame = frameRef.current;
+    if (!canvas || !frame) return;
+    if (!viewRef.current) viewRef.current = new GroundMapView(canvas);
+    viewRef.current.draw({ ap: AP, map: MAP, frame, from, to, route: route?.points ?? null, highlight });
+  }
+
+  // Redraw when scene changes.
+  useEffect(() => {
+    redraw();
+  });
+
+  // The map font may arrive after the first drawing: draw once more then.
+  useEffect(() => {
+    let live = true;
+    void document.fonts.load('11px "Atkinson Hyperlegible Mono Variable"').finally(() => {
+      viewRef.current = null;
+      if (live) bump((n) => n + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // Resize observer.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      const w = Math.floor(width);
+      const h = Math.floor(height);
+      if (w <= 0 || h <= 0) return;
+      const prev = sizeRef.current;
+      sizeRef.current = { w, h };
+      const base = fitFrame(AP, MAP, w, h);
+      baseRef.current = base;
+      // preserve zoom/pan when resizing if we already had a frame
+      if (frameRef.current && prev.w > 0 && prev.h > 0) {
+        const old = frameRef.current;
+        const zoom = old.scale / (fitFrame(AP, MAP, prev.w, prev.h).scale || 1);
+        frameRef.current = { ...base, scale: base.scale * zoom, cx: old.cx, cy: old.cy };
+        frameRef.current = panFrame(base, frameRef.current, 0, 0); // clamp
+      } else {
+        frameRef.current = base;
+      }
+      bump((n) => n + 1);
+    });
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, []);
+
+  // Escape to close.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  function doZoom(k: number, px?: number, py?: number) {
+    const base = baseRef.current;
+    const frame = frameRef.current;
+    if (!base || !frame) return;
+    const x = px ?? frame.w / 2;
+    const y = py ?? frame.h / 2;
+    frameRef.current = zoomFrame(base, frame, k, x, y);
+    bump((n) => n + 1);
+  }
+
+  function doPan(dx: number, dy: number) {
+    const base = baseRef.current;
+    const frame = frameRef.current;
+    if (!base || !frame) return;
+    frameRef.current = panFrame(base, frame, dx, dy);
+    bump((n) => n + 1);
+  }
+
+  function doFit() {
+    const base = baseRef.current;
+    if (!base) return;
+    frameRef.current = base;
+    bump((n) => n + 1);
+  }
+
+  function onPointerDown(e: PointerEvent) {
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    dragRef.current = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+  }
+  function onPointerMove(e: PointerEvent) {
+    const d = dragRef.current;
+    if (!d || d.id !== e.pointerId) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) > 4) d.moved = true;
+    if (d.moved) {
+      doPan(dx, dy);
+      d.x = e.clientX;
+      d.y = e.clientY;
+    }
+  }
+  function onPointerUp(e: PointerEvent) {
+    const d = dragRef.current;
+    if (!d || d.id !== e.pointerId) return;
+    dragRef.current = null;
+    if (d.moved) return;
+    // click: pick stand or hold
+    const canvas = canvasRef.current;
+    const frame = frameRef.current;
+    if (!canvas || !frame) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    const pick = pickStandOrHold(AP, MAP, frame, px, py);
+    if (!pick) return;
+    if (pick.kind === 'stand') setFrom(pick.id);
+    else setTo(pick.id);
+  }
+
+  // wheel zoom (non-passive so we can prevent page scroll)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const k = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      doZoom(k, px, py);
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, []);
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      doPan(40, 0);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      doPan(-40, 0);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      doPan(0, 40);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      doPan(0, -40);
+    } else if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      doZoom(1.2);
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      doZoom(1 / 1.2);
+    } else if (e.key === '0') {
+      e.preventDefault();
+      doFit();
+    }
+  }
+
+  return (
+    <div class="app ground-page">
+      <header class="topbar">
+        <div class="brand">
+          <h1 class="brand-name" style="margin:0">
+            Kathmandu ground map
+          </h1>
+          <span class="chip ground-chip">PREVIEW · VIEW ONLY</span>
+        </div>
+        <span class="dim">Airport as of {formatDate(MAP.json.date)}</span>
+        <span class="spacer" />
+        <div class="seg" role="group" aria-label="Zoom">
+          <button type="button" class="btn" aria-label="Zoom out" onClick={() => doZoom(1 / 1.2)}>
+            −
+          </button>
+          <button type="button" class="btn" aria-label="Zoom in" onClick={() => doZoom(1.2)}>
+            +
+          </button>
+          <button type="button" class="btn" onClick={doFit}>
+            Fit
+          </button>
+        </div>
+        <button type="button" class="btn" onClick={onClose}>
+          Back to menu
+        </button>
+      </header>
+      <div class="ground-layout">
+        <main class="ground-map-main">
+          <canvas
+            ref={canvasRef}
+            class="ground-map-canvas"
+            role="img"
+            aria-label="Map of Kathmandu Tribhuvan airport showing taxiways, stands, holding points and the runway. Use arrow keys to pan, plus and minus to zoom."
+            tabIndex={0}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerLeave={() => {
+              dragRef.current = null;
+            }}
+            onKeyDown={onKeyDown}
+          />
+        </main>
+        <aside class="ground-panel" aria-label="Route and map information">
+          <section>
+            <h2>Check a route</h2>
+            <label class="form-row">
+              <span>From stand</span>
+              <select value={from} onChange={(e) => setFrom((e.target as HTMLSelectElement).value)}>
+                {[...standsByArea.entries()].map(([area, stands]) => (
+                  <optgroup label={area}>
+                    {stands.map((s) => (
+                      <option value={s.id}>{s.id}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <label class="form-row">
+              <span>To holding point</span>
+              <select value={to} onChange={(e) => setTo((e.target as HTMLSelectElement).value)}>
+                {runwayHolds.map((h) => (
+                  <option value={h.id}>Hold {h.id}</option>
+                ))}
+              </select>
+            </label>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <button type="button" class="btn small" onClick={() => setToStand((v) => !v)}>
+                Swap direction
+              </button>
+            </div>
+            <p class="ground-route-result" aria-live="polite">
+              {routeText}
+            </p>
+            <p class="dim ground-note">
+              Shortest open route. Only the runway 20 route via F, H and P is published; the others are the
+              game's own.
+            </p>
+          </section>
+
+          <section>
+            <h2>Taxiways</h2>
+            <div class="ground-taxiways">
+              {taxiGroups.map((t) => {
+                const key = `${t.name}|${t.status}`;
+                const label =
+                  t.status === 'open' ? 'Open' : t.status === 'closed' ? 'Closed' : 'Under construction';
+                const isOn = highlight === key;
+                return (
+                  <button
+                    type="button"
+                    key={key}
+                    class={`ground-taxiway ${t.status}`}
+                    aria-pressed={isOn}
+                    onClick={() => setHighlight((h) => (h === key ? null : key))}
+                  >
+                    <span class="ground-taxiway-name">{t.name}</span>
+                    <span class="dim">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section>
+            <h2>Key</h2>
+            <ul class="ground-key">
+              <li>
+                <span class="key-swatch key-runway-hold" aria-hidden="true"></span>Runway hold (solid red)
+              </li>
+              <li>
+                <span class="key-swatch key-intermediate-hold" aria-hidden="true"></span>Intermediate hold
+                (dashed yellow): a waiting place, not the runway
+              </li>
+              <li>
+                <span class="key-swatch key-closed" aria-hidden="true"></span>Closed
+              </li>
+              <li>
+                <span class="key-swatch key-works" aria-hidden="true"></span>Under construction
+              </li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>Good to know</h2>
+            <p class="dim ground-note">
+              Stands D8 to D14 are not shown: they seem to have gone when the new north apron was built.
+            </p>
+            <p class="dim ground-note">Aprons D2 and D3 are temporary and have no stand numbers.</p>
+            <p class="dim ground-note">
+              Closed and unfinished parts and the holds are measured from the official drawing, to about 10 m.
+            </p>
+          </section>
+
+          <section class="ground-credit">
+            <p class="dim ground-note">
+              Airport layout{' '}
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+                © OpenStreetMap contributors
+              </a>
+            </p>
+            <p class="dim ground-note">Names, closures and holds: facts from Nepal's AIP (CAAN).</p>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

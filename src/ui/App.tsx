@@ -1,4 +1,4 @@
-import type { ComponentChild } from 'preact';
+import type { ComponentChild, JSX } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { scenariosFor, type Scenario } from '../game/scenarios';
 import { AIRPORT, bestKey } from '../game/airport';
@@ -32,6 +32,16 @@ export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showLearn, setShowLearn] = useState(false);
+  const [showGround, setShowGround] = useState(false);
+  const [GroundComp, setGroundComp] = useState<((p: { onClose: () => void }) => JSX.Element) | null>(null);
+  const openGround = () => {
+    setShowGround(true);
+    if (!GroundComp)
+      void import('./GroundMapPage').then(
+        (m) => setGroundComp(() => m.GroundMapPage),
+        () => setShowGround(false), // offline: back to the menu
+      );
+  };
   const [draft, setDraft] = useState('');
   const [range, setRange] = useState(() =>
     AIRPORT.airspace.poly.some((p) => Math.hypot(p.x, p.y) > 45) ? 60 : 40,
@@ -223,6 +233,15 @@ export function App() {
   };
 
   if (!session) {
+    if (showGround) {
+      if (!GroundComp)
+        return (
+          <div class="app ground-page">
+            <div class="ground-loading">Loading map…</div>
+          </div>
+        );
+      return <GroundComp onClose={() => setShowGround(false)} />;
+    }
     return (
       <div class="app">
         <Menu
@@ -230,6 +249,7 @@ export function App() {
           onStart={start}
           onSettings={() => setShowSettings(true)}
           onLearn={openLearn}
+          onGround={openGround}
           sound={settings.menuSound}
           onSound={(on) => {
             patch({ menuSound: on });
