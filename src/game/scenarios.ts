@@ -495,12 +495,25 @@ export const scenariosFor = (ap: Airport): Scenario[] => {
   const ehamHdg = runwayById(EHAM, EHAM.config.landing).heading;
   const apHdg = runwayById(ap, ap.config.landing).heading;
   const diff = apHdg - ehamHdg;
-  if (diff === 0) return list;
+  const scale = ap.trafficScale ?? 1;
+  if (diff === 0 && scale === 1) return list;
+  const scaled = (n: number) => (n > 0 ? Math.max(1, Math.round(n * scale)) : 0);
   return list.map((s) => {
-    if (!s.wind) return s;
-    let dir = Math.round((s.wind.dir + diff) / 10) * 10;
-    dir = ((dir % 360) + 360) % 360;
-    if (dir === 0) dir = 360;
-    return { ...s, wind: { ...s.wind, dir } };
+    let out = s;
+    if (diff !== 0 && s.wind) {
+      let dir = Math.round((s.wind.dir + diff) / 10) * 10;
+      dir = ((dir % 360) + 360) % 360;
+      if (dir === 0) dir = 360;
+      out = { ...out, wind: { ...s.wind, dir } };
+    }
+    if (scale !== 1) {
+      const arrivalsPerHour = scaled(out.traffic.arrivalsPerHour);
+      const departuresPerHour = scaled(out.traffic.departuresPerHour);
+      const blurb = out.blurb
+        .replace(/\b(\d+)\b(?= arrivals?\b)/g, (_m, n: string) => String(scaled(+n)))
+        .replace(/\b(\d+)\b(?= departures?\b)/g, (_m, n: string) => String(scaled(+n)));
+      out = { ...out, traffic: { ...out.traffic, arrivalsPerHour, departuresPerHour }, blurb };
+    }
+    return out;
   });
 };

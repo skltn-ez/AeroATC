@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { approachName, runwayById } from '../core';
 import { AIRPORT, stationPlace } from '../game/airport';
 import type { Session } from '../game/session';
 import { fitRange, hitTest, type HitMap, type Scene, type View } from '../render/common';
@@ -160,7 +161,7 @@ export function ScopeView({
             </span>
             <span>
               <i style="background:#7AD7A8" />
-              Established ILS
+              Established {approachName(runwayById(AIRPORT, AIRPORT.config.landing))}
             </span>
             <span>
               <i style="background:#F5B04C" />
@@ -182,7 +183,7 @@ export function ScopeView({
               disabled={session.selectedId === null}
               aria-pressed={session.selectedId !== null && session.halos.has(session.selectedId)}
               onClick={() => session.selectedId !== null && session.toggleHalo(session.selectedId)}
-              title="3 NM separation ring around the selected aircraft (key H)"
+              title={`${AIRPORT.separationNm ?? 3} NM separation ring around the selected aircraft (key H)`}
             >
               Halo <kbd>H</kbd>
             </button>

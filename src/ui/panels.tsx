@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { dist, isOnGround, priorityTag, runwayFrame, type Aircraft } from '../core';
+import { approachName, dist, isOnGround, priorityTag, runwayById, runwayFrame, type Aircraft } from '../core';
 import { AIRPORT } from '../game/airport';
 import type { LogEntry, Session } from '../game/session';
 import type { Settings } from '../game/settings';
@@ -8,6 +8,11 @@ import type { ParseResult } from '../phraseology/parser';
 import type { VoiceState } from '../speech/voice';
 import { sounds } from '../sound/sounds';
 import { hhmmss } from './hooks';
+
+const EXAMPLE_CS = AIRPORT.airlines.some((a) => a.icao === 'KLM')
+  ? 'KLM1426'
+  : `${AIRPORT.airlines[0]!.icao}426`;
+const AP_NAME = approachName(runwayById(AIRPORT, AIRPORT.config.landing));
 
 const Icon = ({ d, size = 14 }: { d: string; size?: number }) => (
   <svg
@@ -201,7 +206,7 @@ export function Strips({ session }: { session: Session }) {
         : ac.kind === 'departure'
           ? ac.route
           : est
-            ? 'ILS'
+            ? AP_NAME
             : ac.nav.mode === 'hold'
               ? `HOLD ${ac.nav.fix}`
               : ac.nav.mode === 'direct'
@@ -627,7 +632,7 @@ export function PttBar({
                   recall(e.key === 'ArrowUp' ? 1 : -1);
                 }
               }}
-              placeholder={`${session.selected?.callsign ?? 'KLM1426'}, ${
+              placeholder={`${session.selected?.callsign ?? EXAMPLE_CS}, ${
                 !session.tower
                   ? 'turn left heading 270'
                   : session.selected?.kind === 'departure'
@@ -645,7 +650,7 @@ export function PttBar({
         {preview?.callsign && <span class="chip cs">{preview.callsign} ✓</span>}
         {preview?.ambiguous && <span class="chip hint">callsign unclear</span>}
         {preview?.commands.map((c) => (
-          <span class="chip">{chip(c)}</span>
+          <span class="chip">{chip(c, AP_NAME)}</span>
         ))}
         {preview && preview.callsign && !preview.commands.length && (
           <span class="chip hint">+ instruction?</span>

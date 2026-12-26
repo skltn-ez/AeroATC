@@ -90,6 +90,31 @@ export const finalPoint = (r: Runway, nm: number): Vec => {
   return { x: r.pos.x + v.x, y: r.pos.y + v.y };
 };
 
+/** Minimum safe altitude sectors: boundary lines (3-25 NM) and a label per sector at 20 NM. */
+export function minimumAltitudeMarks(ap: Pick<Airport, 'minimumAltitudes'>): {
+  lines: [Vec, Vec][];
+  labels: { at: Vec; ft: number }[];
+} {
+  const m = ap.minimumAltitudes;
+  if (!m) return { lines: [], labels: [] };
+  const limits = m.sectors.map((s) => s.from);
+  const lines: [Vec, Vec][] = limits.map((b) => {
+    const a = headingVec(b, 3);
+    const c = headingVec(b, 25);
+    return [
+      { x: m.pos.x + a.x, y: m.pos.y + a.y },
+      { x: m.pos.x + c.x, y: m.pos.y + c.y },
+    ];
+  });
+  const labels = m.sectors.map((s) => {
+    const span = (((s.to - s.from) % 360) + 360) % 360 || 360;
+    const mid = s.from + span / 2;
+    const p = headingVec(mid, 20);
+    return { at: { x: m.pos.x + p.x, y: m.pos.y + p.y }, ft: s.ft };
+  });
+  return { lines, labels };
+}
+
 /** Position extrapolated into the current tick. */
 export function smoothPos(ac: Readonly<Aircraft>, frac: number, tick: number): Vec {
   const v = headingVec(ac.track, (ac.gs / 3600) * tick * frac);

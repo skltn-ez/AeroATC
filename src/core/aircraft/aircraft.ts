@@ -22,8 +22,8 @@ export const priorityTag = (p?: Priority) => (p === 'medical' ? 'PAN' : p === 'f
 export type NavMode =
   | { mode: 'heading' }
   /** Fly to `fix`, then each fix in `then`, then keep the heading flown at the last fix. */
-  | { mode: 'direct'; fix: string; then: string[] }
-  /** Right-hand hold. `entered` false until the first time over the fix, where the entry is chosen. */
+  | { mode: 'direct'; fix: string; then: string[]; hold?: boolean }
+  /** Hold at `fix`. `entered` false until the first time over the fix, where the entry is chosen. */
   | {
       mode: 'hold';
       fix: string;
@@ -245,11 +245,17 @@ const tasOf = (ias: number, alt: number) => ias * (1 + (Math.max(alt, 0) / 1000)
 export const turnRate = (tas: number) => Math.min(3, 509.5 / Math.max(tas, 60));
 
 /**
- * ICAO entry to a right-hand hold from the heading over the fix, measured from the outbound heading:
- * up to 110° to its right parallel, up to 70° to its left teardrop (offset), the rest direct.
+ * ICAO entry to a hold from the heading over the fix, measured from the outbound heading:
+ * up to 110° on the holding side parallel, up to 70° on the other side teardrop (offset), the rest direct.
+ * `turn` mirrors the sectors for a left-hand hold.
  */
-export function holdEntry(hdg: number, inbound: number): 'outbound' | 'parallel' | 'teardrop' {
-  const d = angleDiff(norm360(inbound + 180), hdg); // + = heading right of the outbound heading
+export function holdEntry(
+  hdg: number,
+  inbound: number,
+  turn: 'left' | 'right' = 'right',
+): 'outbound' | 'parallel' | 'teardrop' {
+  const side = turn === 'left' ? -1 : 1;
+  const d = angleDiff(norm360(inbound + 180), hdg) * side; // + = heading on the holding side of outbound
   if (d >= 0 && d <= 110) return 'parallel';
   if (d < 0 && d >= -70) return 'teardrop';
   return 'outbound';
@@ -264,6 +270,19 @@ export function runwayFrame(pos: Vec, rwy: Runway): { along: number; xte: number
 }
 
 export function glideslopeAlt(along: number, rwy: Runway): number {
+  if (rwy.vor) {
+    const prof = rwy.vor.profile;
+    const first = prof[0]!;
+    if (along <= 0) return first[1] + along * 318;
+    const last = prof[prof.length - 1]!;
+    if (along >= last[0]) return last[1];
+    for (let i = 0; i < prof.length - 1; i++) {
+      const [a0, h0] = prof[i]!;
+      const [a1, h1] = prof[i + 1]!;
+      if (along <= a1) return h0 + ((h1 - h0) * (along - a0)) / (a1 - a0);
+    }
+    return last[1];
+  }
   const ils = rwy.ils!;
   return rwy.elevationFt + ils.tchFt + along * FT_PER_NM * Math.tan(ils.glideslopeDeg * DEG);
 }
@@ -290,11 +309,17 @@ function steer(
 }
 
 export function startGoAround(ac: Aircraft, env: Env) {
-  ac.nav = { mode: 'heading' };
-  ac.tgtHdg = env.landing.heading;
+  const ma = env.airport.missedApproachFixes;
+  if (ma && ma.length > 0) {
+    ac.nav = { mode: 'direct', fix: ma[0]!, then: ma.slice(1), hold: true };
+    ac.tgtIas = 185;
+  } else {
+    ac.nav = { mode: 'heading' };
+    ac.tgtHdg = env.landing.heading;
+    ac.tgtIas = 200;
+  }
   ac.turn = undefined;
   ac.tgtAlt = env.airport.missedApproachAltFt;
-  ac.tgtIas = 200;
   ac.speedUntilDme = undefined;
   ac.ilsArmed = null;
   ac.locEstablished = ac.gsEstablished = false;
@@ -307,10 +332,14 @@ export function startGoAround(ac: Aircraft, env: Env) {
 }
 
 /** Pilot's own speed when no speed is assigned. */
-function normalSpeed(ac: Aircraft, along: number): number {
+function normalSpeed(ac: Aircraft, along: number, rwy: Runway, ap: Airport): number {
   if (ac.kind === 'departure') return 250;
-  if (ac.nav.mode === 'loc') return along < 12 ? 180 : 210;
-  return ac.alt >= 6000 ? 250 : 220;
+  if (ac.nav.mode === 'loc') {
+    if (rwy.vor) return along < 6 ? ac.perf.vapp + 10 : along < 14 ? 160 : 210;
+    return along < 12 ? 180 : 210;
+  }
+  const normal = ac.alt >= 6000 ? 250 : 220;
+  return ac.nav.mode === 'hold' ? Math.min(normal, ap.holds[ac.nav.fix]?.maxKt ?? normal) : normal;
 }
 
 /** Advance one aircraft by dt seconds. Returns events; 'vacated' / 'leftAirspace' / 'gone' mean "remove me". */
@@ -334,8 +363,17 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
       if (ac.alt < ap.elevationFt + 600) break; // departures: runway track until safely airborne
       if (dist(ac.pos, fix) < Math.max(0.4, (ac.gs / 3600) * dt * 2)) {
         const next = ac.nav.then[0];
-        if (next) ac.nav = { mode: 'direct', fix: next, then: ac.nav.then.slice(1) };
-        else {
+        if (next) ac.nav = { mode: 'direct', fix: next, then: ac.nav.then.slice(1), hold: ac.nav.hold };
+        else if (ac.nav.hold) {
+          ac.nav = {
+            mode: 'hold',
+            fix: ac.nav.fix,
+            inbound: ap.holds[ac.nav.fix]?.inbound ?? ac.track,
+            leg: 'toFix',
+            timer: 0,
+            entered: false,
+          };
+        } else {
           ac.nav = { mode: 'heading' };
           ac.tgtHdg = Math.round(ac.hdg) || 360;
         }
@@ -346,32 +384,34 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
       const h = ac.nav;
       const fix = ap.fixes[h.fix]!;
       const out = norm360(h.inbound + 180);
+      const turn = ap.holds[h.fix]?.turn ?? 'right';
+      const side = turn === 'left' ? -1 : 1;
       if (h.leg === 'toFix') {
         steer(ac, headingForTrack(bearing(ac.pos, fix), tas, env.wind), dt, tas);
         if (dist(ac.pos, fix) < 0.5) {
-          h.leg = h.entered === false ? holdEntry(ac.hdg, h.inbound) : 'outbound';
+          h.leg = h.entered === false ? holdEntry(ac.hdg, h.inbound, turn) : 'outbound';
           h.entered = true;
           h.timer = 0;
         }
       } else if (h.leg === 'parallel' || h.leg === 'teardrop') {
         // parallel: outbound on the non-holding side; teardrop: 30° into the holding side. One minute, then back.
-        const want = h.leg === 'parallel' ? out : norm360(out - 30);
+        const want = h.leg === 'parallel' ? out : norm360(out - side * 30);
         steer(ac, want, dt, tas);
         if (Math.abs(angleDiff(ac.hdg, want)) < 10 && (h.timer += dt) >= 60)
           h.leg = h.leg === 'parallel' ? 'parallelBack' : 'turnIn';
       } else if (h.leg === 'parallelBack') {
-        // turn left (through the holding side) back to the fix, then the normal pattern
+        // turn through the holding side back to the fix, then the normal pattern
         const back = headingForTrack(bearing(ac.pos, fix), tas, env.wind);
         const far = Math.abs(angleDiff(ac.hdg, back)) > 30;
-        steer(ac, back, dt, tas, far ? 'left' : undefined);
+        steer(ac, back, dt, tas, far ? (turn === 'left' ? 'right' : 'left') : undefined);
         if (!far) h.leg = 'toFix';
       } else if (h.leg === 'outbound') {
         const far = Math.abs(angleDiff(ac.hdg, out)) > 10;
-        steer(ac, out, dt, tas, far ? 'right' : undefined);
+        steer(ac, out, dt, tas, far ? turn : undefined);
         if (!far && (h.timer += dt) >= 60) h.leg = 'turnIn';
       } else {
         const far = Math.abs(angleDiff(ac.hdg, h.inbound)) > 30;
-        steer(ac, h.inbound, dt, tas, far ? 'right' : undefined);
+        steer(ac, h.inbound, dt, tas, far ? turn : undefined);
         if (!far) h.leg = 'toFix';
       }
       break;
@@ -461,13 +501,14 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
     }
   }
 
-  // --- localizer capture ---
-  if (ac.ilsArmed && ac.nav.mode !== 'loc' && !onGround && rwy.ils) {
+  // --- localizer / final capture ---
+  const rwyApp = rwy.ils ?? rwy.vor;
+  if (ac.ilsArmed && ac.nav.mode !== 'loc' && !onGround && rwyApp) {
     const off = Math.abs(angleDiff(ac.track, rwy.heading));
     const radius = ac.gs / 3600 / (turnRate(tas) * DEG);
     const lead = radius * (1 - Math.cos(Math.min(off, 90) * DEG)) + 0.1;
-    const angleOk = env.strictIls ? off <= 30 : off < 150;
-    if (frame.along > 0.5 && frame.along < rwy.ils.rangeNm && Math.abs(frame.xte) < lead && angleOk) {
+    const angleOk = env.strictIls ? off <= (ap.maxInterceptDeg ?? 30) : off < 150;
+    if (frame.along > 0.5 && frame.along < rwyApp.rangeNm && Math.abs(frame.xte) < lead && angleOk) {
       ac.nav = { mode: 'loc' };
       ac.turn = undefined;
       ac.phase = 'approach';
@@ -530,7 +571,10 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
   }
   if (ac.nav.mode === 'takeoff') {
     if (ac.ias >= ac.perf.vr) {
-      ac.nav = { mode: 'direct', fix: ac.route, then: [] };
+      const via = ap.departures.via?.[ac.route];
+      ac.nav = via?.length
+        ? { mode: 'direct', fix: via[0]!, then: [...via.slice(1), ac.route] }
+        : { mode: 'direct', fix: ac.route, then: [] };
       ac.phase = 'flight';
     }
   } else if (!ac.gsEstablished && !onGround) {
@@ -576,7 +620,7 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
   else if (ac.nav.mode === 'holding') want = 0;
   else if (ac.nav.mode === 'takeoff') want = ac.perf.vr + 20;
   else if (ac.nav.mode === 'loc' && frame.along < (ac.speedUntilDme ?? 5)) want = ac.perf.vapp;
-  else want = clamp(ac.tgtIas ?? normalSpeed(ac, frame.along), ac.perf.vapp, ac.perf.maxIas);
+  else want = clamp(ac.tgtIas ?? normalSpeed(ac, frame.along, rwy, ap), ac.perf.vapp, ac.perf.maxIas);
   const accel = onGround
     ? want > ac.ias
       ? TAKEOFF_ACCEL_KT_S

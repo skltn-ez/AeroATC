@@ -52,6 +52,9 @@ FIXES = {
     "MUNAL": pt("270703.0", "0853450.0"),
     "DOLAL": pt("273401.2", "0855422.1"),
     "SEDMU": pt("271828.3", "0853149.5"),
+    "KT658": pt("271105.4", "0852111.4"),
+    "KT640": pt("270703.7", "0851908.3"),
+    "KT632": pt("271431.1", "0850912.4"),
     "KIMTI": pt("272948.0", "0861604.0"),
     "LIKHU": pt("271952.0", "0861212.0"),
     "LALBA": pt("265650.0", "0854823.0"),
@@ -106,6 +109,7 @@ out = {
     "airspace": {"floorFt": 0, "ceilingFt": 20000, "poly": NORTH + arc},
     "config": {"landing": "02", "departure": "02"},
     "separationNm": 5,
+    "maxInterceptDeg": 45,
     "missedApproachAltFt": 10500,
     # simplified from "right turn, 4 DME arc, R105 inbound to KTM, R288 to DARKE, hold"
     "missedApproachFixes": ["KTM", "DARKE"],
@@ -124,7 +128,7 @@ out = {
         ],
     },
     "runways": [
-        runway("02", THR02, 22, 4320, vor={"rangeNm": 28, "profile": profile}),
+        runway("02", THR02, 22, 4320, vor={"rangeNm": 30, "profile": profile}),
         runway("20", THR20, 202, 4395),
     ],
     "fixes": FIXES,
@@ -132,15 +136,12 @@ out = {
     "stars": [
         {"id": "SIMRA", "iaf": "SIMRA", "via": ["OMUPA"], "then": ["RATAN"]},
         {"id": "ROMEO", "iaf": "ROMEO", "via": ["BIPOB"], "then": ["RATAN"]},
-        {"id": "MUNAL", "iaf": "MUNAL", "via": ["LALBA"], "then": ["RATAN"]},
-        {"id": "DOLAL", "iaf": "DOLAL", "via": ["KIMTI"], "then": ["SEDMU", "RATAN"]},
+        {"id": "MUNAL", "iaf": "MUNAL", "via": ["LALBA"], "then": ["KT640", "KT632", "RATAN"]},
+        {"id": "DOLAL", "iaf": "DOLAL", "via": ["KIMTI"], "then": ["SEDMU", "KT658", "KT632", "RATAN"]},
     ],
     "holds": {
-        "RATAN": {"inbound": 22, "turn": "left"},
-        "GURAS": {"inbound": 22, "turn": "left"},
-        "MUNAL": {"inbound": 270, "turn": "left"},
-        "DARKE": {"inbound": 112, "turn": "left"},
-        "IGRIS": {"inbound": 287, "turn": "left"},
+        fix: {"inbound": inbound, "turn": "left", "maxKt": 230}
+        for fix, inbound in (("RATAN", 22), ("GURAS", 22), ("MUNAL", 270), ("DARKE", 112), ("IGRIS", 287))
     },
     # initial climb hand-set: above the 10500 needed at DARKE and IGRIS, below the arrivals at FL150
     "departures": {

@@ -7,6 +7,7 @@
 | Preact | UI library | MIT | https://preactjs.com |
 | openScope EHAM airport data | Runway thresholds, fixes, TMA polygon in `data/airports/EHAM.json` | MIT | https://github.com/openscope/openscope |
 | openScope EGLL airport data | Runway thresholds, fixes and the London TMA boundary in `data/airports/EGLL.json`, built by `scripts/build-egll.py` | MIT | https://github.com/openscope/openscope |
+| Nepal AIP (CAAN), VNKT AD 2, ENR 1.6, 1.7, 2.1 | Single facts (coordinates, altitudes, frequencies) typed into `scripts/build-vnkt.py`, which writes `data/airports/VNKT.json`. No chart, picture or text is copied: no reuse license was found | Facts only | https://e-aip.caanepal.gov.np |
 | OurAirports | Runway length and width | Public domain | https://ourairports.com/data/ |
 | ONNX Runtime Web | Runs the TTS and ASR models (self-hosted WASM) | MIT | https://github.com/microsoft/onnxruntime |
 | Transformers.js | Whisper pipeline | Apache-2.0 | https://github.com/huggingface/transformers.js |

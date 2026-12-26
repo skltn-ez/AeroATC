@@ -1,6 +1,6 @@
 import { isOnGround, runwayFrame, type Aircraft } from '../aircraft/aircraft';
 import type { Wake } from '../aircraft/perf';
-import type { Runway } from '../airport/types';
+import type { Airport, Runway } from '../airport/types';
 import { approach, dist, headingVec } from '../geo';
 
 export const SEP_NM = 3;
@@ -30,6 +30,8 @@ const WAKE: Partial<Record<Wake, Partial<Record<Wake, number>>>> = {
 };
 export const wakeMinimum = (leader: Wake, follower: Wake): number => WAKE[leader]?.[follower] ?? SEP_NM;
 
+export const separationNm = (ap: Pick<Airport, 'separationNm'>): number => ap.separationNm ?? SEP_NM;
+
 const airborne = (ac: Aircraft) => !isOnGround(ac) && ac.comms !== 'none';
 
 function altAt(ac: Aircraft, t: number): number {
@@ -39,7 +41,12 @@ function altAt(ac: Aircraft, t: number): number {
 }
 
 /** Current losses, wake infringements on final, and straight-line predictions up to `lookahead` s. */
-export function detectConflicts(aircraft: readonly Aircraft[], landing: Runway, lookahead = 120): Conflict[] {
+export function detectConflicts(
+  aircraft: readonly Aircraft[],
+  landing: Runway,
+  lookahead = 120,
+  sepNm = SEP_NM,
+): Conflict[] {
   const out: Conflict[] = [];
   const list = aircraft.filter(airborne);
   for (let i = 0; i < list.length; i++) {
@@ -50,7 +57,7 @@ export function detectConflicts(aircraft: readonly Aircraft[], landing: Runway, 
       if (d > 30) continue;
       const altDiff = Math.abs(a.alt - b.alt);
       const base = { a: a.id, b: b.id, dist: d, altDiff };
-      if (d < SEP_NM && altDiff < SEP_FT) {
+      if (d < sepNm && altDiff < SEP_FT) {
         out.push({ ...base, kind: 'loss' });
         continue;
       }
@@ -58,8 +65,10 @@ export function detectConflicts(aircraft: readonly Aircraft[], landing: Runway, 
       if (bothFinal) {
         const [lead, follow] =
           runwayFrame(a.pos, landing).along < runwayFrame(b.pos, landing).along ? [a, b] : [b, a];
-        const required = wakeMinimum(lead.perf.wake, follow.perf.wake);
-        if (d < required && altDiff < SEP_FT) out.push({ ...base, kind: 'wake', required });
+        const wake = wakeMinimum(lead.perf.wake, follow.perf.wake);
+        const required = Math.max(wake, sepNm);
+        if (d < required && altDiff < SEP_FT)
+          out.push({ ...base, kind: wake > sepNm ? 'wake' : 'loss', required });
         continue; // in-trail on final: no straight-line prediction
       }
       const va = headingVec(a.track, a.gs / 3600);
@@ -69,7 +78,7 @@ export function detectConflicts(aircraft: readonly Aircraft[], landing: Runway, 
         const dy = b.pos.y + vb.y * t - a.pos.y - va.y * t;
         const dd = Math.hypot(dx, dy);
         const dAlt = Math.abs(altAt(a, t) - altAt(b, t));
-        if (dd < SEP_NM && dAlt < SEP_FT) {
+        if (dd < sepNm && dAlt < SEP_FT) {
           out.push({ ...base, kind: 'predicted', timeTo: t });
           break;
         }

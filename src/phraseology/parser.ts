@@ -1,4 +1,11 @@
-import { runwayById, transitionLevel, type Airport, type Command, type Condition } from '../core';
+import {
+  approachName,
+  runwayById,
+  transitionLevel,
+  type Airport,
+  type Command,
+  type Condition,
+} from '../core';
 import { matchCallsign } from './callsign';
 import { PHONETIC, placeNames, similarity, tokens, words, type Tok } from './normalize';
 import { canonical } from './phrases';
@@ -145,11 +152,18 @@ const ils: Matcher = (c) => {
   let i = c.i;
   if (!c.w(i, 'cleared')) return null;
   i = c.skip(i + 1, 'for', 'the', 'to');
-  const hasIls = c.w(i, 'ils');
-  if (hasIls) i++;
+  let kind: 'ILS' | 'VOR' | null = null;
+  if (c.w(i, 'ils')) {
+    kind = 'ILS';
+    i++;
+  } else if (c.w(i, 'vor')) {
+    kind = 'VOR';
+    i++;
+    if (c.w(i, 'dme')) i++;
+  }
   const hasApproach = c.w(i, 'approach');
   if (hasApproach) i++;
-  if (!hasIls && !hasApproach) return null;
+  if (!kind && !hasApproach) return null;
   const issues: Hit['issues'] = [];
   const rwy = runwayAt(c, i);
   let runway = c.ctx.airport.config.landing;
@@ -157,7 +171,10 @@ const ils: Matcher = (c) => {
     runway = rwy.id;
     i = rwy.next;
   } else issues.push(issue('warn', 'ils-runway-missing', c.said(c.i, i)));
-  if (!hasIls || !hasApproach) issues.push(issue('info', 'ils-wording', c.said(c.i, i)));
+  const expected = approachName(runwayById(c.ctx.airport, c.ctx.airport.config.landing));
+  if (!kind || !hasApproach)
+    issues.push(issue('info', expected === 'VOR' ? 'vor-wording' : 'ils-wording', c.said(c.i, i)));
+  if (kind && kind !== expected) issues.push(issue('warn', 'approach-type', c.said(c.i, i)));
   return { next: i, cmd: { type: 'ils', runway }, issues };
 };
 
@@ -520,6 +537,8 @@ const expectInfo: Matcher = (c) => {
         'the',
         'to',
         'ils',
+        'vor',
+        'dme',
         'approach',
         'runway',
         'left',
@@ -531,7 +550,7 @@ const expectInfo: Matcher = (c) => {
       )
     )
       i++;
-    else if (c.n(i) && (c.w(i - 1, 'runway') || c.w(i - 1, 'approach', 'ils'))) i++;
+    else if (c.n(i) && (c.w(i - 1, 'runway') || c.w(i - 1, 'approach', 'ils', 'vor', 'dme'))) i++;
     else break;
   }
   return { next: i };

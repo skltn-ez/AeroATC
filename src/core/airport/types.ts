@@ -89,6 +89,8 @@ export interface Airport {
   missedApproachFixes?: string[];
   /** Radar separation where it is not the usual 3 NM. */
   separationNm?: number;
+  /** Professional: the largest angle at which aircraft join the final (default 30°). */
+  maxInterceptDeg?: number;
   /** VOR approach: where arrivals join the final, and the altitude to have there. */
   approachGate?: { fix: string; altitudeFt: number };
   /** Lowest and highest altitude arrivals appear at (default 7000 to 10000 ft). */
@@ -102,7 +104,7 @@ export interface Airport {
   fixes: Record<string, Vec>;
   /** `then`: fixes flown after the IAF, ending in the hold at the last one. */
   stars: { id: string; iaf: string; via: string[]; then?: string[] }[];
-  holds: Record<string, { inbound: number; turn?: 'left' }>;
+  holds: Record<string, { inbound: number; turn?: 'left'; maxKt?: number }>;
   /** `via`: fixes a departure flies before its exit. */
   departures: { initialClimbFt: number; exits: string[]; via?: Record<string, string[]> };
   /** Fixes the Modern scope names at every zoom, besides the IAFs and departure exits. */

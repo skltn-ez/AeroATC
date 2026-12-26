@@ -114,6 +114,7 @@
   "departure": "02"
  },
  "separationNm": 5,
+ "maxInterceptDeg": 45,
  "missedApproachAltFt": 10500,
  "missedApproachFixes": [
   "KTM",
@@ -159,7 +160,7 @@
    "widthFt": 148,
    "elevationFt": 4320,
    "vor": {
-    "rangeNm": 28,
+    "rangeNm": 30,
     "profile": [
      [
       0,
@@ -267,6 +268,18 @@
    27.30786,
    85.53042
   ],
+  "KT658": [
+   27.18483,
+   85.35317
+  ],
+  "KT640": [
+   27.11769,
+   85.31897
+  ],
+  "KT632": [
+   27.24197,
+   85.15344
+  ],
   "KIMTI": [
    27.49667,
    86.26778
@@ -324,6 +337,8 @@
     "LALBA"
    ],
    "then": [
+    "KT640",
+    "KT632",
     "RATAN"
    ]
   },
@@ -335,6 +350,8 @@
    ],
    "then": [
     "SEDMU",
+    "KT658",
+    "KT632",
     "RATAN"
    ]
   }
@@ -342,23 +359,28 @@
  "holds": {
   "RATAN": {
    "inbound": 22,
-   "turn": "left"
+   "turn": "left",
+   "maxKt": 230
   },
   "GURAS": {
    "inbound": 22,
-   "turn": "left"
+   "turn": "left",
+   "maxKt": 230
   },
   "MUNAL": {
    "inbound": 270,
-   "turn": "left"
+   "turn": "left",
+   "maxKt": 230
   },
   "DARKE": {
    "inbound": 112,
-   "turn": "left"
+   "turn": "left",
+   "maxKt": 230
   },
   "IGRIS": {
    "inbound": 287,
-   "turn": "left"
+   "turn": "left",
+   "maxKt": 230
   }
  },
  "departures": {

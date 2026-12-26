@@ -1,8 +1,9 @@
-import { SEP_NM, onRadar, priorityTag, type Vec } from '../../core';
+import { onRadar, priorityTag, type Vec } from '../../core';
 import {
   conflictIds,
   finalPoint,
   fl3,
+  minimumAltitudeMarks,
   runwayEnd,
   toScreen,
   type DrawScope,
@@ -74,6 +75,29 @@ export function drawRealistic(
     ctx.arc(c.x, c.y, r * view.scale, 0, Math.PI * 2);
     ctx.stroke();
   }
+  // minimum safe altitudes
+  if (ap.minimumAltitudes) {
+    const m = minimumAltitudeMarks(ap);
+    ctx.strokeStyle = '#4A4A4A';
+    ctx.globalAlpha = o.brite * 0.6;
+    ctx.setLineDash([2, 6]);
+    for (const [p1, p2] of m.lines) {
+      const s1 = S(p1);
+      const s2 = S(p2);
+      ctx.beginPath();
+      ctx.moveTo(s1.x, s1.y);
+      ctx.lineTo(s2.x, s2.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#7A7A7A';
+    ctx.font = `10px ${MONO}`;
+    for (const l of m.labels) {
+      const s = S(l.at);
+      ctx.fillText(`MSA ${Math.round(l.ft / 100)}`, s.x - 14, s.y + 4);
+    }
+    ctx.globalAlpha = o.brite;
+  }
   // airspace + sector lines to the IAFs
   ctx.strokeStyle = '#5A5A5A';
   ctx.beginPath();
@@ -98,12 +122,12 @@ export function drawRealistic(
   const rwy = sim.env.landing;
   ctx.strokeStyle = '#6A6A6A';
   const a = S(rwy.pos);
-  const b = S(finalPoint(rwy, 18));
+  const b = S(finalPoint(rwy, rwy.vor ? 25 : 18));
   ctx.beginPath();
   ctx.moveTo(a.x, a.y);
   ctx.lineTo(b.x, b.y);
   ctx.stroke();
-  for (let d = 5; d <= 15; d += 5) {
+  for (let d = 5; d <= (rwy.vor ? 20 : 15); d += 5) {
     const p = S(finalPoint(rwy, d));
     ctx.beginPath();
     ctx.moveTo(p.x - 6, p.y);
@@ -180,7 +204,7 @@ export function drawRealistic(
       ctx.strokeStyle = '#D8D8D8';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, SEP_NM * view.scale, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, (ap.separationNm ?? 3) * view.scale, 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -200,6 +224,7 @@ export function drawRealistic(
       ctx.fillText(fl3(s.alt), p.x - 40, p.y + 20);
       continue;
     }
+    const terrain = sim.terrainAlerts.has(ac.id);
     const alert = loss.has(ac.id);
     const selected = ac.id === scene.selectedId || ac.id === scene.heardId;
     const col = alert ? '#FF4040' : selected ? '#FFFF60' : '#FFFFFF';
@@ -231,6 +256,11 @@ export function drawRealistic(
     if (alert) {
       ctx.font = `700 ${size}px ${MONO}`;
       ctx.fillText('CA', bx, by - size - 2);
+    }
+    if (terrain) {
+      ctx.font = `700 ${size}px ${MONO}`;
+      ctx.fillStyle = '#FFB020';
+      ctx.fillText('LOW ALT', bx, by - size - 2 - (alert ? size + 2 : 0));
     }
   }
   ctx.globalAlpha = 1;

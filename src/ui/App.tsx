@@ -33,7 +33,9 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showLearn, setShowLearn] = useState(false);
   const [draft, setDraft] = useState('');
-  const [range, setRange] = useState(40);
+  const [range, setRange] = useState(() =>
+    AIRPORT.airspace.poly.some((p) => Math.hypot(p.x, p.y) > 45) ? 60 : 40,
+  );
   const [recenter, setRecenter] = useState(0);
   const [dcb, setDcb] = useState(DEFAULT_DCB);
   const [, bump] = useState(0);

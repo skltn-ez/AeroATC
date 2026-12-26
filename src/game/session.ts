@@ -1,4 +1,5 @@
 import {
+  approachName,
   RAIN_VIS_M,
   Rng,
   Sim,
@@ -615,10 +616,14 @@ export class Session {
           this.system(`${e.ac.callsign} had priority and went around.`, 'bad');
         }
         // Approach: the Tower coordinates a missed approach on the landline before the pilot calls back
-        if (!this.tower && e.ac.kind === 'arrival')
+        if (!this.tower && e.ac.kind === 'arrival') {
+          const route = AIRPORT.missedApproachFixes
+            ? `missed approach via ${AIRPORT.missedApproachFixes.join(' to ')}`
+            : 'runway heading';
           this.system(
-            `Tower (landline): ${e.ac.callsign} going around, runway heading, ${AIRPORT.missedApproachAltFt} feet.`,
+            `Tower (landline): ${e.ac.callsign} going around, ${route}, ${AIRPORT.missedApproachAltFt} feet.`,
           );
+        }
         this.pilotSays(
           e.ac.callsign,
           { text: `Going around, ${e.ac.callsign}`, speech: `Going around, ${this.spoken(e.ac.callsign)}` },
@@ -642,6 +647,13 @@ export class Session {
           s.leftAirspace++;
           this.system(`${e.ac.callsign} left your airspace.`, 'bad');
         }
+        break;
+      case 'terrain':
+        s.terrainAlerts++;
+        this.system(
+          `Terrain: ${e.ac.callsign} is below the minimum altitude here (${e.minFt} ft). Climb it now.${this.mode === 'beginner' ? ' (no penalty in Beginner)' : ''}`,
+          'bad',
+        );
         break;
       case 'conflict':
         if (e.kind === 'loss') {
@@ -670,9 +682,17 @@ export class Session {
   /** Rough unimpeded flying time from spawn to touchdown, for the delay statistic. */
   private nominalTime(ac: Aircraft): number {
     if (ac.kind !== 'arrival') return 0;
-    const iaf = AIRPORT.fixes[AIRPORT.stars.find((s) => s.id === ac.route)?.iaf ?? '']!;
+    const star = AIRPORT.stars.find((s) => s.id === ac.route);
+    const iaf = AIRPORT.fixes[star?.iaf ?? '']!;
     if (!iaf) return 0;
-    const nm = 12 + dist(iaf, this.sim.env.landing.pos) + 6;
+    let nm = 12;
+    if (star?.then?.length) {
+      const legs = [iaf, ...star.then.map((f) => AIRPORT.fixes[f]!), this.sim.env.landing.pos];
+      for (let i = 0; i < legs.length - 1; i++) nm += dist(legs[i]!, legs[i + 1]!);
+    } else {
+      nm += dist(iaf, this.sim.env.landing.pos);
+    }
+    nm += 6;
     return (nm / 215) * 3600;
   }
 
@@ -803,7 +823,7 @@ export class Session {
       time: this.sim.time,
       text,
       callsign: r.callsign,
-      chips: r.commands.map(chip),
+      chips: r.commands.map((c) => chip(c, approachName(this.sim.env.landing))),
       issues: r.issues,
       understood,
       confidence: r.confidence,

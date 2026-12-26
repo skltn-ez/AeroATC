@@ -1,6 +1,15 @@
 import { approachAdvice } from '../game/advice';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { DEG, isOnGround, runwayById, typeName, AIRPORTS, type Aircraft, type Command } from '../core';
+import {
+  DEG,
+  approachName,
+  isOnGround,
+  runwayById,
+  typeName,
+  AIRPORTS,
+  type Aircraft,
+  type Command,
+} from '../core';
 import { AIRPORT, bestKey, hasTower, saveAirport, stationPlace } from '../game/airport';
 import { scenariosFor, type Scenario } from '../game/scenarios';
 import { phraseologyPct, weightsFor } from '../game/scoring';
@@ -60,7 +69,7 @@ const TABS = [
   {
     id: 'radar',
     label: 'Radar training',
-    hint: 'Start here: guide arrivals onto the ILS, one short lesson at a time.',
+    hint: `Start here: guide arrivals onto the ${approachName(runwayById(AIRPORT, AIRPORT.config.landing))}, one short lesson at a time.`,
   },
   { id: 'tower', label: 'Tower', hint: 'Clear aircraft to land and take off, from the tower cab.' },
   {
@@ -270,7 +279,10 @@ export function Menu({
           <p>Free and open source (GPL-3.0). A game, not for real-world training.</p>
           <ul>
             <li>Airport and surroundings: © OpenStreetMap contributors (ODbL 1.0)</li>
-            <li>Airport data: openScope (MIT) and OurAirports (public domain)</li>
+            <li>
+              Airport data: openScope (MIT) and OurAirports (public domain); Kathmandu from facts in Nepal’s
+              AIP
+            </li>
             <li>Pilot voices: Piper, trained on the VCTK corpus (University of Edinburgh, CC BY 4.0)</li>
             <li>Phonemizer: espeak-ng (GPL-3.0)</li>
             <li>
@@ -772,6 +784,8 @@ export function Debrief({
     delay,
     session.tower && ['Runway incursions', s.runwayIncursions, s.runwayIncursions * w.incursion],
     !session.tower && ['Separation losses', s.separationLosses, s.separationLosses * w.separation],
+    !session.tower &&
+      !!AIRPORT.minimumAltitudes && ['Terrain alerts', s.terrainAlerts, s.terrainAlerts * w.terrain],
     ['Wake turbulence infringements', s.wakeInfringements, s.wakeInfringements * w.wake],
     ['Missed handoffs', s.missedHandoffs, s.missedHandoffs * w.missedHandoff],
     ['Go-arounds', s.goArounds, s.goArounds * w.goAround],

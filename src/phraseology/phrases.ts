@@ -1,4 +1,12 @@
-import { angleDiff, runwayById, transitionLevel, type Airport, type Command, type Priority } from '../core';
+import {
+  angleDiff,
+  approachName,
+  runwayById,
+  transitionLevel,
+  type Airport,
+  type Command,
+  type Priority,
+} from '../core';
 import { spell, spokenCallsign } from './callsign';
 import type { AcContext, ParseContext } from './parser';
 
@@ -145,11 +153,18 @@ function element(cmd: Command, env: PhraseEnv, ac?: AcContext, readback = false)
         `${readback ? '' : 'proceed '}direct ${cmd.fix}`,
         `${readback ? '' : 'proceed '}direct ${spokenFix(cmd.fix)}`,
       );
-    case 'ils':
+    case 'ils': {
+      // a misheard runway may not exist: then the landing runway's kind
+      const id = env.airport.runways.some((r) => r.id === cmd.runway)
+        ? cmd.runway
+        : env.airport.config.landing;
+      const name = approachName(runwayById(env.airport, id));
+      const spoken = name === 'VOR' ? 'V O R' : 'I L S';
       return both(
-        `cleared ILS approach runway ${cmd.runway}`,
-        `cleared I L S approach runway ${spokenRunway(cmd.runway)}`,
+        `cleared ${name} approach runway ${cmd.runway}`,
+        `cleared ${spoken} approach runway ${spokenRunway(cmd.runway)}`,
       );
+    }
     case 'hold':
       return both(`hold at ${cmd.fix} as published`, `hold at ${spokenFix(cmd.fix)} as published`);
     case 'handoff': {
@@ -279,7 +294,7 @@ export function readback(
 }
 
 /** Short chip label for the log and PTT bar: "L HDG 270", "ALT 3000", "FL070". */
-export function chip(cmd: Command): string {
+export function chip(cmd: Command, approach: 'ILS' | 'VOR' = 'ILS'): string {
   switch (cmd.type) {
     case 'identify':
       return 'IDENT';
@@ -308,7 +323,7 @@ export function chip(cmd: Command): string {
     case 'direct':
       return `DCT ${cmd.fix}`;
     case 'ils':
-      return `ILS ${cmd.runway}`;
+      return `${approach} ${cmd.runway}`;
     case 'hold':
       return `HOLD ${cmd.fix}`;
     case 'handoff':
@@ -392,11 +407,13 @@ export function towerCheckIn(
     return join([station, cs, ...at, both('ready for departure')]);
   }
   const rw = ap.config.landing;
-  const ils = both(`ILS ${rw}`, `I L S ${spokenRunway(rw)}`);
+  const name = approachName(runwayById(ap, rw));
+  const spoken = name === 'VOR' ? 'V O R' : 'I L S';
+  const app = both(`${name} ${rw}`, `${spoken} ${spokenRunway(rw)}`);
   if (ac.priority === 'medical')
-    return join([both('PAN PAN, PAN PAN, PAN PAN'), station, cs, both('medical emergency on board'), ils]);
-  if (ac.priority === 'fuel') return join([station, cs, ils, both('minimum fuel')]);
-  return join([station, cs, ils]);
+    return join([both('PAN PAN, PAN PAN, PAN PAN'), station, cs, both('medical emergency on board'), app]);
+  if (ac.priority === 'fuel') return join([station, cs, app, both('minimum fuel')]);
+  return join([station, cs, app]);
 }
 
 /** Human-readable explanation for each feedback rule. */
@@ -415,6 +432,8 @@ export const RULE_TEXT: Record<string, string> = {
   'heading-direction': 'Give the direction of turn.',
   'ils-runway-missing': 'Include the runway in an approach clearance.',
   'ils-wording': 'Standard wording: "cleared ILS approach runway …".',
+  'vor-wording': 'Standard wording: "cleared VOR approach runway …".',
+  'approach-type': 'Name the approach this runway has: "cleared VOR approach …" or "cleared ILS approach …".',
   'speed-knots': 'End speeds with "knots".',
   'speed-wording': 'Use "reduce speed", "increase speed" or "maintain … knots".',
   'speed-verb': '"Reduce" and "increase" must match the direction of the speed change.',

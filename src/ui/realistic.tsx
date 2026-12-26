@@ -65,7 +65,7 @@ export function RealisticDcb({
         'HALO',
         () => session.selectedId !== null && session.toggleHalo(session.selectedId),
         session.selectedId !== null && session.halos.has(session.selectedId),
-        '3 NM separation ring around the selected aircraft (key H)',
+        `${AIRPORT.separationNm ?? 3} NM separation ring around the selected aircraft (key H)`,
       )}
       {B(
         'HDG',

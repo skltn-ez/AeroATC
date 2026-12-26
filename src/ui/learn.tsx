@@ -1,6 +1,7 @@
 import type { FunctionComponent } from 'preact';
 import { useState } from 'preact/hooks';
 import {
+  approachName,
   runwayById,
   runwayFrame,
   topLevel,
@@ -41,6 +42,8 @@ const RADAR = AIRPORT.frequencies.radar;
 const TA = AIRPORT.transitionAltitudeFt;
 const TL = transitionLevel(AIRPORT, AIRPORT.qnh);
 const RW = runwayById(AIRPORT, AIRPORT.config.landing);
+const IS_VOR = approachName(RW) === 'VOR';
+const SEP_NM = AIRPORT.separationNm ?? 3;
 const FINAL_SIDE = compass(RW.heading + 180);
 const RIGHT_SIDE = compass(RW.heading + 90);
 const LEFT_SIDE = compass(RW.heading - 90);
@@ -352,9 +355,9 @@ const COMMANDS: CommandDoc[] = [
     note: 'The pilot flies the published racetrack pattern over the fix until you give a new instruction.',
   },
   {
-    title: 'Clear the ILS approach',
+    title: IS_VOR ? 'Clear the VOR approach' : 'Clear the ILS approach',
     cmds: [
-      { type: 'heading', heading: 210, turn: 'left' },
+      { type: 'heading', heading: IS_VOR ? 355 : 210, turn: IS_VOR ? 'right' : 'left' },
       { type: 'ils', runway: AIRPORT.config.landing },
     ],
     note: 'Usually combined with a heading that intercepts the final at 30° or less. Always include the runway.',
@@ -600,6 +603,8 @@ const WAKES: Wake[] = ['J', 'H', 'M', 'L'];
 const WAKE_NAME: Record<Wake, string> = { J: 'Super (A380)', H: 'Heavy', M: 'Medium', L: 'Light' };
 
 function Approach() {
+  const missed = AIRPORT.missedApproachFixes;
+  const missedRoute = missed ? `via ${missed.join(' to ')} and holds there` : 'on runway heading';
   return (
     <>
       <p>
@@ -618,31 +623,56 @@ function Approach() {
           Where arrivals enter your airspace: {AIRPORT.stars.map((s) => s.iaf).join(', ')}. Each has a
           published hold for when you need to delay traffic.
         </dd>
-        <dt>ILS</dt>
-        <dd>
-          The instrument landing system guides aircraft to the runway with two radio beams: the{' '}
-          <b>localizer</b> (left and right, along the extended centreline) and the <b>glideslope</b> (up and
-          down, a 3° descent, about 300 ft per mile). On the scope, the dashed line {FINAL_SIDE} of runway{' '}
-          {AIRPORT.config.landing} is the localizer, with ticks every 5 miles.
-        </dd>
-        <dt>Intercepting the localizer</dt>
-        <dd>
-          Turn the aircraft onto a heading that crosses the localizer at <b>30° or less</b>, about 8–12 miles
-          out, at around 2000–3000 ft so it meets the glideslope from below. Clear it for the ILS approach at
-          the same time; it then turns onto the localizer and descends by itself. “Established” means it is
-          tracking the localizer.
-        </dd>
+        {IS_VOR ? (
+          <>
+            <dt>VOR/DME approach</dt>
+            <dd>
+              No ILS here. Pilots follow a radio beam from the VOR beacon beside the runway and step down by
+              distance (DME). From about 10 to 4 miles out the path is about 5.5°, almost twice as steep as an
+              ILS, then 3°.
+            </dd>
+            <dt>Joining the final</dt>
+            <dd>
+              Cross it at 30° or less, more than {Math.ceil(RW.vor?.profile.at(-1)?.[0] ?? 0)} miles out, at{' '}
+              {AIRPORT.approachGate?.altitudeFt ?? 0} ft. Closer in, the aircraft is already above the path
+              and has to go around.
+            </dd>
+            <dt>Minimum altitudes</dt>
+            <dd>
+              The MSA numbers on the scope are the lowest safe altitudes, in hundreds of feet: 115 is 11500
+              ft. Never leave an aircraft below them unless it is on the final. The game simplifies the real
+              chart; do not use it for flying.
+            </dd>
+          </>
+        ) : (
+          <>
+            <dt>ILS</dt>
+            <dd>
+              The instrument landing system guides aircraft to the runway with two radio beams: the{' '}
+              <b>localizer</b> (left and right, along the extended centreline) and the <b>glideslope</b> (up
+              and down, a 3° descent, about 300 ft per mile). On the scope, the dashed line {FINAL_SIDE} of
+              runway {AIRPORT.config.landing} is the localizer, with ticks every 5 miles.
+            </dd>
+            <dt>Intercepting the localizer</dt>
+            <dd>
+              Turn the aircraft onto a heading that crosses the localizer at <b>30° or less</b>, about 8–12
+              miles out, at around 2000–3000 ft so it meets the glideslope from below. Clear it for the ILS
+              approach at the same time; it then turns onto the localizer and descends by itself.
+              “Established” means it is tracking the localizer.
+            </dd>
+          </>
+        )}
         <dt>Speed control</dt>
         <dd>
-          A typical sequence: 250 kt at the IAF, 220 kt on the downwind, 180 kt when turning onto final, then
-          “maintain 180 knots until 4 miles final”. Faster aircraft behind slower ones close the gap; slow the
-          leader later or the follower earlier.
+          {IS_VOR
+            ? '250 kt at the first fix, 210 kt on the final, 160 kt from about 14 miles, and let the pilot slow down from there.'
+            : 'A typical sequence: 250 kt at the IAF, 220 kt on the downwind, 180 kt when turning onto final, then “maintain 180 knots until 4 miles final”. Faster aircraft behind slower ones close the gap; slow the leader later or the follower earlier.'}
         </dd>
         <dt>Separation</dt>
         <dd>
-          Keep aircraft at least <b>3 NM</b> apart horizontally or <b>1000 ft</b> vertically. Either one is
-          enough. To see the 3 NM, select an aircraft and press <kbd>H</kbd> (or the Halo button): a ring of
-          that radius follows it on the scope.
+          Keep aircraft at least <b>{SEP_NM} NM</b> apart horizontally or <b>1000 ft</b> vertically. Either
+          one is enough. To see the {SEP_NM} NM, select an aircraft and press <kbd>H</kbd> (or the Halo
+          button): a ring of that radius follows it on the scope.
         </dd>
         <dt>Wake turbulence</dt>
         <dd>
@@ -686,8 +716,19 @@ function Approach() {
         </dd>
         <dt>Go-around</dt>
         <dd>
-          If the approach isn't stable (too high, too fast, not established), the aircraft climbs away on
-          runway heading to {AIRPORT.missedApproachAltFt} ft and comes back on your frequency for another try.
+          {IS_VOR ? (
+            <>
+              If the approach isn't stable (too high, too fast, not established), the aircraft climbs away{' '}
+              {missedRoute} to {AIRPORT.missedApproachAltFt} ft and comes back on your frequency for another
+              try.
+            </>
+          ) : (
+            <>
+              If the approach isn't stable (too high, too fast, not established), the aircraft climbs away on
+              runway heading to {AIRPORT.missedApproachAltFt} ft and comes back on your frequency for another
+              try.
+            </>
+          )}
         </dd>
       </dl>
     </>
@@ -741,6 +782,64 @@ function PatternSide({ side }: { side: -1 | 1 }) {
 }
 
 function Procedure({ say }: { say: Say }) {
+  if (IS_VOR) {
+    const gateAlt = AIRPORT.approachGate?.altitudeFt ?? AIRPORT.transitionAltitudeFt;
+    const gateFix = AIRPORT.approachGate?.fix ?? 'RATAN';
+    const via = uniq(Object.values(AIRPORT.departures.via ?? {}).flat());
+    return (
+      <>
+        <p>
+          How an arrival gets from its first call to {TWR.name}, as this game teaches it (simplified from the
+          real procedures).
+        </p>
+        <ol class="steps">
+          <li>
+            <b>Answer the check-in.</b> Say “identified”, so the pilot knows you have it on radar.
+          </li>
+          <li>
+            <b>Let it fly the route.</b> The arrival flies by itself from its first fix to {gateFix} and holds
+            there if you do nothing.
+          </li>
+          <li>
+            <b>Descend in steps.</b> Bring it down to {gateAlt} ft with the QNH, one aircraft per level, 1000
+            ft apart, when several come in together.
+          </li>
+          <li>
+            <b>Intercept.</b> About 4 miles from the final give heading{' '}
+            {String(interceptHeading(RW.heading, 1)).padStart(3, '0')} from the {RIGHT_SIDE} or{' '}
+            {String(interceptHeading(RW.heading, -1)).padStart(3, '0')} from the {LEFT_SIDE} and clear the VOR
+            approach in the same call.
+          </li>
+          <li>
+            <b>Hand off.</b> Once established, send it to {TWR.name} on {TWR.mhz}.
+          </li>
+          <li>
+            <b>Departures.</b> Departures leave from the same runway when there is a gap, and climb out over{' '}
+            {via.join(' or ') || 'the departure fixes'}.
+          </li>
+        </ol>
+        <CommandDocs
+          docs={[
+            {
+              title: 'The intercept call',
+              cmds: [
+                { type: 'heading', heading: interceptHeading(RW.heading, 1), turn: 'right' },
+                { type: 'altitude', altitude: gateAlt, fl: false },
+                { type: 'ils', runway: AIRPORT.config.landing },
+              ],
+              note: 'Heading, level and clearance in one transmission: the pilot reads all three back.',
+            },
+          ]}
+          env={env}
+          say={say}
+        />
+        <p class="dim">
+          Spacing: at least {SEP_NM} miles between aircraft. A gap of 8 to 10 miles on the final also lets a
+          departure go.
+        </p>
+      </>
+    );
+  }
   return (
     <>
       <p>

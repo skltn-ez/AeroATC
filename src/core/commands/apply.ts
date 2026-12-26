@@ -55,13 +55,16 @@ export function validateCommand(ac: Aircraft, cmd: Command, env: Env): CommandRe
   switch (cmd.type) {
     case 'heading':
       return cmd.heading >= 1 && cmd.heading <= 360 ? OK : unable('unable, invalid heading');
-    case 'altitude':
-      if (cmd.altitude < 1000) return unable('unable, too low');
-      if (cmd.altitude > 15000) return unable('unable, too high');
+    case 'altitude': {
+      const minAlt = ap.elevationFt > 1000 ? Math.max(1000, ap.elevationFt + 1000) : 1000;
+      if (cmd.altitude < minAlt) return unable('unable, too low');
+      if (cmd.altitude > Math.max(15000, ap.airspace.ceilingFt)) return unable('unable, too high');
       return OK;
+    }
     case 'expedite':
     case 'rate': {
-      if (ac.gsEstablished) return unable('unable, on the glideslope');
+      if (ac.gsEstablished)
+        return unable(env.landing.vor ? 'unable, on the final descent' : 'unable, on the glideslope');
       if (cmd.type === 'expedite' || cmd.limit === 'less') return OK;
       const climbing = ac.tgtAlt > ac.alt + 50;
       const max = MAX_RATE * (climbing ? ac.perf.climbFpm : ac.perf.descentFpm);
@@ -76,7 +79,7 @@ export function validateCommand(ac: Aircraft, cmd: Command, env: Env): CommandRe
       return ap.fixes[cmd.fix] ? OK : unable(`unable, unknown fix ${cmd.fix}`);
     case 'ils':
       if (ac.kind !== 'arrival') return unable('unable, we are a departure');
-      return cmd.runway === env.landing.id && env.landing.ils
+      return cmd.runway === env.landing.id && (env.landing.ils || env.landing.vor)
         ? OK
         : unable(`unable, runway ${env.landing.id} in use`);
     case 'handoff':

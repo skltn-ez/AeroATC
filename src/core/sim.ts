@@ -9,13 +9,13 @@ import {
   type Aircraft,
   type Env,
 } from './aircraft/aircraft';
-import { reciprocalRunway, runwayById, transitionLevel } from './airport/load';
+import { minimumAltitude, reciprocalRunway, runwayById, transitionLevel } from './airport/load';
 import type { Airport } from './airport/types';
 import { applyCommand, conditionMet, validateCommand } from './commands/apply';
 import type { Command, CommandResult } from './commands/commands';
 import { dist, headingVec, unproject } from './geo';
 import { Rng } from './rng';
-import { detectConflicts, type Conflict } from './rules/separation';
+import { detectConflicts, separationNm, type Conflict } from './rules/separation';
 import { FEED_KT, FEED_NM, SLOW_NM, departureWakeS, feedGap } from './rules/tower';
 import {
   Spawner,
@@ -79,7 +79,8 @@ export type SimEvent =
   | { type: 'takeoff'; ac: Aircraft; waited: number }
   /** Tower mode: lift-off closer behind a heavier departure than the wake minimum (seconds). */
   | { type: 'wakeDeparture'; a: Aircraft; b: Aircraft; gap: number; required: number }
-  | { type: 'conflict'; kind: 'loss' | 'wake'; a: Aircraft; b: Aircraft };
+  | { type: 'conflict'; kind: 'loss' | 'wake'; a: Aircraft; b: Aircraft }
+  | { type: 'terrain'; ac: Aircraft; minFt: number };
 
 export class Sim {
   time = 0;
@@ -93,6 +94,7 @@ export class Sim {
   private active = new Set<string>();
   private tickCount = 0;
   private _conflicts: Conflict[] = [];
+  private _terrain = new Set<number>();
   private autoTower: boolean;
   readonly tower: boolean;
   /** Tower mode feed: next random arrival, the one held back for spacing, go-arounds to bring back. */
@@ -100,6 +102,7 @@ export class Sim {
   private waiting: Aircraft | null = null;
   private refeed: { at: number; ac: Aircraft }[] = [];
   private lastLiftoff: { ac: Aircraft; time: number } | null = null;
+  private lastDepartureRelease = -Infinity;
 
   constructor(
     readonly airport: Airport,
@@ -188,6 +191,20 @@ export class Sim {
       .filter((a) => a.nav.mode === 'holding' && this.time - a.spawnTime >= HOLD_MIN_S)
       .sort((a, b) => a.spawnTime - b.spawnTime)[0];
     if (next) lineUp(next, dep);
+  }
+
+  private departuresReady(): boolean {
+    if (this.tower) return true;
+    if (this.env.landing.id !== this.env.departure.id) return true;
+    if (this.runwayOccupants(this.env.departure.id).length > 0) return false;
+    if (this.time - this.lastDepartureRelease < 120) return false;
+    const landing = this.env.landing;
+    for (const a of this.list) {
+      if (a.nav.mode !== 'loc') continue;
+      const along = runwayFrame(a.pos, landing).along;
+      if (along >= 0 && along <= 8) return false;
+    }
+    return true;
   }
 
   /** Departures queued at the holding point, front first. */
@@ -342,6 +359,9 @@ export class Sim {
   get conflicts(): readonly Conflict[] {
     return this._conflicts;
   }
+  get terrainAlerts(): ReadonlySet<number> {
+    return this._terrain;
+  }
   get traffic(): TrafficConfig {
     return this.spawner.config;
   }
@@ -399,13 +419,32 @@ export class Sim {
     return results;
   }
 
+  private checkTerrain(events: SimEvent[]) {
+    const below = new Set<number>();
+    for (const ac of this.list) {
+      if (isOnGround(ac) || ac.comms === 'none') continue;
+      if (ac.nav.mode === 'loc' || ac.nav.mode === 'takeoff') continue;
+      if (ac.kind === 'departure' && ac.nav.mode === 'direct') continue;
+      if (ac.phase === 'goaround' && (ac.nav.mode === 'direct' || ac.nav.mode === 'hold')) continue;
+      const min = minimumAltitude(this.airport, ac.pos);
+      if (min === null) continue;
+      if (ac.alt < min - 100) {
+        below.add(ac.id);
+        if (!this._terrain.has(ac.id)) events.push({ type: 'terrain', ac, minFt: min });
+      }
+    }
+    this._terrain = below;
+  }
+
   step(): SimEvent[] {
     this.time += TICK;
     this.env.time = this.time;
     this.tickCount++;
     const events: SimEvent[] = [];
-    for (const ac of this.spawner.due(this.time, this.list, !this.tower)) {
+    const depReady = this.departuresReady();
+    for (const ac of this.spawner.due(this.time, this.list, !this.tower, depReady)) {
       this.add(ac);
+      if (ac.kind === 'departure') this.lastDepartureRelease = this.time;
       events.push({ type: 'spawned', ac });
     }
     if (this.tower) this.feed(events);
@@ -440,7 +479,8 @@ export class Sim {
     if (this.tower) this.runTowerMode(events);
     // tower mode: airborne separation is the (stand-in) Approach controller's job, not the player's
     if (this.tickCount % 2 === 0 && !this.tower) {
-      this._conflicts = detectConflicts(this.list, this.env.landing);
+      this._conflicts = detectConflicts(this.list, this.env.landing, 120, separationNm(this.airport));
+      this.checkTerrain(events);
       const now = new Set<string>();
       for (const c of this._conflicts) {
         if (c.kind === 'predicted') continue;

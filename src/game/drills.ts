@@ -145,7 +145,7 @@ export function checkPhrase(text: string, t: PhraseTask): DrillResult {
   const same = r.callsign === STUDENT && key(r.commands) === key(t.want);
   return {
     verdict: !same ? 'wrong' : notes.length ? 'understood' : 'correct',
-    heard: r.commands.map(chip),
+    heard: r.commands.map((c) => chip(c)),
     notes,
   };
 }

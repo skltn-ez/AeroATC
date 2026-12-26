@@ -4,6 +4,8 @@
  * 12 NM out, then a 30° intercept with the ILS clearance, below the glideslope (see Learn → Approach procedure).
  */
 import {
+  angleDiff,
+  approachName,
   glideslopeAlt,
   norm360,
   runwayFrame,
@@ -47,6 +49,7 @@ export function approachAdvice(
   rwy: Runway,
   opts: { contacted: boolean; qnh: number; airport: Airport },
 ): Advice {
+  const name = approachName(rwy);
   if (!opts.contacted)
     return {
       why: 'It is calling you. Answer first, so the pilot knows you have it on radar.',
@@ -74,17 +77,57 @@ export function approachAdvice(
       why: 'On the localizer: it belongs to Tower now. Hand it off before about 8 miles from the runway.',
       say: [[{ type: 'handoff', to: 'tower' }]],
     };
-  if (ac.ilsArmed)
+  // VOR: crossed the final without joining it and flying away from it: turn it back on
+  const { along, xte } = runwayFrame(ac.pos, rwy);
+  const missed = !!rwy.vor && Math.abs(xte) > 0.5 && xte * angleDiff(rwy.heading, ac.track) > 0;
+  if (ac.ilsArmed && !missed)
     return {
-      why: 'Cleared for the ILS: it turns onto the final by itself when it gets there. Just check its heading crosses the final at 30° or less.',
+      why: `Cleared for the ${name}: it turns onto the final by itself when it gets there. Just check its heading crosses the final at 30° or less.`,
       say: [],
     };
 
-  const { along, xte } = runwayFrame(ac.pos, rwy);
   // xte > 0: right of the inbound course, seen from an aircraft on final
   const side = xte >= 0 ? 1 : -1;
   const alt = (ft: number): Command => ({ type: 'altitude', altitude: ft, fl: false, qnh: opts.qnh });
   const descend = (ft: number): Command[] => (ac.tgtAlt > ft ? [alt(ft)] : []);
+
+  const gate = opts.airport.approachGate;
+  if (rwy.vor && gate) {
+    const top = rwy.vor.profile[rwy.vor.profile.length - 1]![0];
+    if (
+      Math.abs(xte) <= 4 &&
+      along - Math.abs(xte) * 1.75 <= rwy.vor.rangeNm - 2 &&
+      along - Math.abs(xte) * 1.75 >= top
+    ) {
+      const hdg =
+        Math.abs(xte) < 0.4 ? Math.round(rwy.heading / 5) * 5 || 360 : interceptHeading(rwy.heading, side);
+      const level = ac.tgtAlt !== gate.altitudeFt ? [alt(gate.altitudeFt)] : [];
+      return {
+        why: `Join the final before the descent starts, at ${gate.altitudeFt} ft or below: the descent is steep, so an aircraft that joins high or late has to go around.`,
+        say: [[{ type: 'heading', heading: hdg }, ...level, { type: 'ils', runway: rwy.id }]],
+      };
+    }
+    const nav = ac.nav;
+    const onRoute =
+      (nav.mode === 'direct' || nav.mode === 'hold') &&
+      (nav.fix === gate.fix || (nav.mode === 'direct' && nav.then.includes(gate.fix)));
+    if (onRoute) {
+      if (ac.tgtAlt !== gate.altitudeFt)
+        return {
+          why: `It flies its arrival route to ${gate.fix} by itself. Bring it down to ${gate.altitudeFt} ft on the way, or one level higher if another aircraft is there first.`,
+          say: [[alt(gate.altitudeFt)]],
+        };
+      return {
+        why: `It flies its arrival route to ${gate.fix} by itself, and holds there if you do nothing. Next: about 4 miles from the final, turn it on and clear the approach.`,
+        say: [],
+      };
+    }
+    const level = ac.tgtAlt !== gate.altitudeFt ? [alt(gate.altitudeFt)] : [];
+    return {
+      why: `Too close in to join the final, and the hills leave no room for a downwind. Send it round by ${gate.fix}.`,
+      say: [[{ type: 'direct', fix: gate.fix }, ...level]],
+    };
+  }
 
   // close enough to the final, far enough out: intercept and clear the approach
   if (along >= MIN_ALONG_NM && Math.abs(xte) <= INTERCEPT_XTE) {
@@ -93,7 +136,7 @@ export function approachAdvice(
     const below = glideslopeAlt(along - 2, rwy) - 200;
     const level = ac.tgtAlt > below ? descend(below >= 3000 ? 3000 : 2000) : [];
     return {
-      why: `Turn it to cross the final at 30° and clear the ILS in the same call.${level.length ? ' It must join from below the glideslope, so bring it down too.' : ''}${late ? ' It will join late, close to the runway: next time turn base further out.' : ''}`,
+      why: `Turn it to cross the final at 30° and clear the ${name} in the same call.${level.length ? ' It must join from below the glideslope, so bring it down too.' : ''}${late ? ' It will join late, close to the runway: next time turn base further out.' : ''}`,
       say: [
         [
           // to 5°, rounded towards the final course so the angle stays within 30°

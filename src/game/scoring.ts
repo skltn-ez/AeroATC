@@ -31,6 +31,7 @@ export interface Stats {
   /** Arrivals with priority (PAN PAN, minimum fuel): their delay (s, also in delaySum) and go-arounds. */
   priorityDelaySum: number;
   priorityGoArounds: number;
+  terrainAlerts: number;
 }
 
 export const emptyStats = (): Stats => ({
@@ -57,6 +58,7 @@ export const emptyStats = (): Stats => ({
   depDelaySum: 0,
   priorityDelaySum: 0,
   priorityGoArounds: 0,
+  terrainAlerts: 0,
 });
 
 /** 100 = textbook ICAO. Warnings cost 20, style notes 5; not understood = 0. */
@@ -91,6 +93,7 @@ interface Weights {
   priorityDelayPer10s: number;
   priorityGoAround: number;
   ignoredRequest: number;
+  terrain: number;
 }
 
 /** Same events, different weights: Beginner only rewards, Pro also punishes. */
@@ -113,6 +116,7 @@ export const WEIGHTS: Record<'beginner' | 'pro', Weights> = {
     priorityDelayPer10s: 0,
     priorityGoAround: -20,
     ignoredRequest: 0,
+    terrain: 0,
   },
   pro: {
     landed: 100,
@@ -132,6 +136,7 @@ export const WEIGHTS: Record<'beginner' | 'pro', Weights> = {
     priorityDelayPer10s: -2,
     priorityGoAround: -100,
     ignoredRequest: -15,
+    terrain: -200,
   },
 };
 
@@ -148,6 +153,7 @@ export const TOWER_WEIGHTS: Record<'beginner' | 'pro', Weights> = {
     unnecessaryGoAround: -25,
     depDelayPer10s: -1,
     priorityDelayPer10s: 0,
+    terrain: 0,
   },
 };
 
@@ -173,6 +179,7 @@ export function totalScore(s: Stats, mode: 'beginner' | 'pro', tower = false): n
       (s.depDelaySum / 10) * w.depDelayPer10s +
       (s.priorityDelaySum / 10) * w.priorityDelayPer10s +
       s.priorityGoArounds * w.priorityGoAround +
-      s.requestsIgnored * w.ignoredRequest,
+      s.requestsIgnored * w.ignoredRequest +
+      (s.terrainAlerts ?? 0) * w.terrain,
   );
 }

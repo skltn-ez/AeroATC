@@ -1,8 +1,9 @@
-import { SEP_NM, TICK, headingVec, onRadar, priorityTag, type Aircraft, type Vec } from '../../core';
+import { TICK, approachName, headingVec, onRadar, priorityTag, type Aircraft, type Vec } from '../../core';
 import {
   conflictIds,
   finalPoint,
   fl3,
+  minimumAltitudeMarks,
   runwayEnd,
   smoothPos,
   toScreen,
@@ -80,10 +81,35 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
   ctx.closePath();
   ctx.stroke();
 
+  // minimum safe altitudes
+  if (ap.minimumAltitudes) {
+    const m = minimumAltitudeMarks(ap);
+    ctx.strokeStyle = C.fix;
+    ctx.fillStyle = C.fixText;
+    ctx.globalAlpha = 0.45;
+    ctx.setLineDash([2, 6]);
+    for (const [p1, p2] of m.lines) {
+      const s1 = S(p1);
+      const s2 = S(p2);
+      ctx.beginPath();
+      ctx.moveTo(s1.x, s1.y);
+      ctx.lineTo(s2.x, s2.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.font = `10px ${MONO}`;
+    for (const l of m.labels) {
+      const s = S(l.at);
+      ctx.fillText(`MSA ${Math.round(l.ft / 100)}`, s.x - 14, s.y + 4);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   // final approach course with 5 NM ticks
   const rwy = sim.env.landing;
+  const finalNm = rwy.vor ? 25 : 18;
   const a = S(rwy.pos);
-  const b = S(finalPoint(rwy, 18));
+  const b = S(finalPoint(rwy, finalNm));
   ctx.strokeStyle = C.final;
   ctx.setLineDash([6, 6]);
   ctx.beginPath();
@@ -92,7 +118,7 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
   ctx.stroke();
   ctx.setLineDash([]);
   const side = headingVec(rwy.heading + 90, 0.45);
-  for (let d = 5; d <= 15; d += 5) {
+  for (let d = 5; d <= (rwy.vor ? 20 : 15); d += 5) {
     const p = finalPoint(rwy, d);
     const p1 = S({ x: p.x + side.x, y: p.y + side.y });
     const p2 = S({ x: p.x - side.x, y: p.y - side.y });
@@ -267,18 +293,20 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
   }
 
   // aircraft
+  const apName = approachName(rwy);
   for (const ac of sim.aircraft.filter(onRadar)) {
     const p = pos.get(ac.id)!;
     if (p.x < -80 || p.y < -80 || p.x > view.w + 80 || p.y > view.h + 80) continue;
     const selected = ac.id === scene.selectedId || ac.id === scene.heardId;
     const est = ac.nav.mode === 'loc' || ac.nav.mode === 'rollout';
     const mine = ac.comms === 'app';
+    const terrain = sim.terrainAlerts.has(ac.id);
     const alert = loss.has(ac.id) || (scene.showConflicts && predicted.has(ac.id));
     const col = selected
       ? C.blue
       : loss.has(ac.id)
         ? C.red
-        : alert
+        : alert || terrain
           ? C.amber
           : est
             ? C.green
@@ -288,12 +316,12 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
     hit.targets.push({ id: ac.id, x: p.x, y: p.y });
 
     if (scene.halos?.has(ac.id)) {
-      // separation ring: 3 NM radius, so another target inside it is a loss of separation (if level too)
+      // separation ring: radius = separation minimum
       ctx.strokeStyle = col;
       ctx.lineWidth = 1;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
-      ctx.arc(p.x, p.y, SEP_NM * view.scale, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, (ap.separationNm ?? 3) * view.scale, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -322,7 +350,7 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
       ac.callsign +
       (ac.priority ? ` ${priorityTag(ac.priority)}` : '') +
       (mine && scene.isNew(ac.callsign) ? ' •' : '');
-    const line2Base = dataLine(ac, mine);
+    const line2Base = dataLine(ac, mine, apName);
     const line2 = scene.showHeadings && line2Base !== 'LANDED' ? `${line2Base} ${hdg3(ac.hdg)}°` : line2Base;
     ctx.font = `700 12px ${MONO}`;
     const w1 = ctx.measureText(line1 + (selected ? `  ${ac.type}` : '')).width;
@@ -375,16 +403,22 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
     ctx.font = `11px ${MONO}`;
     ctx.fillStyle = selected ? C.blueText : est ? C.green : mine ? C.sub : C.fixText;
     ctx.fillText(line2, bx, by + 25);
+    if (terrain) {
+      ctx.font = `700 10px ${MONO}`;
+      ctx.fillStyle = C.amber;
+      ctx.fillText('LOW ALT', bx, up ? by - 8 : by + 44);
+    }
     hit.labels.push({ id: ac.id, rect: { x: bx - 8, y: by - 4, w: w + 16, h: 36 } });
   }
   return hit;
 };
 
 /** "080↓030 210": level, trend, cleared level, indicated airspeed. */
-function dataLine(ac: Readonly<Aircraft>, mine: boolean): string {
+function dataLine(ac: Readonly<Aircraft>, mine: boolean, apName: 'ILS' | 'VOR'): string {
   const spd = String(Math.round(ac.ias / 10) * 10);
   if (ac.nav.mode === 'rollout' || ac.phase === 'vacating') return 'LANDED';
-  if (ac.nav.mode === 'loc') return `${ac.gsEstablished ? 'ILS' : 'LOC'} ${fl3(ac.alt)} ${spd}`;
+  if (ac.nav.mode === 'loc')
+    return `${ac.gsEstablished || apName === 'VOR' ? apName : 'LOC'} ${fl3(ac.alt)} ${spd}`;
   if (!mine && ac.comms === 'none') return `${fl3(ac.alt)} ${spd}`;
   const d = ac.tgtAlt - ac.alt;
   const arrow = Math.abs(d) < 100 ? '=' : d > 0 ? '↑' : '↓';

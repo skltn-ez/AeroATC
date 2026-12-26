@@ -105,7 +105,7 @@ export class Spawner {
   }
 
   /** Random spawns that are due at `time`. `arrivals: false`: the caller feeds arrivals itself (tower mode). */
-  due(time: number, active: readonly Aircraft[], arrivals = true): Aircraft[] {
+  due(time: number, active: readonly Aircraft[], arrivals = true, departuresReady = true): Aircraft[] {
     const out: Aircraft[] = [];
     if (arrivals && time >= this.nextArrival) {
       const stars = this.ap.stars.filter(
@@ -121,8 +121,15 @@ export class Spawner {
       }
     }
     this.plan(time, active);
-    if (this.planned.length && time >= this.planned[0]!.at) {
+    if (departuresReady && this.planned.length && time >= this.planned[0]!.at) {
       const p = this.planned.shift()!;
+      if (time > p.at) {
+        let prev = time;
+        for (const q of this.planned) {
+          if (q.at < prev + 110) q.at = prev + 110;
+          prev = q.at;
+        }
+      }
       out.push(
         this.create({ kind: 'departure', callsign: p.callsign, type: p.type }, time, [...active, ...out]),
       );
@@ -254,7 +261,9 @@ export class Spawner {
     const out = headingVec(bearing(iaf, via), 12);
     const pos = spec.pos ? { ...spec.pos } : { x: iaf.x + out.x, y: iaf.y + out.y };
     const hdg = spec.hdg ?? norm360(bearing(pos, iaf));
-    const alt = spec.alt ?? Math.max(this.rng.int(7, 10) * 1000, this.minArrivalFt);
+    const draw = this.rng.int(7, 10);
+    const [lo, hi] = ap.arrivalFt ?? [7000, 10000];
+    const alt = spec.alt ?? Math.max(lo + ((draw - 7) * (hi - lo)) / 3, this.minArrivalFt);
     const ias = spec.ias ?? Math.min(250, perf.maxIas);
     // no draw at a chance of 0, so seeded traffic without priorities stays as it was
     const chance = this.config.priority ?? 0;
@@ -272,8 +281,13 @@ export class Spawner {
       gs: ias,
       tgtAlt: alt,
       tgtHdg: hdg,
-      // An explicit heading means "on vectors"; otherwise fly the STAR to the IAF.
-      nav: spec.hdg !== undefined ? { mode: 'heading' } : { mode: 'direct', fix: star.iaf, then: [] },
+      // An explicit heading means "on vectors"; otherwise fly the STAR.
+      nav:
+        spec.hdg !== undefined
+          ? { mode: 'heading' }
+          : star.then?.length
+            ? { mode: 'direct', fix: star.iaf, then: [...star.then], hold: true }
+            : { mode: 'direct', fix: star.iaf, then: [] },
       phase: 'flight',
       route: star.id,
       checkInAt: spec.onFrequency ? null : time + this.rng.range(4, 12),
