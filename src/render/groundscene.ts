@@ -216,6 +216,7 @@ export class GroundScenery {
   private openTaxi: LineFeature[] = [];
   private pads = new Path2D();
   private padLines = new Path2D();
+  private apronLines = new Path2D();
   private closedTaxi: LineFeature[] = [];
   private worksTaxi: LineFeature[] = [];
   private closedCrosses: ClosedCross[] = [];
@@ -302,7 +303,8 @@ export class GroundScenery {
       const path = new Path2D();
       addLlLine(path, ap, t.pts);
       const feat = { path, w: t.w };
-      if (t.status === 'open') this.openTaxi.push(feat);
+      if (t.lineOnly) addLlLine(this.apronLines, ap, t.pts);
+      else if (t.status === 'open') this.openTaxi.push(feat);
       else if (t.status === 'works') this.worksTaxi.push(feat);
       else {
         this.closedTaxi.push(feat);
@@ -326,7 +328,7 @@ export class GroundScenery {
     }
 
     const open = map.json.taxiways
-      .filter((t) => t.status === 'open')
+      .filter((t) => t.status === 'open' && !t.lineOnly)
       .map((t) => ({ w: t.w, pts: t.pts.map((p) => llToGround(ap, p)) }));
     for (const ring of junctionFillets(open)) {
       addP2Line(this.fillets, ap, ring);
@@ -663,6 +665,7 @@ export class GroundScenery {
         g.stroke(t.path);
       }
       g.stroke(this.padLines);
+      g.stroke(this.apronLines);
     }
 
     // 11. stands

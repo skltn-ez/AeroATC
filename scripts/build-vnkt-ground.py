@@ -126,7 +126,8 @@ for ref, ids in NAMED.items():
                 + [p for p in pts if xy(p)[1] < -36]
         taxiways.append({"ref": ref, "w": WIDTH.get(ref, 23), "pts": pts, "status": "open"})
 for i in UNNAMED:
-    taxiways.append({"w": 23, "pts": way(i), "status": "open"})
+    # only a painted line: the aprons and the pads below are the pavement under it
+    taxiways.append({"w": 23, "pts": way(i), "status": "open", "lineOnly": True})
 
 
 def turn(corner, a, b, r=35, n=8):
@@ -160,7 +161,19 @@ for ref, pts in FINISHED:
     taxiways.append({"ref": ref, "w": WIDTH.get(ref, 23), "pts": [ll(*p) for p in pts], "status": "open", "measured": True})
 # the new north apron as drawn, a little longer than OSM has it, and the two hangar areas; the one at J takes in the
 # remote apron (OSM 912639950) and the strip along J that the drawing leaves out, as one surface
+def by_h(u, v):
+    """`u` metres along H from its bend at the maintenance lane, `v` metres to its north-west side."""
+    return 2363 + 0.768 * u - 0.641 * v, -232 - 0.641 * u - 0.768 * v
+
+
+def flare(u0, v0, u1, v1, n=10):
+    """A rounded corner from (u0, v0), leaving along H, to (u1, v1), arriving square to it."""
+    return [(u0 + (u1 - u0) * math.sin(t), v1 + (v0 - v1) * math.cos(t)) for t in (math.pi / 2 * k / n for k in range(n + 1))]
+
+
 NEW_APRONS = [
+    # from the domestic apron across H's far edge to the military one, and the notch in that one's corner
+    [by_h(*p) for p in [(-10.4, 10), (-10.4, 70), (-4, 90), (15, 90)] + flare(30, 14, 15, 32)[::-1] + [(30, 10)]],
     [(2440, -212), (2449, -202), (2520, -202), (2546, -221), (2456, -230)],  # squares off the domestic apron at U1
     [(2599, -217), (3062, -215), (3062, -481), (2601, -483)],
     [(2428, 200), (2413, 211), (2413, 315), (2421, 327), (2476, 351), (2613, 350), (2620, 340), (2620, 211), (2608, 200)],
@@ -256,6 +269,9 @@ out = {
     "pads": [[ll(*p) for p in a] for a in (
         [(2940, 20), (2972, 60), (2981, 66), (2992, 68), (3024, 68), (3035, 65), (3043, 57), (3047, 46), (3047, 20)],
         [(-292.5, -36), (-292.5, 0), (-270, 0), (-270, -36)],
+        # H to the maintenance apron, and the rounded corner of the way to the military one
+        [by_h(*p) for p in [(-99, 8)] + flare(-99, 12.5, -72, 38) + [(-72, 42), (-46, 42)] + flare(-22, 12.5, -41, 37)[::-1] + [(-22, 8)]],
+        [by_h(*p) for p in [(-35, 8)] + flare(-35, 12.5, -13.4, 38) + [(-10, 38), (-10, 8)]],
     )],
     # pulled in a little, to stay on the pavement
     "padLines": [[ll(2928 + (x - 2928) * 0.92, y * 0.95) for x, y in map(xy, way(PAD_LINE))]],

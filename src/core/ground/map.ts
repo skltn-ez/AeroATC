@@ -36,8 +36,15 @@ export interface GroundMapJson {
   padLines: LatLon[][];
   aprons: LatLon[][];
   buildings: { name: string; ring: LatLon[] }[];
-  /** `measured`: scaled off a drawing, not from OpenStreetMap. */
-  taxiways: { ref?: string; w: number; pts: LatLon[]; status: TaxiwayStatus; measured?: boolean }[];
+  /** `measured`: scaled off a drawing, not from OpenStreetMap. `lineOnly`: a line across an apron, no pavement of its own. */
+  taxiways: {
+    ref?: string;
+    w: number;
+    pts: LatLon[];
+    status: TaxiwayStatus;
+    measured?: boolean;
+    lineOnly?: boolean;
+  }[];
   /** `line` lies across the taxiway. `eastSide`: across the runway from every stand in play. */
   holds: { id: string; kind: HoldKind; taxiway: string; line: LatLon[]; eastSide?: boolean }[];
   stands: {
