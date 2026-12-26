@@ -35,6 +35,8 @@ export { perfFor, PERF, type Wake } from './aircraft/perf';
 export * from './rules/separation';
 export * from './ground/graph';
 export * from './ground/map';
+export * from './ground/groundTraffic';
+export * from './ground/types';
 export * from './aircraft/size';
 export type { TrafficConfig, SpawnSpec, PlannedDeparture } from './traffic/spawner';
 
