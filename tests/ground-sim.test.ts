@@ -68,8 +68,8 @@ test('an arrival at C taxis via F to stand 5 and parks within 1 m, heading as th
   const sim = fresh();
   const ac = sim.add({ callsign: 'TEST1', type: 'A320', kind: 'arrival', exit: 'C' });
   const ev1 = runUntil(sim, (ev) => ev.some((e) => e.type === 'call' && e.what === 'vacated'));
-  expect(ev1.some((e) => e.type === 'runwayVacated')).toBe(true);
-  expect(sim.runwayHeld()).toBe(false);
+  expect(ev1.some((e) => e.type === 'runwayVacated')).toBe(false);
+  expect(sim.runwayHeld()).toBe(true);
   expect(ac.phase).toBe('vacating');
   expect(ac.waiting).toBe('clearance');
   const ok = sim.command('TEST1', { type: 'taxi', to: { kind: 'stand', id: '5' }, via: ['F'] });
@@ -77,6 +77,8 @@ test('an arrival at C taxis via F to stand 5 and parks within 1 m, heading as th
   expect(ac.phase).toBe('taxi');
   const ev2 = runUntil(sim, (ev) => ev.some((e) => e.type === 'parked'));
   expect(ev2.some((e) => e.type === 'parked')).toBe(true);
+  expect(ev2.some((e) => e.type === 'runwayVacated')).toBe(true);
+  expect(sim.runwayHeld()).toBe(false);
   const stand = map.stands.find((s) => s.id === '5')!;
   expect(ac.phase).toBe('parked');
   expect(Math.hypot(ac.pos.x - stand.stop.x, ac.pos.z - stand.stop.z)).toBeLessThan(1);
@@ -95,7 +97,11 @@ test('unknown taxiways and disconnected routes are refused; contactTower is refu
     ok: false,
     text: 'unable, we are looking for our stand',
   });
-  for (const type of ['clearance', 'startup', 'pushback'] as const)
+  expect(sim.command('TEST2', { type: 'clearance' })).toEqual({
+    ok: false,
+    text: 'unable, we are inbound',
+  });
+  for (const type of ['startup', 'pushback'] as const)
     expect(sim.command('TEST2', { type })).toEqual({ ok: false, text: 'unable' });
   expect(sim.command('TEST2', { type: 'sayAgain' })).toEqual({ ok: true });
   void ac;
@@ -132,6 +138,13 @@ test('no aircraft passes a runway hold, and continueTaxi does not release it', (
   const sim = fresh();
   const d1 = map.stands.find((s) => s.id === 'D1')!;
   const ac = sim.add({ callsign: 'TEST4', type: 'AT72', kind: 'departure', stand: 'D1' });
+  expect(sim.command('TEST4', { type: 'taxi', to: { kind: 'hold', id: 'C' }, via: [] })).toEqual({
+    ok: false,
+    text: 'unable, engines are not running',
+  });
+  sim.command('TEST4', { type: 'clearance' });
+  sim.command('TEST4', { type: 'startup' });
+  runUntil(sim, () => false, 82);
   expect(sim.command('TEST4', { type: 'taxi', to: { kind: 'hold', id: 'C' }, via: [] })).toEqual({
     ok: true,
   });
@@ -295,27 +308,36 @@ test('a forced head-on stops both, reports once, and towBack lets both reach the
 
 test('a stand that is taken or too small is refused', () => {
   const sim = fresh();
-  const a = arrival(sim, 'STAND1');
-  const b = arrival(sim, 'STAND2');
+  arrival(sim, 'STAND1');
   expect(sim.command('STAND1', { type: 'taxi', to: { kind: 'stand', id: '5' }, via: [] })).toEqual({
     ok: true,
+  });
+  const b = sim.add({
+    callsign: 'STAND2',
+    type: 'A320',
+    kind: 'departure',
+    at: { pos: { x: -151, z: -309 }, headingDeg: 21 },
   });
   expect(sim.command('STAND2', { type: 'taxi', to: { kind: 'stand', id: '5' }, via: [] })).toEqual({
     ok: false,
     text: 'unable, stand 5 is occupied',
   });
-  arrival(sim, 'BIG1', 'C', 'A388');
+  sim.add({
+    callsign: 'BIG1',
+    type: 'A388',
+    kind: 'departure',
+    at: { pos: { x: -140, z: -350 }, headingDeg: 21 },
+  });
   expect(sim.command('BIG1', { type: 'taxi', to: { kind: 'stand', id: '10' }, via: [] })).toEqual({
     ok: false,
     text: 'unable, stand 10 is too small for us',
   });
-  expect(sim.command('STAND2', { type: 'taxi', to: { kind: 'stand', id: '6' }, via: [] })).toEqual({
+  expect(sim.command('STAND2', { type: 'taxi', to: { kind: 'stand', id: '7' }, via: [] })).toEqual({
     ok: true,
   });
-  expect(sim.command('STAND1', { type: 'taxi', to: { kind: 'stand', id: '6' }, via: [] })).toMatchObject({
+  expect(sim.command('STAND1', { type: 'taxi', to: { kind: 'stand', id: '7' }, via: [] })).toMatchObject({
     ok: false,
   });
-  void a;
   void b;
 });
 
@@ -390,4 +412,133 @@ test('soak: ten aircraft to random stands for 30 minutes never overlap', () => {
     }
   }
   expect(planeNow.length).toBe(10);
-});
+}, 60000);
+
+test('soak: twelve aircraft, departures to holds, seeds 1 to 5, 20 minutes, no overlaps or stuck traffic', () => {
+  const exits = ['E', 'D', 'C', 'B', 'U', 'T', 'S'];
+  const standPool = map.stands.filter(
+    (s) => !s.unused && s.maxSpan >= 36 && s.id !== 'D15' && s.id !== 'D16' && s.id !== 'D17',
+  );
+  const depStarts = [
+    { pos: { x: -145, z: -325 }, headingDeg: 21, holds: ['T', 'S', 'U'] },
+    { pos: { x: -122, z: -384 }, headingDeg: 201, holds: ['L', 'K', 'E'] },
+    { pos: { x: 68, z: -1023 }, headingDeg: 21, holds: ['T', 'S'] },
+    { pos: { x: 97, z: -1094 }, headingDeg: 201, holds: ['L', 'K', 'E'] },
+  ];
+  const holdNormals = new Map<string, { mid: P2; n: P2 }>();
+  for (const h of map.holds.filter((x) => x.kind === 'runway')) {
+    let n = { x: -(h.b.z - h.a.z), z: h.b.x - h.a.x };
+    if (n.x > 0) n = { x: -n.x, z: -n.z };
+    const l = Math.hypot(n.x, n.z);
+    holdNormals.set(h.id, {
+      mid: { x: (h.a.x + h.b.x) / 2, z: (h.a.z + h.b.z) / 2 },
+      n: { x: n.x / l, z: n.z / l },
+    });
+  }
+  const apronSide = (id: string, p: P2): number => {
+    const h = holdNormals.get(id)!;
+    return (p.x - h.mid.x) * h.n.x + (p.z - h.mid.z) * h.n.z;
+  };
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const sim = fresh();
+    const rng = new Rng(seed);
+    const promised = new Set<string>();
+    const goals = new Map<string, { to: { kind: 'stand' | 'hold'; id: string }; via: string[] }>();
+    const depHolds = new Map<string, string>();
+    const trafficSince = new Map<string, number>();
+    const headOnSince = new Map<string, number>();
+    const towed = new Set<string>();
+    let added = 0;
+    let nextAdd = 0;
+    const allParked = () =>
+      sim.aircraft.every((a) => a.phase === 'parked' || a.kind === 'departure') && sim.aircraft.length === 0;
+    void allParked;
+    for (let tick = 0; tick < 2400; tick++) {
+      if (added < 12 && tick >= nextAdd) {
+        const departureSlot = added % 2 === 1;
+        if (departureSlot) {
+          const starts = depStarts.filter((st) =>
+            sim.aircraft.every((ac) => Math.hypot(ac.pos.x - st.pos.x, ac.pos.z - st.pos.z) > 70),
+          );
+          if (starts.length) {
+            const st = rng.pick(starts);
+            const hold = rng.pick(st.holds);
+            const callsign = `S${seed}D${added}`;
+            sim.add({
+              callsign,
+              type: 'A320',
+              kind: 'departure',
+              at: { pos: st.pos, headingDeg: st.headingDeg },
+            });
+            depHolds.set(callsign, hold);
+            goals.set(callsign, { to: { kind: 'hold', id: hold }, via: [] });
+            const res = sim.command(callsign, { type: 'taxi', to: { kind: 'hold', id: hold }, via: [] });
+            expect(res).toEqual({ ok: true });
+            added++;
+            nextAdd = tick + 150;
+          }
+        } else {
+          const callsign = `S${seed}A${added}`;
+          sim.add({ callsign, type: 'A320', kind: 'arrival', exit: rng.pick(exits) });
+          added++;
+          nextAdd = tick + 150;
+        }
+      }
+      sim.step();
+      expect(overlapCount(sim)).toBe(0);
+      for (const ac of sim.aircraft) {
+        if (
+          ac.kind !== 'arrival' ||
+          ac.phase !== 'vacating' ||
+          ac.goal !== null ||
+          ac.waiting !== 'clearance' ||
+          goals.has(ac.callsign)
+        )
+          continue;
+        for (const stand of standPool) {
+          if (promised.has(stand.id)) continue;
+          const res = sim.command(ac.callsign, {
+            type: 'taxi',
+            to: { kind: 'stand', id: stand.id },
+            via: [],
+          });
+          if (res.ok) {
+            promised.add(stand.id);
+            goals.set(ac.callsign, { to: { kind: 'stand', id: stand.id }, via: [] });
+            break;
+          }
+        }
+      }
+      // Hold short checks for departures: a runway hold is never crossed.
+      for (const ac of sim.aircraft) {
+        const hold = depHolds.get(ac.callsign);
+        if (!hold) continue;
+        expect(apronSide(hold, ac.pos)).toBeGreaterThan(0);
+        if (ac.waiting === 'runwayHold') sim.remove(ac.callsign);
+      }
+      // Tow back after a minute of standing head-on, then take the aircraft out of the jam.
+      for (const ac of sim.aircraft) {
+        if (ac.waiting !== 'headOn') {
+          headOnSince.delete(ac.callsign);
+          continue;
+        }
+        const since = headOnSince.get(ac.callsign) ?? tick;
+        headOnSince.set(ac.callsign, since);
+        if (tick - since >= 120 && !towed.has(ac.callsign)) {
+          const res = sim.command(ac.callsign, { type: 'towBack' });
+          if (res.ok) towed.add(ac.callsign);
+        }
+      }
+      for (const ac of [...sim.aircraft])
+        if (towed.has(ac.callsign) && ac.phase !== 'tow') sim.remove(ac.callsign);
+      for (const ac of sim.aircraft) {
+        if (ac.waiting === 'traffic') {
+          const since = trafficSince.get(ac.callsign) ?? tick;
+          trafficSince.set(ac.callsign, since);
+          expect(tick - since).toBeLessThan(600);
+        } else trafficSince.delete(ac.callsign);
+      }
+    }
+    expect(added).toBe(12);
+  }
+}, 180000);

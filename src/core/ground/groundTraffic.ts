@@ -54,6 +54,8 @@ export const DESTINATIONS: Record<string, string[]> = {
 /** Whether a stand can take this aircraft type and airline. */
 export function standFits(stand: GroundStand, type: string, airline: string): boolean {
   if (stand.unused) return false;
+  // Nose-in without a pushback or a way through (D15-D17): nobody could leave again.
+  if (!stand.pushback && !stand.out.length) return false;
   if (sizeFor(type).span > stand.maxSpan) return false;
   const domestic = DOMESTIC.has(airline);
   if (domestic !== (stand.area === 'Domestic')) return false;

@@ -6,11 +6,14 @@ import type { Runway } from '../airport/types';
 import { sizeFor, type AircraftSize } from '../aircraft/size';
 import { M_PER_NM, type P2 } from './graph';
 import type { GroundHold, GroundMap, GroundStand } from './map';
+import { pushbackPath } from './runwayPaths';
 import { pointAt, routeLength, taxiRoute, type RouteStop } from './taxiRoute';
 import type {
+  Facing,
   GroundAircraft,
   GroundCommand,
   GroundEvent,
+  GroundPhase,
   GroundResult,
   GroundSimApi,
   TaxiGoal,
@@ -31,6 +34,29 @@ export interface GroundAddSpec {
   stand?: string;
   destination?: string;
   at?: { pos: P2; headingDeg: number };
+  /** Departure: when it calls for clearance (sim seconds). Before that it is not on frequency. */
+  readyAt?: number;
+}
+
+/** A scripted movement along the trail, used by the world for runway work (rollout, line-up, take-off). */
+export interface GroundDrive {
+  kind: 'rollout' | 'lineup' | 'takeoff';
+  /** Signed acceleration in m/s^2 (rollout brakes, takeoff accelerates). */
+  a: number;
+  /** Speed cap in m/s (line-up only). */
+  vmax?: number;
+  /** Line-up: trail distance where the aircraft is lined up. */
+  endS?: number;
+  /** Line-up: when the take-off roll may start. */
+  waitUntil?: number;
+  /** Line-up: acceleration for the roll, m/s^2. */
+  rollA?: number;
+  /** Take-off: rotation speed in knots. */
+  rotateKt?: number;
+  /** Rollout: trail distance of the hold line; past it the aircraft is 'vacating' on ground freq. */
+  holdS?: number;
+  /** Rollout: never slower than this (m/s) until the hold line. */
+  vmin?: number;
 }
 
 type StopMode = 'runway' | 'told' | 'clearance' | 'stand';
@@ -64,6 +90,20 @@ interface Rec {
   holdCheck: { mid: P2; away: P2 } | null;
   holdingCalledS: number | null;
   speed: number;
+  /** Departure start-up schedule; -1 = no calls. */
+  readyAt: number;
+  clearanceCalled: boolean;
+  startupCallAt: number | null;
+  engineCallAt: number | null;
+  /** Pushback done: tug away at this time. */
+  tugUntil: number | null;
+  /** A taxi clearance received while the aircraft could not take it yet. */
+  queuedTaxi: { to: TaxiGoal; via: string[]; holdShort?: string } | null;
+  /** Pushing back: `s` measures the tail along the trail and the body faces backwards along it. */
+  backing: boolean;
+  /** Pushback: under way, so its whole path is its own. */
+  pushing: boolean;
+  drive: GroundDrive | null;
 }
 
 interface Snap {
@@ -186,6 +226,7 @@ export class GroundSim implements GroundSimApi {
   private readonly pairClaims = new Map<string, number>();
   private readonly headOnNotified = new Set<string>();
   private readonly junctions: P2[];
+  private readonly dead: Rec[] = [];
 
   constructor(map: GroundMap, runways: Runway[]) {
     this.map = map;
@@ -258,6 +299,15 @@ export class GroundSim implements GroundSimApi {
       holdCheck: null,
       holdingCalledS: null,
       speed: 0,
+      readyAt: -1,
+      clearanceCalled: false,
+      startupCallAt: null,
+      engineCallAt: null,
+      tugUntil: null,
+      queuedTaxi: null,
+      backing: false,
+      pushing: false,
+      drive: null,
     };
     this.recs.push(rec);
     this.byCallsign.set(ac.callsign, rec);
@@ -274,11 +324,12 @@ export class GroundSim implements GroundSimApi {
       ac.pos = { ...spec.at.pos };
       ac.headingDeg = spec.at.headingDeg;
       const behind = headingVec(spec.at.headingDeg);
+      const back = Math.max(rec.size.len, 150);
       rec.trail = [
-        { x: spec.at.pos.x - behind.x * rec.size.len, z: spec.at.pos.z - behind.z * rec.size.len },
+        { x: spec.at.pos.x - behind.x * back, z: spec.at.pos.z - behind.z * back },
         { ...spec.at.pos },
       ];
-      rec.s = rec.size.len;
+      rec.s = back;
       this.refresh(rec);
       return ac;
     }
@@ -288,6 +339,8 @@ export class GroundSim implements GroundSimApi {
       const stand = this.map.stands.find((s) => s.id === spec.stand && !s.unused);
       ac.phase = 'parked';
       ac.comms = 'ground';
+      rec.readyAt = spec.readyAt ?? -1;
+      if (rec.readyAt > this.now) ac.comms = 'none';
       if (stand) {
         ac.stand = stand.id;
         ac.pos = { ...stand.stop };
@@ -325,14 +378,22 @@ export class GroundSim implements GroundSimApi {
     rec.holdCheck = { mid, away: start.dir };
     rec.vacating = true;
 
-    // Go along the exit taxiway to the first node where another named taxiway meets it.
-    const { graph } = this.map;
-    const startNode = start.head;
-    const pathNodes = this.pathAlongExit(startNode, exit);
-    const full: P2[] = [{ ...start.pos }, ...pathNodes.map((n) => graph.nodes[n]!)];
-    let stopAt = polyLength(full) - 15;
-    if (stopAt < 0) stopAt = 0;
-    const ahead = trimTo(full, stopAt);
+    const heading = headingOf(start.dir);
+    let path: P2[] | null = null;
+    if (ac.stand) {
+      const r = taxiRoute(
+        this.map,
+        { pos: start.pos, headingDeg: heading },
+        { to: { kind: 'stand', id: ac.stand }, via: [] },
+        this.runways,
+      );
+      if (r.ok) path = r.points;
+    }
+    if (!path) {
+      const nodes = this.exitNorthBranch(start.head, exit, hold);
+      path = [{ ...start.pos }, ...nodes.map((n) => this.map.graph.nodes[n]!)];
+    }
+    const ahead = this.trimBeforeNamed(path, exit, 25);
     const behind = {
       x: start.pos.x - start.dir.x * rec.size.len,
       z: start.pos.z - start.dir.z * rec.size.len,
@@ -341,6 +402,78 @@ export class GroundSim implements GroundSimApi {
     rec.s = rec.size.len;
     rec.stops = [];
     rec.heldStop = null;
+  }
+
+  private distanceToOtherNamed(p: P2, exit: string): number {
+    const { graph } = this.map;
+    let best = Infinity;
+    for (let i = 0; i < graph.nodes.length; i++)
+      for (const e of graph.adj[i]!) {
+        if (i > e.to || e.closed || !e.ref || e.ref === exit) continue;
+        if (e.ref === 'Q' || e.ref === 'R' || e.ref === 'J') continue;
+        const d = nearestOnSegment(p, graph.nodes[i]!, graph.nodes[e.to]!).d;
+        if (d < best) best = d;
+      }
+    return best;
+  }
+
+  private trimBeforeNamed(path: P2[], exit: string, gap: number): P2[] {
+    if (path.length < 2) return path;
+    let travelled = 0;
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1]!;
+      const b = path[i]!;
+      const d = dist(a, b);
+      const steps = Math.max(1, Math.ceil(d / 0.1));
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const p = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+        if (this.distanceToOtherNamed(p, exit) <= gap + 1e-6) {
+          return trimTo(path, travelled + d * t);
+        }
+      }
+      travelled += d;
+    }
+    return path;
+  }
+
+  private exitNorthBranch(startNode: number, exit: string, hold: GroundHold): number[] {
+    if (startNode < 0) return [];
+    const { graph } = this.map;
+    const namedOther = (n: number) =>
+      graph.adj[n]!.some(
+        (e) => !e.closed && !!e.ref && e.ref !== exit && e.ref !== 'Q' && e.ref !== 'R' && e.ref !== 'J',
+      );
+    const prev = new Map<number, number>();
+    const seen = new Set<number>([startNode]);
+    const q = [startNode];
+    const junctions: number[] = [];
+    while (q.length) {
+      const u = q.shift()!;
+      if (namedOther(u)) {
+        junctions.push(u);
+        continue;
+      }
+      for (const e of graph.adj[u]!) {
+        if (e.closed || e.ref !== exit) continue;
+        if (this.crossesRunway([graph.nodes[u]!, graph.nodes[e.to]!])) continue;
+        if (crossParams(graph.nodes[u]!, graph.nodes[e.to]!, hold.a, hold.b)) continue;
+        if (!seen.has(e.to)) {
+          seen.add(e.to);
+          prev.set(e.to, u);
+          q.push(e.to);
+        }
+      }
+    }
+    if (!junctions.length) return [startNode];
+    junctions.sort((a, b) => graph.nodes[a]!.z - graph.nodes[b]!.z || a - b);
+    const end = junctions[0]!;
+    const out: number[] = [];
+    for (let cur = end; ; cur = prev.get(cur) ?? -1) {
+      out.push(cur);
+      if (cur === startNode) break;
+    }
+    return out.reverse();
   }
 
   private awayFromRunway(mid: P2): P2 {
@@ -410,48 +543,6 @@ export class GroundSim implements GroundSimApi {
     return { pos, dir: bestDir, head: bestHead };
   }
 
-  private pathAlongExit(start: number, exit: string): number[] {
-    if (start < 0) return [];
-    const { graph } = this.map;
-    const junction = (n: number) => {
-      for (const e of graph.adj[n]!) {
-        if (e.closed || !e.ref || e.ref === exit) continue;
-        if (e.ref === 'Q' || e.ref === 'R' || e.ref === 'J') continue;
-        return true;
-      }
-      return false;
-    };
-    const prev = new Map<number, number>();
-    const q = [start];
-    const seen = new Set<number>([start]);
-    let end = -1;
-    while (q.length) {
-      const u = q.shift()!;
-      if (junction(u)) {
-        end = u;
-        break;
-      }
-      for (const e of graph.adj[u]!) {
-        if (e.closed || e.ref !== exit) continue;
-        const a = graph.nodes[u]!;
-        const b = graph.nodes[e.to]!;
-        if (this.crossesRunway([a, b])) continue;
-        if (!seen.has(e.to)) {
-          seen.add(e.to);
-          prev.set(e.to, u);
-          q.push(e.to);
-        }
-      }
-    }
-    if (end < 0) return [start];
-    const out: number[] = [];
-    for (let cur = end; cur >= 0; cur = prev.get(cur) ?? -1) {
-      out.push(cur);
-      if (cur === start) break;
-    }
-    return out.reverse();
-  }
-
   private crossesRunway(pts: P2[]): boolean {
     for (const r of this.runways) {
       const a = { x: r.pos.x * M_PER_NM, z: -r.pos.y * M_PER_NM };
@@ -477,15 +568,16 @@ export class GroundSim implements GroundSimApi {
 
   private refresh(rec: Rec): void {
     const ac = rec.ac;
-    const nose = pointAt(rec.trail, rec.s);
-    const tail = pointAt(rec.trail, Math.max(0, rec.s - rec.size.len));
+    // Pushing back the aircraft faces backwards along its trail: the tail leads.
+    const nose = pointAt(rec.trail, rec.backing ? Math.max(0, rec.s - rec.size.len) : rec.s);
+    const tail = pointAt(rec.trail, rec.backing ? rec.s : Math.max(0, rec.s - rec.size.len));
     ac.pos = { ...nose };
     if (dist(tail, nose) > 0.05) ac.headingDeg = headingOf(sub(nose, tail));
     else if (rec.trail.length > 1) {
       const dir = directionAt(rec.trail, rec.s);
       if (lenOf(dir) > 0.5) ac.headingDeg = headingOf(dir);
     }
-    const a = aheadPoly(rec.trail, rec.s);
+    const a = aheadPoly(rec.trail, rec.backing ? Math.max(0, rec.s - rec.size.len) : rec.s);
     ac.ahead = a.pts;
     ac.speedKt = Math.max(0, rec.speed / KT);
   }
@@ -521,9 +613,11 @@ export class GroundSim implements GroundSimApi {
     if (!rec) return { ok: false, text: 'unable' };
     switch (cmd.type) {
       case 'clearance':
+        return this.clearanceCommand(rec);
       case 'startup':
+        return this.startupCommand(rec);
       case 'pushback':
-        return { ok: false, text: 'unable' };
+        return this.pushbackCommand(rec, cmd.facing);
       case 'sayAgain':
         return { ok: true };
       case 'contactTower':
@@ -564,6 +658,88 @@ export class GroundSim implements GroundSimApi {
       case 'taxi':
         return this.taxiCommand(rec, cmd.to, cmd.via, cmd.holdShort);
     }
+  }
+
+  private clearanceCommand(rec: Rec): GroundResult {
+    const ac = rec.ac;
+    if (ac.kind === 'arrival') return { ok: false, text: 'unable, we are inbound' };
+    if (ac.cleared) return { ok: true };
+    ac.cleared = true;
+    if (ac.phase === 'parked' && !ac.started) rec.startupCallAt = this.now + 20;
+    return { ok: true };
+  }
+
+  private startupCommand(rec: Rec): GroundResult {
+    const ac = rec.ac;
+    if (ac.kind !== 'departure' || !ac.cleared)
+      return { ok: false, text: ac.kind === 'departure' ? 'unable, we still need our clearance' : 'unable' };
+    if (ac.started) return { ok: true };
+    ac.started = true;
+    rec.startupCallAt = null;
+    rec.engineCallAt = this.now + 40;
+    return { ok: true };
+  }
+
+  private pushbackCommand(rec: Rec, facing: Facing | undefined): GroundResult {
+    const ac = rec.ac;
+    if (ac.phase !== 'parked' || ac.kind !== 'departure') return { ok: false, text: 'unable' };
+    if (!ac.started) return { ok: false, text: 'unable, not ready yet' };
+    const stand = this.standOf(ac.stand ?? '');
+    if (!stand?.pushback) return { ok: false, text: "we don't need a push, ready to taxi" };
+    const got = pushbackPath(this.map, stand, facing ?? 'south', rec.size.len);
+    // On the apron lanes there is one way to push; along a taxiway the pilot has to be told.
+    if (!facing && got?.ref) return { ok: false, text: 'which way shall we face?' };
+    if (!got) return { ok: false, text: 'unable, no room to push that way' };
+
+    // The trail runs from the nose at the stop, back to the tail, then along the push path.
+    // While backing, `s` measures the tail: the nose sits `len` behind it on the trail.
+    const path: P2[] = [{ ...stand.stop }];
+    for (const p of got.path) {
+      const last = path[path.length - 1]!;
+      if (dist(last, p) > 0.3) path.push({ ...p });
+    }
+    rec.trail = path;
+    rec.s = dist(stand.stop, got.path[0]!);
+    rec.backing = true;
+    rec.pushing = false;
+    rec.stops = [];
+    rec.goal = null;
+    rec.goalStopS = null;
+    rec.heldStop = null;
+    rec.autoHeld = false;
+    rec.toldHold = false;
+    rec.giveWay = null;
+    rec.headOnWith = null;
+    rec.vacating = false;
+    rec.towTarget = null;
+    rec.holdingCalledS = null;
+    rec.drive = null;
+    ac.phase = 'pushback';
+    ac.waiting = null;
+    ac.waitingFor = null;
+    rec.speed = 0;
+    this.clearPairs(ac.id);
+    this.refresh(rec);
+    return { ok: true };
+  }
+
+  private endPushback(rec: Rec, events: GroundEvent[]): void {
+    const ac = rec.ac;
+    const tail = pointAt(rec.trail, rec.s);
+    const nose = pointAt(rec.trail, Math.max(0, rec.s - rec.size.len));
+    // Normal convention from here: trail behind -> ahead, nose at s.
+    rec.trail = [tail, nose];
+    rec.s = rec.size.len;
+    rec.backing = false;
+    rec.speed = 0;
+    ac.phase = 'taxi';
+    ac.stand = null;
+    ac.waiting = 'clearance';
+    ac.waitingFor = null;
+    ac.stoppedAt = this.now;
+    rec.tugUntil = this.now + 25;
+    events.push({ type: 'pushed', ac });
+    this.refresh(rec);
   }
 
   private releaseTold(rec: Rec): void {
@@ -632,19 +808,21 @@ export class GroundSim implements GroundSimApi {
     return best?.p ?? null;
   }
 
-  private nearestGraphPoint(p: P2, stand: GroundStand): { q: P2; dir: P2 } | null {
+  private nearestGraphPoint(p: P2, ahead: P2): { q: P2; dir: P2 } | null {
     const { graph } = this.map;
-    const own = stand.pts.map((pt) => pt);
+    // Only lanes: never across another stand, where somebody may be parked.
+    const lines = this.map.stands.map((x) => x.pts);
     let best: { q: P2; dir: P2 } | null = null;
     let bd = 120;
     for (let i = 0; i < graph.nodes.length; i++)
       for (const e of graph.adj[i]!) {
-        if (i > e.to) continue;
+        if (i > e.to || e.ref || e.closed) continue;
         const a = graph.nodes[i]!;
         const b = graph.nodes[e.to]!;
-        if (own.some((q) => dist(q, a) < 1) && own.some((q) => dist(q, b) < 1)) continue;
+        if (lines.some((l) => l.some((q) => dist(q, a) < 1) && l.some((q) => dist(q, b) < 1))) continue;
         const near = nearestOnSegment(p, a, b);
-        if (near.d < bd && near.d > 1.5) {
+        if (near.d > 1.5 && dot(sub(near.q, p), ahead) <= 0) continue;
+        if (near.d < bd) {
           bd = near.d;
           best = { q: near.q, dir: unit(sub(b, a)) };
         }
@@ -654,8 +832,21 @@ export class GroundSim implements GroundSimApi {
 
   private taxiCommand(rec: Rec, to: TaxiGoal, via: string[], holdShort?: string): GroundResult {
     const ac = rec.ac;
+    // Clearance accepted early: a push in progress or the tug-away wait carries it out.
+    if (rec.backing || rec.tugUntil !== null) {
+      rec.queuedTaxi = { to, via, holdShort };
+      return { ok: true };
+    }
+    // An arrival still rolling off the runway takes its clearance without stopping at the hold line.
+    if (rec.vacating && !rec.autoHeld && ac.kind === 'arrival') {
+      rec.queuedTaxi = { to, via, holdShort };
+      return { ok: true };
+    }
     if (ac.phase === 'parked' && ac.kind === 'departure') {
       const stand = this.standOf(ac.stand ?? '');
+      if (stand && !stand.pushback && !ac.started) {
+        return { ok: false, text: 'unable, engines are not running' };
+      }
       if (stand && stand.pushback && stand.out.length === 0) {
         return { ok: false, text: 'unable, we need pushback' };
       }
@@ -686,7 +877,7 @@ export class GroundSim implements GroundSimApi {
           this.runways,
         );
         if (!route.ok && (route.text.includes('behind us') || route.text.includes('no way there'))) {
-          const q = this.nearestGraphPoint(outEnd, standOrigin);
+          const q = this.nearestGraphPoint(outEnd, sub(outEnd, before));
           if (q) {
             const h = headingOf(q.dir);
             for (const cand of [h, (h + 180) % 360]) {
@@ -865,7 +1056,13 @@ export class GroundSim implements GroundSimApi {
     return false;
   }
 
-  private firstNearBody(snapA: Snap, snapB: Snap, tol: number, maxDist: number): number | null {
+  private firstNearBody(
+    snapA: Snap,
+    snapB: Snap,
+    tol: number,
+    maxDist: number,
+    anyAngle = false,
+  ): number | null {
     const pts = snapA.ahead;
     const ds = snapA.dists;
     const bodyA = snapB.tail;
@@ -878,7 +1075,10 @@ export class GroundSim implements GroundSimApi {
       const d = dist(a, b);
       const alongDir = unit(sub(b, a));
       // Crossing traffic is handled by the claims below, not by following.
-      if (angleBetween(alongDir, bodyDir) > 50) continue;
+      const angle = angleBetween(alongDir, bodyDir);
+      if (!anyAngle && angle > 50) continue;
+      // Past the nose of one standing square to the way, only this one's own wing has to clear it.
+      const clear = angle > 50 && angle < 130 ? Math.min(tol, snapA.span / 2 + 1.5) : tol;
       const steps = Math.max(1, Math.ceil(d / 2));
       for (let k = 0; k < steps; k++) {
         const t = k / steps;
@@ -887,7 +1087,7 @@ export class GroundSim implements GroundSimApi {
         if (along > maxDist) return null;
         if (along < 2) continue;
         const near = nearestOnSegment(p, bodyA, bodyB);
-        if (near.d >= tol) continue;
+        if (near.d >= clear) continue;
         if (dot(sub(near.q, snapA.nose), alongDir) <= 0) continue;
         return along;
       }
@@ -895,10 +1095,59 @@ export class GroundSim implements GroundSimApi {
     return null;
   }
 
+  /**
+   * A pushback starts only when nobody is on its path or about to come there; once it moves,
+   * the path is its own and everybody else stops before it.
+   */
+  private pushbacks(all: readonly Snap[], cons: Map<number, Constraint>): void {
+    /** Metres along `ahead` to the first point within `gap` of `path`, up to `range`; null when there is none. */
+    const reach = (from: Snap, path: readonly P2[], gap: number, range: number): number | null => {
+      for (let s = 0; s <= Math.min(range, from.dists[from.dists.length - 1] ?? 0); s += 5) {
+        const q = pointAt(from.ahead, s);
+        for (let i = 1; i < path.length; i++)
+          if (nearestOnSegment(q, path[i - 1]!, path[i]!).d < gap) return s;
+      }
+      return null;
+    };
+    for (const p of all) {
+      if (!p.rec.backing) continue;
+      if (!p.rec.pushing) {
+        const by = all.find((o) => {
+          if (o === p || o.ac.phase === 'parked' || o.rec.drive) return false;
+          if (o.rec.backing && !o.rec.pushing) return false;
+          const gap = (p.span + o.span) / 2 + 3;
+          const mid = { x: (o.nose.x + o.tail.x) / 2, z: (o.nose.z + o.tail.z) / 2 };
+          if (
+            p.ahead.some(
+              (_, i) =>
+                i > 0 &&
+                [o.nose, mid, o.tail].some((q) => nearestOnSegment(q, p.ahead[i - 1]!, p.ahead[i]!).d < gap),
+            )
+          )
+            return true;
+          return reach(o, p.ahead, gap, o.rec.backing ? Infinity : 120) !== null;
+        });
+        if (by) {
+          this.applyCap(cons.get(p.ac.id)!, 0, 'traffic', by.ac.id);
+          continue;
+        }
+        p.rec.pushing = true;
+      }
+      for (const o of all) {
+        if (o === p || o.ac.phase === 'parked' || o.rec.drive || o.rec.pushing) continue;
+        const gap = (p.span + o.span) / 2 + 3;
+        const d = reach(o, [p.tail, ...p.ahead], gap, this.stoppingDistance(o.speed) + 60);
+        if (d !== null) this.applyCap(cons.get(o.ac.id)!, d - 15, 'traffic', p.ac.id);
+      }
+    }
+  }
+
   private headOnMeet(a: Snap, b: Snap, near = 260): { da: number; db: number } | null {
     if (a.ahead.length < 2 || b.ahead.length < 2) return null;
     if (dist(a.nose, b.nose) > near * 2) return null;
     let best: { da: number; db: number; sum: number } | null = null;
+    let minDa = Infinity;
+    let maxDa = -Infinity;
     for (let i = 1; i < a.ahead.length; i++) {
       const a1 = a.ahead[i - 1]!;
       const a2 = a.ahead[i]!;
@@ -918,14 +1167,17 @@ export class GroundSim implements GroundSimApi {
           const nearSeg = nearestOnSegment(p, b1, b2);
           if (nearSeg.d > 5) continue;
           const vb = unit(sub(b2, b1));
-          if (dot(va, vb) > -0.5) continue;
+          if (dot(va, vb) > -0.9) continue;
           const db = b.dists[j - 1]! + dist(b1, b2) * nearSeg.t;
           if (da < 2 || db < 2) continue;
           const sum = da + db;
+          if (da < minDa) minDa = da;
+          if (da > maxDa) maxDa = da;
           if (!best || sum < best.sum) best = { da, db, sum };
         }
       }
     }
+    if (!best || maxDa - minDa < 8) return null;
     return best;
   }
 
@@ -983,6 +1235,35 @@ export class GroundSim implements GroundSimApi {
   step(): GroundEvent[] {
     this.now += DT;
     const events: GroundEvent[] = [];
+
+    // Pilot calls on a timetable: ready for clearance, start-up, pushback/taxi, tug away.
+    for (const rec of this.recs) {
+      const ac = rec.ac;
+      if (rec.readyAt >= 0 && !rec.clearanceCalled && this.now >= rec.readyAt) {
+        rec.clearanceCalled = true;
+        if (ac.comms === 'none') ac.comms = 'ground';
+        events.push({ type: 'call', ac, what: 'clearance' });
+      }
+      if (rec.startupCallAt !== null && this.now >= rec.startupCallAt) {
+        rec.startupCallAt = null;
+        events.push({ type: 'call', ac, what: 'startup' });
+      }
+      if (rec.engineCallAt !== null && this.now >= rec.engineCallAt) {
+        rec.engineCallAt = null;
+        const stand = this.standOf(ac.stand ?? '');
+        events.push({ type: 'call', ac, what: stand?.pushback ? 'pushback' : 'taxi' });
+      }
+      if (rec.tugUntil !== null && this.now >= rec.tugUntil) {
+        rec.tugUntil = null;
+        events.push({ type: 'call', ac, what: 'taxi' });
+        if (rec.queuedTaxi) {
+          const q = rec.queuedTaxi;
+          rec.queuedTaxi = null;
+          this.taxiCommand(rec, q.to, q.via, q.holdShort);
+        }
+      }
+    }
+
     const snapped = this.recs.map((r) => this.snapshot(r));
     const byId = new Map(snapped.map((s) => [s.ac.id, s]));
     const cons = new Map<number, Constraint>();
@@ -1013,6 +1294,11 @@ export class GroundSim implements GroundSimApi {
         c.reason = 'told';
         continue;
       }
+      if (rec.goal === null && rec.ac.phase === 'taxi') {
+        c.cap = 0;
+        c.reason = 'clearance';
+        continue;
+      }
       const ns = this.nextStop(rec);
       const trailEnd = polyLength(rec.trail) - rec.s;
       let stopCap = Math.max(0, trailEnd);
@@ -1028,7 +1314,10 @@ export class GroundSim implements GroundSimApi {
         const b = snapped[j]!;
         if (a.ac.phase === 'parked' || b.ac.phase === 'parked') continue;
         if (a.ac.phase === 'tow' || b.ac.phase === 'tow') continue;
+        if (a.rec.drive || b.rec.drive) continue;
         if (a.ahead.length < 2 || b.ahead.length < 2) continue;
+        // One being pushed back moves the other way soon: the other simply waits.
+        if (a.ac.phase === 'pushback' || b.ac.phase === 'pushback') continue;
         const meet = this.headOnMeet(a, b);
         const key = this.pairKey(a.ac.id, b.ac.id);
         if (!meet) continue;
@@ -1054,17 +1343,19 @@ export class GroundSim implements GroundSimApi {
       if (!headPairs.has(key)) this.headOnNotified.delete(key);
     }
 
+    this.pushbacks(snapped, cons);
+
     // Following: keep 25 m behind the body of anyone ahead, unless the two are head-on.
     for (const a of snapped) {
-      if (a.ac.phase === 'parked' || a.ac.phase === 'tow' || a.ahead.length < 2) continue;
+      if (a.ac.phase === 'parked' || a.ac.phase === 'tow' || a.rec.drive || a.ahead.length < 2) continue;
       const c = cons.get(a.ac.id)!;
       const look = this.stoppingDistance(a.speed) + 25 + a.len + 10;
       for (const b of snapped) {
-        if (b.ac.id === a.ac.id || b.ac.phase === 'parked') continue;
+        if (b.ac.id === a.ac.id || b.ac.phase === 'parked' || b.rec.drive) continue;
         if (a.rec.headOnWith === b.ac.id) continue;
         if (b.rec.giveWay?.to === a.ac.id) continue;
         const tol = (a.span + b.span) / 2 + 3;
-        const d = this.firstNearBody(a, b, tol, look);
+        const d = this.firstNearBody(a, b, tol, look, b.rec.goal === null || b.ac.phase === 'tow');
         if (d !== null) this.applyCap(c, d - 25, 'traffic', b.ac.id);
       }
     }
@@ -1077,7 +1368,9 @@ export class GroundSim implements GroundSimApi {
         const b = snapped[j]!;
         if (a.ac.phase === 'parked' || b.ac.phase === 'parked') continue;
         if (a.ac.phase === 'tow' || b.ac.phase === 'tow') continue;
+        if (a.rec.drive || b.rec.drive) continue;
         if (a.rec.headOnWith === b.ac.id) continue;
+        if (a.rec.backing || b.rec.backing) continue;
         if (a.ahead.length < 2 || b.ahead.length < 2) continue;
         const claimA = this.stoppingDistance(a.speed) + 25 + a.len;
         const claimB = this.stoppingDistance(b.speed) + 25 + b.len;
@@ -1147,13 +1440,17 @@ export class GroundSim implements GroundSimApi {
         this.moveTow(rec, cons, snapped, events);
         continue;
       }
+      if (rec.drive) {
+        this.moveDrive(rec, events);
+        continue;
+      }
       let cap = Number.isFinite(c.cap) ? Math.max(0, c.cap) : Infinity;
       const ns = this.nextStop(rec);
       if (rec.heldStop || rec.autoHeld || rec.toldHold) cap = 0;
       const vT =
         rec.goal?.kind === 'stand' && rec.goalStopS !== null ? Math.max(0, rec.goalStopS - rec.s) : Infinity;
-      let targetKt = 20;
-      if (this.bendWithin(rec, 60)) targetKt = 10;
+      let targetKt = rec.backing ? 4 : 20;
+      if (this.bendWithin(rec, 60)) targetKt = Math.min(targetKt, rec.backing ? 4 : 10);
       if (vT <= 60) targetKt = Math.min(targetKt, 6);
       let targetV = targetKt * KT;
       if (Number.isFinite(cap)) targetV = Math.min(targetV, Math.sqrt(2 * BRAKE * Math.max(0, cap - 0.02)));
@@ -1170,6 +1467,7 @@ export class GroundSim implements GroundSimApi {
       if (ns && rec.s > ns.s) rec.s = ns.s;
       this.refresh(rec);
       this.noteWait(rec, c, move);
+      if (rec.backing && rec.s >= polyLength(rec.trail) - 0.05) this.endPushback(rec, events);
     }
 
     // Stops reached.
@@ -1224,6 +1522,15 @@ export class GroundSim implements GroundSimApi {
       if (!rec.vacating || rec.vacatedCall) continue;
       const end = polyLength(rec.trail);
       if (rec.s >= end - 0.05) {
+        if (rec.queuedTaxi) {
+          const q = rec.queuedTaxi;
+          rec.queuedTaxi = null;
+          rec.vacating = false;
+          if (this.taxiCommand(rec, q.to, q.via, q.holdShort).ok) {
+            rec.vacatedCall = true;
+            continue;
+          }
+        }
         rec.vacatedCall = true;
         rec.autoHeld = true;
         rec.speed = 0;
@@ -1251,7 +1558,152 @@ export class GroundSim implements GroundSimApi {
         if (ac.stoppedAt === null) ac.stoppedAt = this.now;
       } else if (ac.speedKt >= 0.05 || !hasWay) ac.stoppedAt = null;
     }
+    for (const rec of this.dead) this.remove(rec.ac.callsign);
+    this.dead.length = 0;
     return events;
+  }
+
+  /** Scripted runway work: rollout braking, line-up creep, take-off roll. */
+  private moveDrive(rec: Rec, events: GroundEvent[]): void {
+    const ac = rec.ac;
+    const d = rec.drive!;
+    const trailEnd = polyLength(rec.trail);
+    if (d.kind === 'takeoff') {
+      const v = rec.speed + d.a * DT;
+      const rotate = (d.rotateKt ?? 145) * KT;
+      const cap = Math.max(0, trailEnd - rec.s);
+      const move = Math.min(v * DT, cap);
+      rec.s += move;
+      rec.speed = v;
+      this.refresh(rec);
+      if (v >= rotate || rec.s >= trailEnd - 0.05) {
+        events.push({ type: 'takeoff', ac });
+        events.push({ type: 'removed', ac });
+        this.dead.push(rec);
+      }
+      return;
+    }
+    if (d.kind === 'lineup') {
+      const endS = d.endS ?? trailEnd;
+      if (rec.s >= endS - 0.05) {
+        rec.s = Math.min(rec.s, endS);
+        rec.speed = 0;
+        this.refresh(rec);
+        if (d.waitUntil === undefined) d.waitUntil = this.now + 6;
+        if (this.now >= d.waitUntil) {
+          rec.drive = {
+            kind: 'takeoff',
+            a: d.rollA ?? 1.9,
+            rotateKt: d.rotateKt ?? 145,
+          };
+          ac.phase = 'takeoff';
+        }
+        return;
+      }
+      const target = d.vmax ?? 12 * KT;
+      let v = rec.speed;
+      if (v < target) v = Math.min(target, v + 0.6 * DT);
+      else v = Math.max(target, v - BRAKE * DT);
+      const cap = Math.min(trailEnd, endS) - rec.s;
+      const move = Math.min(v * DT, Math.max(0, cap));
+      rec.s += move;
+      rec.speed = move <= 1e-6 && cap <= 1e-4 ? 0 : v;
+      this.refresh(rec);
+      return;
+    }
+    // Rollout: braking down the runway and the exit, never below vmin until the hold line.
+    const v = Math.max(d.vmin ?? 0, rec.speed + d.a * DT);
+    const cap = Math.max(0, trailEnd - rec.s);
+    const move = Math.min(v * DT, cap);
+    rec.s += move;
+    rec.speed = move <= 1e-6 && cap <= 1e-4 ? 0 : v;
+    this.refresh(rec);
+    if ((d.holdS !== undefined && rec.s >= d.holdS) || rec.s >= trailEnd - 0.05) {
+      rec.drive = null;
+      ac.phase = 'vacating';
+      ac.comms = 'ground';
+    }
+  }
+
+  /**
+   * Put an aircraft on a prepared path (landing rollout, vacating). The nose starts at
+   * `path[0]` and follows it by the trail mechanism at `speedKt`.
+   */
+  addOnPath(
+    spec: GroundAddSpec,
+    path: P2[],
+    speedKt: number,
+    phase: GroundPhase,
+    opts?: {
+      drive?: GroundDrive;
+      holdCheck?: { mid: P2; away: P2 };
+      vacating?: boolean;
+    },
+  ): GroundAircraft | null {
+    if (path.length < 2) return null;
+    const rec = this.addRec(spec);
+    const ac = rec.ac;
+    const d0 = unit(sub(path[1]!, path[0]!));
+    const behind = { x: path[0]!.x - d0.x * rec.size.len, z: path[0]!.z - d0.z * rec.size.len };
+    rec.trail = [behind, ...path.map((p) => ({ ...p }))];
+    rec.s = rec.size.len;
+    rec.speed = speedKt * KT;
+    ac.phase = phase;
+    ac.comms = phase === 'rollout' ? 'tower' : 'ground';
+    rec.drive = opts?.drive ?? null;
+    rec.holdCheck = opts?.holdCheck ?? null;
+    rec.vacating = opts?.vacating ?? false;
+    this.refresh(rec);
+    return ac;
+  }
+
+  /** Move an aircraft waiting at a hold onto the runway for line-up and take-off. */
+  lineUp(callsign: string, path: P2[], lineupLen: number): boolean {
+    const rec = this.byCallsign.get(callsign);
+    if (!rec || path.length < 2) return false;
+    const nose = pointAt(rec.trail, rec.s);
+    const old = trimTo(rec.trail, rec.s);
+    const add: P2[] = [];
+    for (const p of path) {
+      const last = add.length ? add[add.length - 1]! : nose;
+      if (dist(last, p) > 0.5) add.push({ ...p });
+    }
+    if (!add.length) return false;
+    rec.trail = [...old, ...add];
+    rec.stops = [];
+    rec.goal = null;
+    rec.goalStopS = null;
+    rec.heldStop = null;
+    rec.autoHeld = false;
+    rec.toldHold = false;
+    rec.giveWay = null;
+    rec.headOnWith = null;
+    rec.vacating = false;
+    rec.towTarget = null;
+    rec.holdingCalledS = null;
+    rec.queuedTaxi = null;
+    rec.backing = false;
+    rec.drive = null;
+    const heavy = rec.size.span > 55;
+    rec.drive = {
+      kind: 'lineup',
+      a: 0.6,
+      vmax: 12 * KT,
+      endS: rec.s + dist(nose, path[0]!) + lineupLen,
+      rollA: heavy ? 1.6 : 1.9,
+      rotateKt: 145,
+    };
+    rec.ac.phase = 'lineup';
+    rec.ac.comms = 'tower';
+    rec.ac.goal = null;
+    rec.ac.via = [];
+    rec.ac.holdShort = null;
+    rec.ac.waiting = null;
+    rec.ac.waitingFor = null;
+    rec.speed = 0;
+    this.clearPairs(rec.ac.id);
+    this.refresh(rec);
+    return true;
   }
 
   private moveTow(rec: Rec, cons: Map<number, Constraint>, snapped: Snap[], events: GroundEvent[]): void {
@@ -1263,7 +1715,7 @@ export class GroundSim implements GroundSimApi {
       if (s.ac.id === ac.id || s.ac.phase === 'parked') continue;
       if (dist(pointAt(rec.trail, rec.s), s.nose) > rec.size.len + 150) continue;
       const at = this.nearestBehind(rec, s);
-      if (at !== null) cap = Math.min(cap, Math.max(0, rec.s - at - 25));
+      if (at !== null) cap = Math.min(cap, Math.max(0, rec.s - at - rec.size.len - 25));
     }
     const speed = 3 * KT;
     const move = Math.min(speed * DT, cap);
@@ -1276,6 +1728,9 @@ export class GroundSim implements GroundSimApi {
       ac.phase = 'taxi';
       rec.towTarget = null;
       rec.speed = 0;
+      rec.trail = trimTo(rec.trail, rec.s);
+      this.refresh(rec);
+      ac.ahead = [];
       ac.waiting = 'clearance';
       ac.waitingFor = null;
       ac.goal = null;

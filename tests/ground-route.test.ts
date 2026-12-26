@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { GROUND_MAPS, VNKT } from '../src/core';
 import { taxiRoute, routeLength } from '../src/core/ground/taxiRoute';
 import type { P2 } from '../src/core/ground/graph';
+import { GroundSim } from '../src/core/ground/groundSim';
 
 const map = GROUND_MAPS.VNKT!;
 const cHold = map.holds.find((h) => h.id === 'C')!;
@@ -94,4 +95,60 @@ test('the runway hold is a stop on the way to the runway hold goal', () => {
   expect(stop!.kind).toBe('runway');
   expect(routeLength(r.points) - stop!.s).toBeCloseTo(3, 0);
   expect(cHold.kind).toBe('runway');
+});
+
+test('via: the names a route returns can always be used again', () => {
+  const exits = ['E', 'D', 'C', 'B', 'U', 'T', 'S'];
+  const stands = ['1', '5', '11', 'D3', 'N1', 'N10', 'N18'];
+  for (const exit of exits) {
+    const sim = new GroundSim(map, VNKT.runways);
+    const ac = sim.add({ callsign: `V${exit}`, type: 'A320', kind: 'arrival', exit });
+    for (let i = 0; i < 400 && ac.waiting !== 'clearance'; i++) sim.step();
+    expect(ac.waiting).toBe('clearance');
+    const start = { pos: ac.pos, headingDeg: ac.headingDeg };
+    for (const id of stands) {
+      const r = taxiRoute(map, start, { to: { kind: 'stand', id }, via: [] }, VNKT.runways);
+      if (!r.ok) continue;
+      const again = taxiRoute(map, start, { to: { kind: 'stand', id }, via: r.names }, VNKT.runways);
+      expect(again.ok ? 'ok' : again.text).toBe('ok');
+      if (again.ok) expect(again.names).toEqual(r.names);
+    }
+  }
+  const south = { pos: { x: -149.3, z: -313.9 }, headingDeg: 200 };
+  const north = { pos: { x: -149.3, z: -313.9 }, headingDeg: 20 };
+  for (const id of ['L', 'K', 'E']) {
+    const r = taxiRoute(map, south, { to: { kind: 'hold', id }, via: [] }, VNKT.runways);
+    expect(r.ok ? 'ok' : r.text).toBe('ok');
+    if (!r.ok) continue;
+    const again = taxiRoute(map, south, { to: { kind: 'hold', id }, via: r.names }, VNKT.runways);
+    expect(again.ok ? 'ok' : again.text).toBe('ok');
+  }
+  for (const id of ['T', 'S', 'U']) {
+    const r = taxiRoute(map, north, { to: { kind: 'hold', id }, via: [] }, VNKT.runways);
+    expect(r.ok ? 'ok' : r.text).toBe('ok');
+    if (!r.ok) continue;
+    const again = taxiRoute(map, north, { to: { kind: 'hold', id }, via: r.names }, VNKT.runways);
+    expect(again.ok ? 'ok' : again.text).toBe('ok');
+  }
+});
+
+test('a fork near the hold tries every nearby start, not just the nearest edge', () => {
+  const r = VNKT.runways.find((x) => x.id === '02')!;
+  const base = { x: r.pos.x * 1852, z: -r.pos.y * 1852 };
+  const h = (r.heading * Math.PI) / 180;
+  const f = { x: Math.sin(h), z: -Math.cos(h) };
+  const right = { x: Math.cos(h), z: Math.sin(h) };
+  const pos = {
+    x: base.x + f.x * 1282 + right.x * -82,
+    z: base.z + f.z * 1282 + right.z * -82,
+  };
+  for (const id of ['1', '5', '11']) {
+    const route = taxiRoute(
+      map,
+      { pos, headingDeg: 270 },
+      { to: { kind: 'stand', id }, via: [] },
+      VNKT.runways,
+    );
+    expect(route.ok ? 'ok' : route.text).toBe('ok');
+  }
 });

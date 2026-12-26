@@ -3,7 +3,7 @@
  * Pure geometry on the ground map.
  */
 import type { Runway } from '../airport/types';
-import { MIN_NAMED_M, crossesRunway, type P2, type TaxiGraph } from './graph';
+import { MIN_NAMED_M, crossesRunway, pathLength, routeNodes, type P2, type TaxiGraph } from './graph';
 import type { GroundHold, GroundMap, GroundStand } from './map';
 import type { TaxiGoal } from './types';
 
@@ -187,7 +187,7 @@ function search(
   goalHold: GroundHold | null,
   goalStand: { stand: GroundStand; stop: number; prev: number } | null,
   ignoreHeading: boolean,
-): SearchResult | null {
+): SearchResult | 'rejected' | null {
   const { graph } = map;
   const allowedHeads = ignoreHeading
     ? [start.headingDeg, (start.headingDeg + 180) % 360]
@@ -210,7 +210,8 @@ function search(
   }
   if (!candidates.length) return null;
   candidates.sort((p, q) => p.posDist - q.posDist || p.angle - q.angle || p.edge.id - q.edge.id);
-  const starts = candidates.filter((c) => c.posDist <= candidates[0]!.posDist + 2).slice(0, 4);
+  const within8 = candidates.filter((c) => c.posDist <= 8);
+  const starts = within8.length ? within8 : [candidates[0]!];
 
   const via = cmd.via;
   for (const c of starts) if (c.edge.ref) startRefs.add(c.edge.ref);
@@ -225,6 +226,7 @@ function search(
     k: number;
     off: number;
     len: number; // how much of this edge was actually travelled
+    phys: number;
     cost: number;
     prevKey: number;
     key: number;
@@ -277,18 +279,20 @@ function search(
       else if (initEdge.ref && !exempt.has(initEdge.ref)) off0 = Math.min(40, initLen);
     }
     const initKey = keyOf(initEdge.id, k0, off0);
+    const initCost = initLen + 3 * cand.posDist;
     const old = states.get(initKey);
-    if (old && old.cost <= initLen + 1e-7) continue;
+    if (old && old.cost <= initCost + 1e-7) continue;
     states.set(initKey, {
       edge: initEdge,
       k: k0,
       off: off0,
       len: initLen,
-      cost: initLen,
+      phys: initLen,
+      cost: initCost,
       prevKey: -1,
       key: initKey,
     });
-    push({ cost: initLen, key: initKey });
+    push({ cost: initCost, key: initKey });
   }
 
   let best: { state: State; endCrossS: number; crossPoint: P2 | null } | null = null;
@@ -301,13 +305,13 @@ function search(
       const hit = crossParams(a, b, goalHold.a, goalHold.b);
       if (!hit) return null;
       if (hit.t * st.edge.d > st.len + 0.5) return null;
-      const crossS = st.cost - st.len + hit.t * st.len;
+      const crossS = st.phys - st.len + hit.t * st.len;
       const q = { x: a.x + (b.x - a.x) * hit.t, z: a.z + (b.z - a.z) * hit.t };
       return { endCrossS: Math.max(0, crossS), crossPoint: q };
     }
     if (goalStand) {
       if (st.edge.to === goalStand.stop && st.edge.from === goalStand.prev) {
-        return { endCrossS: st.cost, crossPoint: null };
+        return { endCrossS: st.phys, crossPoint: null };
       }
     }
     return null;
@@ -323,11 +327,16 @@ function search(
       break;
     }
     const u = st.edge.to;
-    const inVec = sub(graph.nodes[u]!, graph.nodes[st.edge.from]!);
+    // Joins of a few centimetres have no direction of their own: look at the edge before them.
+    let from: State | undefined = st;
+    while (from && from.edge.d < 1.5) from = from.prevKey >= 0 ? states.get(from.prevKey) : undefined;
+    const inVec = from
+      ? sub(graph.nodes[from.edge.to]!, graph.nodes[from.edge.from]!)
+      : headingVec(start.headingDeg);
     for (const e of dEdges.byFrom[u]!) {
       if (!playable(e)) continue;
       const outVec = sub(graph.nodes[e.to]!, graph.nodes[e.from]!);
-      if (angleBetween(inVec, outVec) > 100) continue;
+      if (e.d >= 1.5 && angleBetween(inVec, outVec) > 100) continue;
       if (crossesRunway([graph.nodes[e.from]!, graph.nodes[e.to]!], runways)) continue;
       let k = st.k;
       let off = st.off;
@@ -341,7 +350,16 @@ function search(
       const nk = keyOf(e.id, k, off);
       const old = states.get(nk);
       if (old && old.cost <= newCost + 1e-7) continue;
-      const ns: State = { edge: e, k, off, len: e.d, cost: newCost, prevKey: st.key, key: nk };
+      const ns: State = {
+        edge: e,
+        k,
+        off,
+        len: e.d,
+        phys: st.phys + e.d,
+        cost: newCost,
+        prevKey: st.key,
+        key: nk,
+      };
       states.set(nk, ns);
       push({ cost: newCost, key: nk });
     }
@@ -356,6 +374,24 @@ function search(
   )
     chain.push(cur);
   chain.reverse();
+  const usedNamed = new Set<string>();
+  for (const st of chain) {
+    if (!st.edge.ref) continue;
+    const key = st.edge.from < st.edge.to ? `${st.edge.from}-${st.edge.to}` : `${st.edge.to}-${st.edge.from}`;
+    if (usedNamed.has(key)) return 'rejected';
+    usedNamed.add(key);
+  }
+  if (chain.length) {
+    const fromNode = chain[0]!.edge.to;
+    const toNode = chain[chain.length - 1]!.edge.to;
+    if (fromNode !== toNode) {
+      const shortest = routeNodes(graph, fromNode, toNode);
+      if (shortest) {
+        const shortLen = pathLength(graph, shortest);
+        if (shortLen > 1 && best.endCrossS > 3 * shortLen + 1) return 'rejected';
+      }
+    }
+  }
   const points: P2[] = [start.pos];
   const edges: { ref?: string; len: number }[] = [];
   for (let i = 0; i < chain.length; i++) {
@@ -439,7 +475,8 @@ export function taxiRoute(
     const prevPt = stand.pts[stand.pts.length - 2]!;
     let prev = -1;
     let bd = Infinity;
-    for (let i = 0; i < map.graph.nodes.length; i++) {
+    // Only its neighbours: other nodes can lie on the very same spot.
+    for (const { to: i } of map.graph.adj[stop]!) {
       const d = dist(map.graph.nodes[i]!, prevPt);
       if (d < bd) [bd, prev] = [d, i];
     }
@@ -456,8 +493,10 @@ export function taxiRoute(
 
   const dEdges = buildEdges(map.graph);
   const result = search(map, dEdges, start, cmd, runways, goalHold, goalStand, false);
+  if (result === 'rejected') return { ok: false, text: 'unable, that is behind us' };
   if (!result) {
     const behind = search(map, dEdges, start, cmd, runways, goalHold, goalStand, true);
+    if (behind === 'rejected') return { ok: false, text: 'unable, that is behind us' };
     if (behind) return { ok: false, text: 'unable, that is behind us' };
     if (cmd.via.length >= 2) {
       for (let i = 0; i + 1 < cmd.via.length; i++) {

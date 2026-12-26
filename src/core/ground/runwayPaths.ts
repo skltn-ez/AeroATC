@@ -281,6 +281,19 @@ function filletAt(path: P2[], idx: number, radius: number): { path: P2[]; t1?: P
 }
 
 /** Laplacian-smooth a short approach, keeping both ends fixed, until bends are gentle. */
+/** The same line with a point at least every 8 m, so that smoothing rounds the corner only. */
+function everyFew(path: readonly P2[]): P2[] {
+  const out: P2[] = [];
+  for (let i = 0; i < path.length; i++) {
+    if (i) {
+      const n = Math.ceil(dist(path[i - 1]!, path[i]!) / 8);
+      for (let k = 1; k < n; k++) out.push(lerp(path[i - 1]!, path[i]!, k / n));
+    }
+    out.push({ ...path[i]! });
+  }
+  return out;
+}
+
 function smoothApproach(path: P2[]): P2[] {
   const out = path.map((p) => ({ ...p }));
   for (let iter = 0; iter < 80; iter++) {
@@ -350,6 +363,15 @@ export function pushbackPath(
   approach[approach.length - 1] = map.graph.nodes[corner]!;
 
   const cameFrom = conn.length > 1 ? conn[conn.length - 2]! : nodes[1];
+  // Stands along an apron lane: the tail goes deeper into the lane, so the nose points the way out.
+  const out = conn.map((n) => map.graph.nodes[n]!).find((q) => dist(q, map.graph.nodes[entry]!) > 5);
+  if (out && dist(map.graph.nodes[corner]!, map.graph.nodes[entry]!) > 20) {
+    const at = map.graph.nodes[entry]!;
+    const deeper = unit(sub(at, out));
+    const pts = [...tail.toEntry, add(at, mul(deeper, lenM + 25))];
+    return { path: normalise(smoothApproach(everyFew(pts))), ref: '' };
+  }
+
   const candidates = map.graph.adj[corner]!.filter((e) => !e.closed && e.ref && e.to !== cameFrom)
     .map((e) => {
       const dir = unit(sub(map.graph.nodes[e.to]!, map.graph.nodes[corner]!));
@@ -358,11 +380,11 @@ export function pushbackPath(
     .sort((a, b) => b.score - a.score);
 
   for (const cand of candidates) {
-    const taxi = followTaxiway(map.graph, corner, cand.to, lenM + 15, facing, axis);
+    const taxi = followTaxiway(map.graph, corner, cand.to, lenM + 45, facing, axis);
     if (!taxi) continue;
     const combined = [...approach];
     for (const p of taxi.pts.slice(1)) pushUnique(combined, p);
-    const path = normalise(smoothApproach(combined));
+    const path = normalise(smoothApproach(everyFew(combined)));
     if (path.length >= 2) return { path, ref: taxi.ref };
   }
   return null;

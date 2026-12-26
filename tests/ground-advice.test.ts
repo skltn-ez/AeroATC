@@ -2,7 +2,7 @@
  * Tests for ground advice: what the player should do next, and in what order.
  */
 import { expect, test } from 'vitest';
-import { GROUND_MAPS, VNKT } from '../src/core';
+import { GROUND_MAPS, VNKT, GroundWorld } from '../src/core';
 import type { P2 } from '../src/core/ground/graph';
 import type { GroundMap } from '../src/core/ground/map';
 import { exitPath, pushbackPath } from '../src/core/ground/runwayPaths';
@@ -126,17 +126,27 @@ test('shortestVia to a stand returns taxiway names', () => {
   expect(Array.isArray(result)).toBe(true);
 });
 
-test('shortestVia with heading and runways gives valid clearances from exits to stands', () => {
-  for (const exit of ['C', 'D', 'B']) {
-    const start = beyondExit(exit);
-    for (const stand of ['1', '5', '11', 'D3', 'N10']) {
-      const via = shortestVia(MAP, start.pos, { kind: 'stand', id: stand }, start.headingDeg, VNKT.runways);
-      const message = `${exit} to ${stand} via ${via.join(' ')}`;
-      expect(via.length, message).toBeGreaterThan(0);
-      const route = taxiRoute(MAP, start, { to: { kind: 'stand', id: stand }, via }, VNKT.runways);
-      expect(route.ok, `${message}: ${route.ok ? '' : route.text}`).toBe(true);
-    }
-  }
+test.each([
+  ['A320', '1'],
+  ['A320', '5'],
+  ['A320', '11'],
+  ['A320', 'N10'],
+  ['AT72', 'D3'],
+])('an arrival (%s) that has just landed gets a valid way to stand %s', (type, stand) => {
+  const world = new GroundWorld(MAP, VNKT, {
+    seed: 1,
+    arrivalsPerHour: 0,
+    departuresPerHour: 0,
+    startParked: 0,
+  });
+  world.final.push({ callsign: 'ARR1', type, eta: 1, stand });
+  for (let i = 0; i < 600 && world.aircraft[0]?.waiting !== 'clearance'; i++) world.step();
+  const ac = world.aircraft[0]!;
+  const via = shortestVia(MAP, ac.pos, { kind: 'stand', id: stand }, ac.headingDeg, VNKT.runways);
+  expect(via.length).toBeGreaterThan(0);
+  expect(world.command('ARR1', { type: 'taxi', to: { kind: 'stand', id: stand }, via })).toEqual({
+    ok: true,
+  });
 });
 
 test('shortestVia after a pushback on F facing south gives a valid clearance to hold L', () => {
