@@ -1,4 +1,4 @@
-import type { Settings } from '../game/settings';
+import { PILOT_PACE, type Settings } from '../game/settings';
 import { silentSpeak, type Speak, type Transmission } from '../radio/frequency';
 import { PILOT_VOICES, PIPER_MODEL, hash, vendorBase } from './models';
 import { playRadio, squelch } from './radiofx';
@@ -85,14 +85,26 @@ export class Tts {
     w.postMessage({ type: 'load', vendor: vendorBase(), model: PIPER_MODEL, gpu } satisfies TtsRequest);
   }
 
+  private pace(): number {
+    const p = this.settings().pilotPace;
+    return PILOT_PACE[p] ?? PILOT_PACE.brisk;
+  }
+
   private synth(t: Transmission): Promise<Clip> {
-    const key = `${t.from}|${t.speech}`;
+    const pace = this.pace();
+    const key = `${t.from}|${t.speech}|${pace}`;
     let p = this.prepared.get(key);
     if (!p) {
       const [speaker, speed] = PILOT_VOICES[(t.voice ?? hash(t.from)) % PILOT_VOICES.length]!;
       const id = this.nextId++;
       p = new Promise<Clip>((resolve, reject) => this.waiting.set(id, { resolve, reject }));
-      this.worker!.postMessage({ type: 'synth', id, text: t.speech, speaker, speed } satisfies TtsRequest);
+      this.worker!.postMessage({
+        type: 'synth',
+        id,
+        text: t.speech,
+        speaker,
+        speed: speed / pace,
+      } satisfies TtsRequest);
       this.prepared.set(key, p);
       if (this.prepared.size > 40) this.prepared.delete(this.prepared.keys().next().value!);
     }
@@ -142,7 +154,7 @@ export class Tts {
     const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
     if (voices.length) u.voice = voices[(t.voice ?? hash(t.from)) % voices.length]!;
     u.lang = 'en-GB';
-    u.rate = 1.15;
+    u.rate = 1.15 * this.pace();
     u.pitch = 0.85 + (hash(t.from) % 5) * 0.08;
     u.volume = s.ttsVolume;
     let finish = () => {};
