@@ -8,6 +8,9 @@ import { App } from './ui/App';
 document.title = `Glideslope — ${AIRPORT.frequencies.approach.name}`;
 render(<App />, document.getElementById('app')!);
 
+// Development only: the Point button, for saying exactly what on the page is meant.
+if (import.meta.env.DEV) void import('./dev/pointAt').then((m) => m.startPointAt());
+
 // Cross-origin isolation for multi-threaded speech recognition (public/coi.js). The first visit reloads once
 // when the service worker takes over; a browser that still isn't isolated after that (no credentialless
 // support, e.g. Safari) just stays on one thread.

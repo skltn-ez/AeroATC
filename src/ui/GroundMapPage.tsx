@@ -4,8 +4,10 @@ import {
   GroundMapView,
   apronFrame,
   fitFrame,
+  fromPx,
   panFrame,
   pickStandOrHold,
+  toRunway,
   zoomFrame,
   type MapFrame,
 } from '../render/groundmap';
@@ -108,6 +110,23 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
       planes: showPlanes ? EXAMPLE_PLANES : undefined,
     });
   }
+
+  // Development only: what the Point button writes for a spot on the map.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    void import('../dev/pointAt').then(({ describeCanvas }) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      describeCanvas(canvas, (x, y) => {
+        const f = frameRef.current;
+        if (!f) return 'ground map';
+        const what = groundInfoAt(AP, MAP, f, x, y);
+        const r = toRunway(AP, fromPx(AP, f, x, y));
+        const name = what ? [what.title, what.lines[0]].filter(Boolean).join(', ') : 'nothing named here';
+        return `ground map, ${name} (${Math.round(r.x)} m along from 02, ${Math.round(r.y)} m across, zoom ${f.scale.toFixed(2)})`;
+      });
+    });
+  }, []);
 
   // Redraw when scene changes.
   useEffect(() => {
