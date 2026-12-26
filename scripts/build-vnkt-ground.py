@@ -251,9 +251,9 @@ out = {
         {"name": "North apron", "note": "", "p": ll(2846, -495)},
         {"name": "Hangar area", "note": "", "p": ll(2517, 285)},
         {"name": "Hangar area", "note": "", "p": ll(1690, 240)},
-        {"name": "Remote apron", "note": "only over the runway", "p": ll(1935, 285)},
-        {"name": "Maintenance", "note": "", "p": ll(2232, -235)},
-        {"name": "Military", "note": "", "p": ll(2335, -310)},
+        {"name": "Remote apron", "note": "only over the runway", "p": ll(1935, 285), "minor": True},
+        {"name": "Maintenance", "note": "", "p": ll(2232, -235), "minor": True},
+        {"name": "Military", "note": "", "p": ll(2335, -310), "minor": True},
     ],
 }
 with open(OUT, "w", encoding="utf-8", newline="\n") as f:

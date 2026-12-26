@@ -54,7 +54,7 @@ export interface GroundMapJson {
     unused?: boolean;
   }[];
   /** Names written on the map that are not stands. */
-  areas: { name: string; note: string; p: LatLon }[];
+  areas: { name: string; note: string; p: LatLon; /** Left out when zoomed far out. */ minor?: boolean }[];
 }
 
 export interface GroundStand {

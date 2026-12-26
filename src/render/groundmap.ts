@@ -291,6 +291,33 @@ export function placeLabels<T extends { x: number; y: number; w: number; h: numb
   return placed;
 }
 
+/**
+ * How much the map says at a zoom (px per metre). Far: taxiway letters and one name per group of stands. Mid: every
+ * stand's number. Near: the names of the holds and everything else; a stand's largest type from 2.2 px/m.
+ */
+export type Detail = 'far' | 'mid' | 'near';
+export const detailAt = (scale: number): Detail => (scale < 0.45 ? 'far' : scale < 0.9 ? 'mid' : 'near');
+
+/** One name for all the stands of an area in play, at their middle: "Bays 1–11". */
+export function standGroups(map: GroundMap): { text: string; p: P2 }[] {
+  const areas = new Map<string, GroundMap['stands']>();
+  for (const s of map.stands) if (!s.unused) areas.set(s.area, [...(areas.get(s.area) ?? []), s]);
+  return [...areas.values()].map((list) => {
+    const letter = /^[A-Z]*/.exec(list[0]!.id)![0];
+    const nums = list.map((s) => Number(s.id.slice(letter.length))).sort((a, b) => a - b);
+    const [lo, hi] = [nums[0]!, nums[nums.length - 1]!];
+    // "D1–D17" would promise the ones between that are not there
+    const whole = hi - lo + 1 === nums.length;
+    return {
+      text: whole ? `${letter ? '' : 'Bays '}${letter}${lo}–${letter}${hi}` : `${letter} stands`,
+      p: {
+        x: list.reduce((n, s) => n + s.stop.x, 0) / list.length,
+        z: list.reduce((n, s) => n + s.stop.z, 0) / list.length,
+      },
+    };
+  });
+}
+
 interface Label {
   id: string;
   text: string;
@@ -453,7 +480,7 @@ export class GroundMapView {
     }
 
     // example aircraft (above ground, below route)
-    if (scene.planes) {
+    if (scene.planes && detailAt(f.scale) !== 'far') {
       g.save();
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       for (const pl of scene.planes) {
@@ -504,6 +531,7 @@ export class GroundMapView {
     const p2 = (p: P2) => toPx(ap, f, p);
     const ll = (pt: LatLon) => toPx(ap, f, llToGround(ap, pt));
     const labels: Label[] = [];
+    const detail = detailAt(f.scale);
     // hold names stand beside the right-hand end of the painted line, not on it
     const holdEnd = (h: { a: P2; b: P2; taxiway: string }) => {
       const line = paintedHold(ap, map, h);
@@ -524,7 +552,7 @@ export class GroundMapView {
         const pos = p2(s.stop);
         const dir = standLabelOffset(ap, f, s.stop, s.headingDeg);
         const text = s.id;
-        const sub = f.scale >= 1.1 ? `max ${s.maxType}` : undefined;
+        const sub = f.scale >= 2.2 ? `max ${s.maxType}` : undefined;
         const w = Math.max(measure(text) + 8, sub ? measure(sub, `11px ${FONT}`) + 8 : 0);
         labels.push({
           id: `stand:${s.id}`,
@@ -564,6 +592,8 @@ export class GroundMapView {
       }
     }
 
+    const holdMids = map.holds.map((h) => p2({ x: (h.a.x + h.b.x) / 2, z: (h.a.z + h.b.z) / 2 }));
+
     // taxiway names
     const taxiGroups = new Map<string, { name: string; status: string; pts: LatLon[]; lenM: number }[]>();
     for (const t of map.json.taxiways) {
@@ -578,12 +608,19 @@ export class GroundMapView {
       taxiGroups.set(key, list);
     }
     for (const [key, list] of taxiGroups) {
+      // short connectors (U1) only when there is room
+      if (detail === 'far' && list[0]!.name.length > 1) continue;
       list.sort((a, b) => b.lenM - a.lenM);
       const open = list[0]!.status === 'open';
       const color = open ? '#d5deea' : '#8f9bad';
       const drawOne = (tg: { name: string; status: string; pts: LatLon[]; lenM: number }, suffix: string) => {
         const pts = polyPoints(ap, f, tg.pts);
-        const mid = pointAlong(pts, 0.5);
+        // as near the middle as it can be without covering a hold
+        const clear = (t: number) => {
+          const p = pointAlong(pts, t);
+          return holdMids.every((m) => Math.hypot(m.x - p.x, m.y - p.y) > 18);
+        };
+        const mid = pointAlong(pts, [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].find(clear) ?? 0.5);
         const text = tg.name;
         const w = measure(text, `bold 11px ${FONT}`) + 10;
         labels.push({
@@ -595,7 +632,6 @@ export class GroundMapView {
           h: 16,
           color,
           bg: 'rgba(10,15,24,0.82)',
-          border: '#55647a',
           radius: 3,
           font: `bold 11px ${FONT}`,
           priority: 1,
@@ -625,7 +661,6 @@ export class GroundMapView {
               h: 16,
               color,
               bg: 'rgba(10,15,24,0.82)',
-              border: '#55647a',
               radius: 3,
               font: `bold 11px ${FONT}`,
               priority: 1,
@@ -635,8 +670,8 @@ export class GroundMapView {
       }
     }
 
-    // runway holds
-    for (const h of map.holds) {
+    // runway holds: further out the red bar beside the taxiway's letter says enough
+    for (const h of detail === 'near' ? map.holds : []) {
       if (h.kind !== 'runway') continue;
       if (scene.to === h.id) continue; // already added as selected
       const end = holdEnd(h);
@@ -657,7 +692,7 @@ export class GroundMapView {
     }
 
     // intermediate holds
-    for (const h of map.holds) {
+    for (const h of detail === 'near' ? map.holds : []) {
       if (h.kind !== 'intermediate') continue;
       const end = holdEnd(h);
       const text = h.id;
@@ -676,13 +711,28 @@ export class GroundMapView {
       });
     }
 
-    // stands
-    for (const s of map.stands) {
-      if (scene.from === s.id) continue;
+    // stands: one name per group from far, then every number
+    if (detail === 'far')
+      for (const gr of standGroups(map)) {
+        const pos = p2(gr.p);
+        const w = measure(gr.text) + 4;
+        labels.push({
+          id: `group:${gr.text}`,
+          text: gr.text,
+          x: pos.x - w / 2,
+          y: pos.y - 2,
+          w,
+          h: 13,
+          color: '#e8d28a',
+          priority: 4,
+        });
+      }
+    for (const s of detail === 'far' ? [] : map.stands) {
+      if (scene.from === s.id || (s.unused && detail !== 'near')) continue;
       const pos = p2(s.stop);
       const dir = standLabelOffset(ap, f, s.stop, s.headingDeg);
       const text = s.id;
-      const sub = f.scale >= 1.1 ? `max ${s.maxType}` : undefined;
+      const sub = f.scale >= 2.2 ? `max ${s.maxType}` : undefined;
       const w = Math.max(measure(text) + 8, sub ? measure(sub, `11px ${FONT}`) + 8 : 0);
       labels.push({
         id: `stand:${s.id}`,
@@ -692,8 +742,6 @@ export class GroundMapView {
         w,
         h: sub ? 26 : 14,
         color: s.unused ? '#8c97a8' : '#e8d28a',
-        bg: 'rgba(10,15,24,0.75)',
-        radius: 3,
         priority: 4,
         sub,
         subColor: '#8fa0b8',
@@ -702,6 +750,7 @@ export class GroundMapView {
 
     // areas
     for (const a of map.json.areas) {
+      if (detail !== 'near' && a.minor) continue;
       const pos = ll(a.p);
       const text = a.name;
       const w = Math.max(measure(text), a.note ? measure(a.note, `11px ${FONT}`) : 0) + 4;
@@ -771,8 +820,16 @@ export class GroundMapView {
       g.font = l.font ?? `11px ${FONT}`;
       g.textAlign = 'left';
       g.textBaseline = 'top';
+      if (!l.bg) {
+        // a dark edge keeps it readable on any ground
+        g.strokeStyle = 'rgba(7,11,18,0.85)';
+        g.lineWidth = 3;
+        g.lineJoin = 'round';
+        g.strokeText(l.text, l.x, l.y + 1);
+      }
       g.fillText(l.text, l.x, l.y + 1);
       if (l.sub) {
+        if (!l.bg) g.strokeText(l.sub, l.x, l.y + 13);
         g.fillStyle = l.subColor ?? l.color;
         g.font = `11px ${FONT}`;
         g.fillText(l.sub, l.x, l.y + 13);

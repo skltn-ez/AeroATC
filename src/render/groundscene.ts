@@ -6,7 +6,7 @@ import { type Airport, llToGround } from '../core';
 import { SIZES } from '../core/aircraft/size';
 import type { GroundMap } from '../core/ground/map';
 import type { P2, LatLon } from '../core/ground/graph';
-import { paintedHold, toRunway, type MapFrame } from './groundmap';
+import { detailAt, paintedHold, toRunway, type MapFrame } from './groundmap';
 import { junctionFillets } from './fillets';
 import { runwayFrame, runwayMarkings, runwayEdges } from './tower3d/ground';
 
@@ -411,6 +411,7 @@ export class GroundScenery {
     const tx = dpr * (w / 2 - f.cx * f.scale);
     const ty = dpr * (h / 2 - f.cy * f.scale);
     const px = (n: number) => n / f.scale;
+    const detail = detailAt(f.scale);
 
     g.save();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -433,7 +434,8 @@ export class GroundScenery {
     g.stroke(this.rivers);
 
     // 3. roads
-    g.strokeStyle = '#151d29';
+    // from far the city is only a texture: keep it quiet
+    g.strokeStyle = detail === 'far' ? '#10161f' : '#151d29';
     g.lineCap = 'round';
     g.lineJoin = 'round';
     for (const road of this.roads) {
@@ -443,7 +445,7 @@ export class GroundScenery {
 
     // 4. city buildings, only the tiles in view
     const [hw, hh] = [w / 2 / f.scale, h / 2 / f.scale];
-    g.fillStyle = '#131a26';
+    g.fillStyle = detail === 'far' ? '#0d131c' : '#131a26';
     g.strokeStyle = '#1d2736';
     g.lineWidth = px(0.7);
     for (const t of this.city) {
@@ -625,7 +627,7 @@ export class GroundScenery {
     g.stroke(this.terminals);
 
     // 10. painted lines
-    if (f.scale >= 0.35) {
+    if (detail !== 'far') {
       g.lineCap = 'round';
       g.lineJoin = 'round';
       g.setLineDash([]);
@@ -642,7 +644,7 @@ export class GroundScenery {
     }
 
     // 11. stands
-    if (f.scale >= 0.5) {
+    if (detail === 'near') {
       this.drawStands(g, px);
     }
 
@@ -727,6 +729,7 @@ export class GroundScenery {
 
   private drawHolds(g: CanvasRenderingContext2D, f: MapFrame, px: (n: number) => number): void {
     for (const h of this.holds) {
+      if (h.kind === 'intermediate' && detailAt(f.scale) === 'far') continue;
       const a = rw(this.ap, h.a);
       const b = rw(this.ap, h.b);
       if (f.scale < 1 || h.kind === 'intermediate') {

@@ -1,6 +1,15 @@
 import { describe, expect, test } from 'vitest';
 import { GROUND_MAPS, VNKT, llToGround } from '../src/core';
-import { fitFrame, fromPx, pickStandOrHold, placeLabels, toPx, zoomFrame } from '../src/render/groundmap';
+import {
+  detailAt,
+  fitFrame,
+  fromPx,
+  pickStandOrHold,
+  placeLabels,
+  standGroups,
+  toPx,
+  zoomFrame,
+} from '../src/render/groundmap';
 import { routeInfo } from '../src/ui/groundRoute';
 import { menuTabs } from '../src/ui/overlays';
 import { scenariosFor } from '../src/game/scenarios';
@@ -133,5 +142,11 @@ describe('ground map', () => {
     // ground appears after tower
     const withGround = ids(true);
     expect(withGround.indexOf('ground')).toBe(withGround.indexOf('tower') + 1);
+  });
+
+  test('zoomed out the map says less: one name per group of stands', () => {
+    expect(detailAt(fitFrame(ap, map, 1200, 700).scale)).toBe('far');
+    expect([0.6, 1.2].map(detailAt)).toEqual(['mid', 'near']);
+    expect(standGroups(map).map((g) => g.text)).toEqual(['Bays 1–11', 'D stands', 'N1–N18']);
   });
 });
