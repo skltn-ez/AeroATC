@@ -242,3 +242,8 @@ Every non-trivial choice, newest milestone last. Format: **decision** — reason
 - **Domestic stands D8 to D14 are left out.** They are on the 2022 chart, which is not to scale, but OSM no longer has them, and by the spacing of the others they would lie at or past the edge of the apron, where the new north apron now is. Our conclusion; no notice was found. D1 to D7 and D15 to D17 are in.
 - **Aprons D2 and D3 and the remote stands R1 to R4** are drawn but not in play: the first two have no markings or stand numbers, and the last can only be reached over the runway.
 - **J ends at the runway edge in the file**, because its real end is close enough to B's, across the runway, to be joined to it.
+- **The ground map is painted from real outlines** (`src/render/groundscene.ts`): the city, roads, green areas, fences and airport boundary come from OpenStreetMap (`scripts/build-vnkt-context.py`, `data/ground/VNKT-context.json`, loaded only with the map). Buildings under 45 square metres are left out.
+- **Drawn by the general standard, not surveyed at Kathmandu:** runway markings (ICAO Annex 14, simplified, as in the tower view), painted hold lines, shoulders, the rounded corners where taxiways meet (`fillets.ts`) and the stand boxes. A stand box is the size of the largest type published for the stand, or a square of its widest wingspan when the game has no size for that type.
+- **The parked aircraft are examples**, to true size, and labelled so. Real parking is not known.
+- **Hold lines are cut to the pavement when drawn** (4 m over at each side); the lines in the data are longer.
+- **The look is our own.** TWRCTRL (twrctrl.com) showed what detail a ground map can carry; nothing was taken from it.

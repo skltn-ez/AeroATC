@@ -1789,6 +1789,20 @@ dl.defs dd {
   cursor: grab;
   touch-action: none;
 }
+.ground-tip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  max-width: 290px;
+  padding: 6px 10px;
+  border: 1px solid #55647a;
+  border-radius: 6px;
+  background: rgba(10, 15, 24, 0.94);
+  color: #d5deea;
+  font-size: 12px;
+  pointer-events: none;
+}
 .ground-map-canvas:active {
   cursor: grabbing;
 }

@@ -5,6 +5,8 @@
 import { M_PER_NM, llToGround, type Airport } from '../core';
 import type { GroundMap } from '../core/ground/map';
 import type { P2, LatLon } from '../core/ground/graph';
+import type { GroundScenery } from './groundscene';
+import { drawPlane } from './planform';
 
 export interface MapFrame {
   w: number;
@@ -25,6 +27,10 @@ export interface GroundMapScene {
   route: readonly P2[] | null;
   /** Taxiway to highlight: its name and status, 'F|open'. */
   highlight: string | null;
+  /** Painted ground (built once). */
+  scenery?: GroundScenery;
+  /** Example aircraft, drawn at true scale (nose position). */
+  planes?: { p: P2 /* nose */; headingDeg: number; type: string }[];
 }
 
 function landing(ap: Pick<Airport, 'config' | 'runways'>) {
@@ -128,14 +134,87 @@ export function fitFrame(
   return { w, h, scale, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
 }
 
-/** Zoom by k about a pixel (1 to 12 times the base scale), keeping the point under it in place. */
+/** Zoom by k about a pixel (1 to 30 times the base scale), keeping the point under it in place. */
 export function zoomFrame(base: MapFrame, f: MapFrame, k: number, px: number, py: number): MapFrame {
-  const newScale = Math.max(base.scale, Math.min(base.scale * 12, f.scale * k));
+  const newScale = Math.max(base.scale, Math.min(base.scale * 30, f.scale * k));
   const rx = f.cx + (px - f.w / 2) / f.scale;
   const ry = f.cy + (py - f.h / 2) / f.scale;
   const cx = rx - (px - f.w / 2) / newScale;
   const cy = ry - (py - f.h / 2) / newScale;
   return clampCentre(base, { ...f, scale: newScale, cx, cy });
+}
+
+/** Fit the stands in play with a 120 m margin, never below the base scale. */
+export function apronFrame(
+  ap: Pick<Airport, 'config' | 'runways' | 'lat' | 'lon'>,
+  map: GroundMap,
+  base: MapFrame,
+): MapFrame {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const add = (p: P2) => {
+    const r = toRunway(ap, p);
+    if (r.x < minX) minX = r.x;
+    if (r.x > maxX) maxX = r.x;
+    if (r.y < minY) minY = r.y;
+    if (r.y > maxY) maxY = r.y;
+  };
+  for (const s of map.stands) {
+    if (s.unused) continue;
+    for (const p of s.pts) add(p);
+    for (const p of s.out) add(p);
+  }
+  if (!Number.isFinite(minX)) return base;
+  const margin = 120;
+  minX -= margin;
+  maxX += margin;
+  minY -= margin;
+  maxY += margin;
+  const bw = Math.max(1, maxX - minX);
+  const bh = Math.max(1, maxY - minY);
+  const scale = Math.max(base.scale, Math.min(base.w / bw, base.h / bh));
+  const f: MapFrame = { w: base.w, h: base.h, scale, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+  return clampCentre(base, f);
+}
+
+/** A hold's line cut to the pavement it crosses (4 m over at each side): the map data draws some much longer. */
+export function paintedHold(
+  ap: Pick<Airport, 'lat' | 'lon'>,
+  map: GroundMap,
+  h: { a: P2; b: P2; taxiway: string },
+): { a: P2; b: P2 } {
+  const len = Math.hypot(h.b.x - h.a.x, h.b.z - h.a.z);
+  if (len < 1) return { a: h.a, b: h.b };
+  const u = { x: (h.b.x - h.a.x) / len, z: (h.b.z - h.a.z) / len };
+  let from = Infinity;
+  let to = -Infinity;
+  for (const t of map.json.taxiways) {
+    if (t.ref !== h.taxiway) continue;
+    const pts = t.pts.map((p) => llToGround(ap, p));
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i - 1]!;
+      const d = { x: pts[i]!.x - p.x, z: pts[i]!.z - p.z };
+      const den = u.x * d.z - u.z * d.x;
+      const l = Math.hypot(d.x, d.z);
+      if (l < 0.01 || Math.abs(den) / l < 0.3) continue;
+      const v = { x: p.x - h.a.x, z: p.z - h.a.z };
+      const s = (v.x * d.z - v.z * d.x) / den;
+      const along = (v.x * u.z - v.z * u.x) / den;
+      if (s < 0 || s > len || along < 0 || along > 1) continue;
+      const half = t.w / 2 / (Math.abs(den) / l) + 4;
+      from = Math.min(from, s - half);
+      to = Math.max(to, s + half);
+    }
+  }
+  if (from > to) return { a: h.a, b: h.b };
+  from = Math.max(0, from);
+  to = Math.min(len, to);
+  return {
+    a: { x: h.a.x + u.x * from, z: h.a.z + u.z * from },
+    b: { x: h.a.x + u.x * to, z: h.a.z + u.z * to },
+  };
 }
 
 /** Pan by screen pixels. */
@@ -221,6 +300,8 @@ interface Label {
   h: number;
   color: string;
   bg?: string;
+  border?: string;
+  radius?: number;
   font?: string;
   align?: CanvasTextAlign;
   baseline?: CanvasTextBaseline;
@@ -242,15 +323,6 @@ function strokePolyline(g: CanvasRenderingContext2D, pts: { x: number; y: number
   g.beginPath();
   pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
   g.stroke();
-}
-
-function fillPolygon(g: CanvasRenderingContext2D, rings: { x: number; y: number }[][]) {
-  g.beginPath();
-  for (const ring of rings) {
-    ring.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
-    g.closePath();
-  }
-  g.fill('evenodd');
 }
 
 function dist(a: { x: number; y: number }, b: { x: number; y: number }): number {
@@ -323,6 +395,8 @@ export class GroundMapView {
       routeLast: scene.route ? scene.route[scene.route.length - 1] : null,
       routeFirst: scene.route ? scene.route[0] : null,
       ap: scene.ap.icao,
+      planes: scene.planes?.map((p) => [p.p.x, p.p.z, p.headingDeg, p.type]) ?? null,
+      scenery: !!scene.scenery,
     });
     if (key === this.lastKey) return;
     this.lastKey = key;
@@ -330,7 +404,7 @@ export class GroundMapView {
     const g = c.getContext('2d')!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
-    g.fillStyle = '#0a0f1a';
+    g.fillStyle = '#070b12';
     g.fillRect(0, 0, w, h);
 
     const ap = scene.ap;
@@ -338,40 +412,15 @@ export class GroundMapView {
     const f = scene.frame;
     const p2 = (p: P2) => toPx(ap, f, p);
 
-    // aprons
-    g.fillStyle = '#182131';
-    for (const apron of map.json.aprons) fillPolygon(g, [polyPoints(ap, f, apron)]);
-
-    // buildings
-    for (const b of map.json.buildings) {
-      const ring = polyPoints(ap, f, b.ring);
-      g.fillStyle = '#2b3850';
-      fillPolygon(g, [ring]);
+    if (scene.scenery) {
+      scene.scenery.draw(g, f, dpr);
     }
 
-    // pads (turning loops) and open taxiways as rounded lines of real width, at least 2 px
-    g.strokeStyle = '#33415a';
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    for (const pad of map.json.pads) {
-      g.lineWidth = Math.max(2, 23 * f.scale);
-      strokePolyline(g, polyPoints(ap, f, pad));
-    }
-    for (const t of map.json.taxiways) {
-      if (t.status !== 'open') continue;
-      g.lineWidth = Math.max(2, t.w * f.scale);
-      strokePolyline(g, polyPoints(ap, f, t.pts));
-    }
-
-    // runway pavement
+    // runway end labels "02" and "20" just outside its two ends
     {
+      g.save();
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const pts = polyPoints(ap, f, map.json.pavement.pts);
-      g.strokeStyle = '#5a6a84';
-      g.lineCap = 'butt';
-      g.lineJoin = 'round';
-      g.lineWidth = Math.max(2, map.json.pavement.w * f.scale);
-      strokePolyline(g, pts);
-      // runway end labels "02" and "20" just outside its two ends
       if (pts.length >= 2) {
         const a = pts[0]!;
         const b = pts[pts.length - 1]!;
@@ -384,76 +433,17 @@ export class GroundMapView {
         g.fillText('02', a.x - Math.cos(ang) * off, a.y - Math.sin(ang) * off);
         g.fillText('20', b.x + Math.cos(ang) * off, b.y + Math.sin(ang) * off);
       }
-    }
-
-    // thin centreline on open taxiways, at scale 0.5 px/m and above
-    if (f.scale >= 0.5) {
-      g.save();
-      g.strokeStyle = '#c9a227';
-      g.lineWidth = 1;
-      g.lineCap = 'round';
-      g.setLineDash([]);
-      for (const t of map.json.taxiways) {
-        if (t.status !== 'open') continue;
-        strokePolyline(g, polyPoints(ap, f, t.pts));
-      }
-      g.restore();
-    }
-
-    // closed taxiways: outline with small red crosses every 40 m
-    for (const t of map.json.taxiways) {
-      if (t.status !== 'closed') continue;
-      const pts = polyPoints(ap, f, t.pts);
-      g.save();
-      g.strokeStyle = '#ff8a80';
-      g.lineWidth = 1.5;
-      g.setLineDash([]);
-      g.lineCap = 'round';
-      strokePolyline(g, pts);
-      // crosses every 40 m
-      const gpts = t.pts.map((pt) => llToGround(ap, pt));
-      let acc = 0;
-      let next = 20;
-      for (let i = 1; i < gpts.length; i++) {
-        const a = gpts[i - 1]!;
-        const b = gpts[i]!;
-        const seg = Math.hypot(b.x - a.x, b.z - a.z);
-        while (next <= acc + seg) {
-          const r = (next - acc) / seg;
-          const p = p2({ x: a.x + (b.x - a.x) * r, z: a.z + (b.z - a.z) * r });
-          const s = 3;
-          g.beginPath();
-          g.moveTo(p.x - s, p.y - s);
-          g.lineTo(p.x + s, p.y + s);
-          g.moveTo(p.x + s, p.y - s);
-          g.lineTo(p.x - s, p.y + s);
-          g.stroke();
-          next += 40;
-        }
-        acc += seg;
-      }
-      g.restore();
-    }
-
-    // works taxiways: dashed amber outline
-    for (const t of map.json.taxiways) {
-      if (t.status !== 'works') continue;
-      const pts = polyPoints(ap, f, t.pts);
-      g.save();
-      g.strokeStyle = '#e0a03a';
-      g.lineWidth = 1.5;
-      g.setLineDash([6, 4]);
-      g.lineCap = 'round';
-      strokePolyline(g, pts);
       g.restore();
     }
 
     // highlighted taxiway
     if (scene.highlight) {
       g.save();
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.strokeStyle = 'rgba(92, 200, 255, 0.4)';
       g.lineWidth = Math.max(4, 10 * f.scale);
       g.lineCap = 'round';
+      g.lineJoin = 'round';
       g.setLineDash([]);
       for (const t of map.json.taxiways) {
         if (`${t.ref}|${t.status}` !== scene.highlight) continue;
@@ -462,61 +452,26 @@ export class GroundMapView {
       g.restore();
     }
 
-    // holds
-    for (const h of map.holds) {
-      const a = p2(h.a);
-      const b = p2(h.b);
+    // example aircraft (above ground, below route)
+    if (scene.planes) {
       g.save();
-      g.beginPath();
-      g.moveTo(a.x, a.y);
-      g.lineTo(b.x, b.y);
-      if (h.kind === 'runway') {
-        g.strokeStyle = '#ff6b6b';
-        g.lineWidth = 3;
-        g.setLineDash([]);
-      } else {
-        g.strokeStyle = '#f2c94c';
-        g.lineWidth = 2;
-        g.setLineDash([5, 4]);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (const pl of scene.planes) {
+        const at = p2(pl.p);
+        const r = toRunway(ap, pl.p);
+        const hrad = (pl.headingDeg * Math.PI) / 180;
+        const d = toRunway(ap, { x: pl.p.x + Math.sin(hrad) * 10, z: pl.p.z - Math.cos(hrad) * 10 });
+        const ang = Math.atan2(d.y - r.y, d.x - r.x);
+        drawPlane(g, f, at, ang, pl.type, '#e8b93c');
       }
-      g.stroke();
-      g.restore();
-    }
-
-    // stands: last 25 m yellow (or grey for unused) and the id
-    for (const s of map.stands) {
-      const color = s.unused ? '#5d6a80' : '#c9a227';
-      const pts = s.pts;
-      // draw last 25m
-      let remain = 25;
-      const tail: P2[] = [pts[pts.length - 1]!];
-      for (let i = pts.length - 1; i > 0 && remain > 0; i--) {
-        const a = pts[i]!;
-        const b = pts[i - 1]!;
-        const d = Math.hypot(a.x - b.x, a.z - b.z);
-        if (d >= remain) {
-          const r = remain / d;
-          tail.push({ x: a.x + (b.x - a.x) * r, z: a.z + (b.z - a.z) * r });
-          remain = 0;
-        } else {
-          tail.push(b);
-          remain -= d;
-        }
-      }
-      tail.reverse();
-      g.save();
-      g.strokeStyle = color;
-      g.lineWidth = 2;
-      g.lineCap = 'round';
-      g.setLineDash([]);
-      strokePolyline(g, tail.map(p2));
       g.restore();
     }
 
     // route overlay
     if (scene.route && scene.route.length > 1) {
-      const pts = scene.route.map(p2);
       g.save();
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const pts = scene.route.map(p2);
       g.strokeStyle = '#5cc8ff';
       g.lineWidth = 4;
       g.lineCap = 'round';
@@ -533,10 +488,13 @@ export class GroundMapView {
     }
 
     // labels
+    g.save();
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.drawLabels(g, scene);
     // north arrow and scale bar
     this.drawNorth(g, scene);
     this.drawScaleBar(g, scene);
+    g.restore();
   }
 
   private drawLabels(g: CanvasRenderingContext2D, scene: GroundMapScene): void {
@@ -546,6 +504,12 @@ export class GroundMapView {
     const p2 = (p: P2) => toPx(ap, f, p);
     const ll = (pt: LatLon) => toPx(ap, f, llToGround(ap, pt));
     const labels: Label[] = [];
+    // hold names stand beside the right-hand end of the painted line, not on it
+    const holdEnd = (h: { a: P2; b: P2; taxiway: string }) => {
+      const line = paintedHold(ap, map, h);
+      const [a, b] = [p2(line.a), p2(line.b)];
+      return a.x > b.x ? a : b;
+    };
 
     g.font = `11px ${FONT}`;
     const measure = (text: string, font?: string) => {
@@ -558,32 +522,38 @@ export class GroundMapView {
       const s = map.stands.find((x) => x.id === scene.from);
       if (s) {
         const pos = p2(s.stop);
+        const dir = standLabelOffset(ap, f, s.stop, s.headingDeg);
         const text = s.id;
-        const w = measure(text) + 6;
+        const sub = f.scale >= 1.1 ? `max ${s.maxType}` : undefined;
+        const w = Math.max(measure(text) + 8, sub ? measure(sub, `11px ${FONT}`) + 8 : 0);
         labels.push({
           id: `stand:${s.id}`,
           text,
-          x: pos.x - w / 2,
-          y: pos.y - 18,
+          x: pos.x + dir.x - w / 2,
+          y: pos.y + dir.y - 7,
           w,
-          h: 14,
+          h: sub ? 26 : 14,
           color: '#ffe08a',
-          bg: '#3a2f10',
+          bg: 'rgba(10,15,24,0.82)',
+          border: '#8a7240',
+          radius: 3,
           priority: 0,
+          sub,
+          subColor: '#d8caa0',
         });
       }
     }
     if (scene.to) {
       const h = map.holds.find((x) => x.id === scene.to);
       if (h) {
-        const mid = p2({ x: (h.a.x + h.b.x) / 2, z: (h.a.z + h.b.z) / 2 });
+        const end = holdEnd(h);
         const text = `Hold ${h.id}`;
-        const w = measure(text, `bold 11px ${FONT}`) + 6;
+        const w = measure(text, `bold 11px ${FONT}`) + 8;
         labels.push({
           id: `hold:${h.id}`,
           text,
-          x: mid.x + 6,
-          y: mid.y - 6,
+          x: end.x + 7,
+          y: end.y - 7,
           w,
           h: 14,
           color: '#000',
@@ -594,53 +564,94 @@ export class GroundMapView {
       }
     }
 
-    // taxiway names (one box per name and status) at middle of longest line
-    const taxiGroups = new Map<string, { name: string; status: string; pts: LatLon[]; len: number }>();
+    // taxiway names
+    const taxiGroups = new Map<string, { name: string; status: string; pts: LatLon[]; lenM: number }[]>();
     for (const t of map.json.taxiways) {
       if (!t.ref) continue;
       const key = `${t.ref}|${t.status}`;
-      let len = 0;
+      let lenM = 0;
       const gpts = t.pts.map((pt) => llToGround(ap, pt));
       for (let i = 1; i < gpts.length; i++)
-        len += Math.hypot(gpts[i]!.x - gpts[i - 1]!.x, gpts[i]!.z - gpts[i - 1]!.z);
-      const prev = taxiGroups.get(key);
-      if (!prev || len > prev.len) taxiGroups.set(key, { name: t.ref, status: t.status, pts: t.pts, len });
+        lenM += Math.hypot(gpts[i]!.x - gpts[i - 1]!.x, gpts[i]!.z - gpts[i - 1]!.z);
+      const list = taxiGroups.get(key) ?? [];
+      list.push({ name: t.ref, status: t.status, pts: t.pts, lenM });
+      taxiGroups.set(key, list);
     }
-    for (const [, tg] of taxiGroups) {
-      const pts = polyPoints(ap, f, tg.pts);
-      const mid = pointAlong(pts, 0.5);
-      const text = tg.name;
-      const w = measure(text, `bold 11px ${FONT}`) + 8;
-      const open = tg.status === 'open';
-      labels.push({
-        id: `tw:${tg.name}:${tg.status}`,
-        text,
-        x: mid.x - w / 2,
-        y: mid.y - 7,
-        w,
-        h: 14,
-        color: open ? '#000000' : '#d0d0d0',
-        bg: open ? '#f2c94c' : '#555e6b',
-        font: `bold 11px ${FONT}`,
-        priority: 1,
-      });
+    for (const [key, list] of taxiGroups) {
+      list.sort((a, b) => b.lenM - a.lenM);
+      const open = list[0]!.status === 'open';
+      const color = open ? '#d5deea' : '#8f9bad';
+      const drawOne = (tg: { name: string; status: string; pts: LatLon[]; lenM: number }, suffix: string) => {
+        const pts = polyPoints(ap, f, tg.pts);
+        const mid = pointAlong(pts, 0.5);
+        const text = tg.name;
+        const w = measure(text, `bold 11px ${FONT}`) + 10;
+        labels.push({
+          id: `tw:${key}:${suffix}`,
+          text,
+          x: mid.x - w / 2,
+          y: mid.y - 7,
+          w,
+          h: 16,
+          color,
+          bg: 'rgba(10,15,24,0.82)',
+          border: '#55647a',
+          radius: 3,
+          font: `bold 11px ${FONT}`,
+          priority: 1,
+        });
+      };
+      // representative
+      drawOne(list[0]!, 'rep');
+      // repetition when zoomed in past 0.9 px/m
+      if (f.scale >= 0.9) {
+        for (let i = 1; i < list.length; i++) {
+          const tg = list[i]!;
+          if (tg.lenM < 160) continue;
+          // at most once every 400 m: place labels along this line
+          const count = Math.max(1, Math.floor(tg.lenM / 400));
+          for (let k = 0; k < count; k++) {
+            const t = count === 1 ? 0.5 : (k + 1) / (count + 1);
+            const pts = polyPoints(ap, f, tg.pts);
+            const mid = pointAlong(pts, t);
+            const text = tg.name;
+            const w = measure(text, `bold 11px ${FONT}`) + 10;
+            labels.push({
+              id: `tw:${key}:${i}:${k}`,
+              text,
+              x: mid.x - w / 2,
+              y: mid.y - 7,
+              w,
+              h: 16,
+              color,
+              bg: 'rgba(10,15,24,0.82)',
+              border: '#55647a',
+              radius: 3,
+              font: `bold 11px ${FONT}`,
+              priority: 1,
+            });
+          }
+        }
+      }
     }
 
     // runway holds
     for (const h of map.holds) {
       if (h.kind !== 'runway') continue;
       if (scene.to === h.id) continue; // already added as selected
-      const mid = p2({ x: (h.a.x + h.b.x) / 2, z: (h.a.z + h.b.z) / 2 });
+      const end = holdEnd(h);
       const text = `Hold ${h.id}`;
       const w = measure(text) + 6;
       labels.push({
         id: `hold:${h.id}`,
         text,
-        x: mid.x + 6,
-        y: mid.y - 6,
+        x: end.x + 7,
+        y: end.y - 7,
         w,
         h: 14,
         color: '#ffb3b3',
+        bg: 'rgba(10,15,24,0.82)',
+        radius: 3,
         priority: 2,
       });
     }
@@ -648,17 +659,19 @@ export class GroundMapView {
     // intermediate holds
     for (const h of map.holds) {
       if (h.kind !== 'intermediate') continue;
-      const mid = p2({ x: (h.a.x + h.b.x) / 2, z: (h.a.z + h.b.z) / 2 });
+      const end = holdEnd(h);
       const text = h.id;
       const w = measure(text) + 6;
       labels.push({
         id: `hold:${h.id}`,
         text,
-        x: mid.x + 4,
-        y: mid.y - 6,
+        x: end.x + 7,
+        y: end.y - 7,
         w,
         h: 14,
         color: '#f2e3a0',
+        bg: 'rgba(10,15,24,0.82)',
+        radius: 3,
         priority: 3,
       });
     }
@@ -667,17 +680,23 @@ export class GroundMapView {
     for (const s of map.stands) {
       if (scene.from === s.id) continue;
       const pos = p2(s.stop);
+      const dir = standLabelOffset(ap, f, s.stop, s.headingDeg);
       const text = s.id;
-      const w = measure(text) + 4;
+      const sub = f.scale >= 1.1 ? `max ${s.maxType}` : undefined;
+      const w = Math.max(measure(text) + 8, sub ? measure(sub, `11px ${FONT}`) + 8 : 0);
       labels.push({
         id: `stand:${s.id}`,
         text,
-        x: pos.x - w / 2,
-        y: pos.y - 17,
+        x: pos.x + dir.x - w / 2,
+        y: pos.y + dir.y - 7,
         w,
-        h: 13,
-        color: s.unused ? '#5d6a80' : '#e8d28a',
+        h: sub ? 26 : 14,
+        color: s.unused ? '#8c97a8' : '#e8d28a',
+        bg: 'rgba(10,15,24,0.75)',
+        radius: 3,
         priority: 4,
+        sub,
+        subColor: '#8fa0b8',
       });
     }
 
@@ -685,7 +704,7 @@ export class GroundMapView {
     for (const a of map.json.areas) {
       const pos = ll(a.p);
       const text = a.name;
-      const w = Math.max(measure(text), a.note ? measure(a.note, `10px ${FONT}`) : 0) + 4;
+      const w = Math.max(measure(text), a.note ? measure(a.note, `11px ${FONT}`) : 0) + 4;
       labels.push({
         id: `area:${a.name}`,
         text,
@@ -721,7 +740,7 @@ export class GroundMapView {
         y: cy - 6,
         w,
         h: 13,
-        color: '#8b97ab',
+        color: '#aebbd0',
         priority: 6,
       });
     }
@@ -734,7 +753,19 @@ export class GroundMapView {
     for (const l of placed) {
       if (l.bg) {
         g.fillStyle = l.bg;
-        g.fillRect(l.x - 2, l.y - 1, l.w, l.h);
+        const r = l.radius ?? 0;
+        if (r > 0) {
+          roundRect(g, l.x - 2, l.y - 1, l.w, l.h + (l.sub ? 2 : 0), r);
+          g.fill();
+        } else {
+          g.fillRect(l.x - 2, l.y - 1, l.w, l.h);
+        }
+        if (l.border) {
+          g.strokeStyle = l.border;
+          g.lineWidth = 1;
+          roundRect(g, l.x - 2, l.y - 1, l.w, l.h + (l.sub ? 2 : 0), r);
+          g.stroke();
+        }
       }
       g.fillStyle = l.color;
       g.font = l.font ?? `11px ${FONT}`;
@@ -743,7 +774,7 @@ export class GroundMapView {
       g.fillText(l.text, l.x, l.y + 1);
       if (l.sub) {
         g.fillStyle = l.subColor ?? l.color;
-        g.font = `10px ${FONT}`;
+        g.font = `11px ${FONT}`;
         g.fillText(l.sub, l.x, l.y + 13);
       }
     }
@@ -795,7 +826,7 @@ export class GroundMapView {
     const m = inRange.length
       ? inRange.sort((a, b) => Math.abs(a * f.scale - 120) - Math.abs(b * f.scale - 120))[0]!
       : best;
-    const px = m * f.scale;
+    const pxLen = m * f.scale;
     const x = 16;
     const y = f.h - 18;
     g.save();
@@ -804,16 +835,41 @@ export class GroundMapView {
     g.lineWidth = 1.5;
     g.beginPath();
     g.moveTo(x, y);
-    g.lineTo(x + px, y);
+    g.lineTo(x + pxLen, y);
     g.moveTo(x, y - 4);
     g.lineTo(x, y + 4);
-    g.moveTo(x + px, y - 4);
-    g.lineTo(x + px, y + 4);
+    g.moveTo(x + pxLen, y - 4);
+    g.lineTo(x + pxLen, y + 4);
     g.stroke();
     g.font = `10px ${FONT}`;
     g.textAlign = 'center';
     g.textBaseline = 'bottom';
-    g.fillText(`${m} m`, x + px / 2, y - 4);
+    g.fillText(`${m} m`, x + pxLen / 2, y - 4);
     g.restore();
   }
+}
+
+function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  const rr = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + rr, y);
+  g.arcTo(x + w, y, x + w, y + h, rr);
+  g.arcTo(x + w, y + h, x, y + h, rr);
+  g.arcTo(x, y + h, x, y, rr);
+  g.arcTo(x, y, x + w, y, rr);
+  g.closePath();
+}
+
+function standLabelOffset(
+  ap: Pick<Airport, 'config' | 'runways'>,
+  f: MapFrame,
+  stop: P2,
+  headingDeg: number,
+): { x: number; y: number } {
+  // 8 m beyond the stop point, ahead of the nose (in heading direction).
+  const hrad = (headingDeg * Math.PI) / 180;
+  const ahead = { x: stop.x + Math.sin(hrad) * 8, z: stop.z - Math.cos(hrad) * 8 };
+  const a = toRunway(ap, ahead);
+  const b = toRunway(ap, stop);
+  return { x: (a.x - b.x) * f.scale, y: (a.y - b.y) * f.scale };
 }

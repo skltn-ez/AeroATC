@@ -2,16 +2,27 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AIRPORTS, GROUND_MAPS, type GroundMap } from '../core';
 import {
   GroundMapView,
+  apronFrame,
   fitFrame,
   panFrame,
   pickStandOrHold,
   zoomFrame,
   type MapFrame,
 } from '../render/groundmap';
-import { formatRoute, routeInfo } from './groundRoute';
+import { GroundScenery, type GroundContext } from '../render/groundscene';
+import { groundInfoAt, type GroundInfo } from './groundInfo';
+import { formatRoute, routeInfo, EXAMPLE_PARKED } from './groundRoute';
+import contextData from '../../data/ground/VNKT-context.json';
 
 const AP = AIRPORTS.VNKT!;
 const MAP: GroundMap = GROUND_MAPS.VNKT!;
+const CONTEXT = contextData as unknown as GroundContext;
+const SCENERY = new GroundScenery(AP, MAP, CONTEXT);
+const EXAMPLE_PLANES = EXAMPLE_PARKED.map((p) => {
+  const s = MAP.stands.find((st) => st.id === p.stand);
+  if (!s) return null;
+  return { p: s.stop, headingDeg: s.headingDeg, type: p.type };
+}).filter((x): x is { p: { x: number; z: number }; headingDeg: number; type: string } => x !== null);
 
 function formatDate(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
@@ -45,6 +56,9 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
   const [to, setTo] = useState<string>(MAP.holds.find((h) => h.kind === 'runway')?.id ?? '');
   const [toStand, setToStand] = useState(false);
   const [highlight, setHighlight] = useState<string | null>(null);
+  const [showPlanes, setShowPlanes] = useState(true);
+  /** What the pointer is on, and where to write it. */
+  const [info, setInfo] = useState<{ x: number; y: number; what: GroundInfo } | null>(null);
   const [, bump] = useState(0);
 
   const route = useMemo(() => routeInfo(MAP, from, to, toStand), [from, to, toStand]);
@@ -82,7 +96,17 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
     const frame = frameRef.current;
     if (!canvas || !frame) return;
     if (!viewRef.current) viewRef.current = new GroundMapView(canvas);
-    viewRef.current.draw({ ap: AP, map: MAP, frame, from, to, route: route?.points ?? null, highlight });
+    viewRef.current.draw({
+      ap: AP,
+      map: MAP,
+      frame,
+      from,
+      to,
+      route: route?.points ?? null,
+      highlight,
+      scenery: SCENERY,
+      planes: showPlanes ? EXAMPLE_PLANES : undefined,
+    });
   }
 
   // Redraw when scene changes.
@@ -124,7 +148,7 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
         frameRef.current = { ...base, scale: base.scale * zoom, cx: old.cx, cy: old.cy };
         frameRef.current = panFrame(base, frameRef.current, 0, 0); // clamp
       } else {
-        frameRef.current = base;
+        frameRef.current = apronFrame(AP, MAP, base);
       }
       bump((n) => n + 1);
     });
@@ -145,6 +169,7 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
   }, [onClose]);
 
   function doZoom(k: number, px?: number, py?: number) {
+    setInfo(null);
     const base = baseRef.current;
     const frame = frameRef.current;
     if (!base || !frame) return;
@@ -155,6 +180,7 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
   }
 
   function doPan(dx: number, dy: number) {
+    setInfo(null);
     const base = baseRef.current;
     const frame = frameRef.current;
     if (!base || !frame) return;
@@ -163,9 +189,18 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
   }
 
   function doFit() {
+    setInfo(null);
     const base = baseRef.current;
     if (!base) return;
     frameRef.current = base;
+    bump((n) => n + 1);
+  }
+
+  function doApron() {
+    setInfo(null);
+    const base = baseRef.current;
+    if (!base) return;
+    frameRef.current = apronFrame(AP, MAP, base);
     bump((n) => n + 1);
   }
 
@@ -175,7 +210,17 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
   }
   function onPointerMove(e: PointerEvent) {
     const d = dragRef.current;
-    if (!d || d.id !== e.pointerId) return;
+    if (!d) {
+      const frame = frameRef.current;
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (!frame || !rect) return;
+      const [x, y] = [e.clientX - rect.left, e.clientY - rect.top];
+      const what = groundInfoAt(AP, MAP, frame, x, y);
+      setInfo(what && { x, y, what });
+      return;
+    }
+    if (d.id !== e.pointerId) return;
+    setInfo(null);
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) > 4) d.moved = true;
@@ -265,6 +310,9 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
           <button type="button" class="btn" onClick={doFit}>
             Fit
           </button>
+          <button type="button" class="btn" onClick={doApron}>
+            Apron
+          </button>
         </div>
         <button type="button" class="btn" onClick={onClose}>
           Back to menu
@@ -282,10 +330,26 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerLeave={() => {
+              setInfo(null);
               dragRef.current = null;
             }}
             onKeyDown={onKeyDown}
           />
+          {info && (
+            <div
+              class="ground-tip"
+              style={{
+                [info.x > sizeRef.current.w - 310 ? 'right' : 'left']:
+                  `${info.x > sizeRef.current.w - 310 ? sizeRef.current.w - info.x + 14 : info.x + 14}px`,
+                top: `${Math.max(4, Math.min(info.y + 14, sizeRef.current.h - 96))}px`,
+              }}
+            >
+              <b>{info.what.title}</b>
+              {info.what.lines.map((l) => (
+                <span key={l}>{l}</span>
+              ))}
+            </div>
+          )}
         </main>
         <aside class="ground-panel" aria-label="Route and map information">
           <section>
@@ -325,6 +389,17 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
           </section>
 
           <section>
+            <label class="form-row" style="display:flex;gap:8px;align-items:center">
+              <input
+                type="checkbox"
+                checked={showPlanes}
+                onChange={(e) => setShowPlanes((e.target as HTMLInputElement).checked)}
+              />
+              <span>Show example aircraft (true size, not live traffic)</span>
+            </label>
+          </section>
+
+          <section>
             <h2>Taxiways</h2>
             <div class="ground-taxiways">
               {taxiGroups.map((t) => {
@@ -352,14 +427,30 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
             <h2>Key</h2>
             <ul class="ground-key">
               <li>
-                <span class="key-swatch key-runway-hold" aria-hidden="true"></span>Runway hold (solid red)
+                <span
+                  class="key-swatch"
+                  aria-hidden="true"
+                  style="background:#3a4450;border:1px solid #55616e"
+                ></span>
+                Runway and taxiways
+              </li>
+              <li>
+                <span class="key-swatch key-runway-hold" aria-hidden="true"></span>Runway hold (red bar)
+              </li>
+              <li>
+                <span
+                  class="key-swatch"
+                  aria-hidden="true"
+                  style="background:repeating-linear-gradient(90deg,#f2c94c 0,#f2c94c 3px,#3a4450 3px,#3a4450 6px);border:1px solid #8a7a3a"
+                ></span>
+                Painted hold line, seen when zoomed in
               </li>
               <li>
                 <span class="key-swatch key-intermediate-hold" aria-hidden="true"></span>Intermediate hold
                 (dashed yellow): a waiting place, not the runway
               </li>
               <li>
-                <span class="key-swatch key-closed" aria-hidden="true"></span>Closed
+                <span class="key-swatch key-closed" aria-hidden="true"></span>Closed (red crosses)
               </li>
               <li>
                 <span class="key-swatch key-works" aria-hidden="true"></span>Under construction
@@ -380,7 +471,7 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
 
           <section class="ground-credit">
             <p class="dim ground-note">
-              Airport layout{' '}
+              Airport layout and surroundings{' '}
               <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
                 © OpenStreetMap contributors
               </a>

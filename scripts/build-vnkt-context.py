@@ -51,7 +51,7 @@ def runway(p):
     return dx * math.sin(H) - dz * math.cos(H), dx * math.cos(H) + dz * math.sin(H)
 
 
-def near(p, x0=-700, x1=3450, y0=-1150, y1=950):
+def near(p, x0=-700, x1=3750, y0=-1500, y1=1450):
     x, y = runway(p)
     return x0 < x < x1 and y0 < y < y1
 

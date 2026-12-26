@@ -60,3 +60,19 @@ export function formatRoute(info: RouteInfo | null): string {
   const m = Math.round(info.metres).toLocaleString('en-US');
   return `Via ${names} · ${m} m`;
 }
+
+/** Example parked aircraft for the map preview (true size, not live traffic). */
+export const EXAMPLE_PARKED: { stand: string; type: string }[] = [
+  { stand: '1', type: 'A333' },
+  { stand: '3', type: 'A320' },
+  { stand: '4', type: 'B738' },
+  { stand: '6', type: 'B738' },
+  { stand: '7', type: 'A320' },
+  { stand: '8', type: 'B738' },
+  { stand: '9', type: 'A320' },
+  { stand: '10', type: 'B738' },
+  { stand: '11', type: 'A320' },
+  { stand: 'D1', type: 'AT72' },
+  { stand: 'D2', type: 'DH8D' },
+  { stand: 'D3', type: 'AT72' },
+];
