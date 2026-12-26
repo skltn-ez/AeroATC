@@ -91,7 +91,7 @@ describe('groundscene', () => {
   test('the aircraft behind the bays face the other way, on the apron, clear of every other one', () => {
     const planes = examplePlanes(ap, map);
     const behind = planes.slice(EXAMPLE_PARKED.length);
-    expect(behind).toHaveLength(2);
+    expect(behind).toHaveLength(3);
     const bay = map.stands.find((s) => s.id === '9')!;
     const aprons = map.json.aprons.map((a) => a.map((p) => llToGround(ap, p)));
     const middle = (p: (typeof planes)[number]) => {

@@ -275,8 +275,9 @@ for n, la, lo, typ, span, i in [
                    "unused": True})
 
 # Aircraft kept behind the international bays, facing the runway: tail and nose. Where two stood on a satellite picture the
-# owner sent, fitted to the bay lines on it (4 m at worst). No source names these places, so they are no stands.
-PARKED_BEHIND = [("A320", (x, -236 - 37.6), (x, -236)) for x in (1957, 2003)]
+# owner sent, fitted to the bay lines on it (4 m at worst); the third where the owner asked for one. No source names these
+# places, so they are no stands.
+PARKED_BEHIND = [("A320", (x, y - 18.8), (x, y + 18.8)) for x, y in ((1957, -254.8), (2003, -254.8), (1420, -280))]
 
 ring = lambda i: way(i)
 osm = lambda i: WAYS[i].get("tags", {})
