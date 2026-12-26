@@ -104,10 +104,29 @@ WIDTH = {"H": 25, "S": 29, "T": 29}  # S11; the others are 23 m (AD2, S11)
 # Unnamed connectors: H to the maintenance and VVIP apron, the taxilane behind stands D15 to D17, the way into the
 # remote apron, the lines on to the new north apron.
 UNNAMED = [909580842, 220704664, 220704666, 340948571, 909580852, 909580853, 1554926421, 1554926423]
-# Pavement beside the runway that is no taxiway, as solid shapes: the turn pad at the runway 20 end (OSM 909580854 is the
-# line round it), and the square corner where L meets the runway's end. The two older loops at the 02 end (1453500828 and
+# Pavement beside the runway that is no taxiway, as solid shapes: the turn pad at the runway 20 end (a clean shape in the
+# place of OSM 909580854, see turn_pad), and the square corner where L meets the runway's end. The two older loops at the 02 end (1453500828 and
 # 1557496092) are left out: L and K take their place, and L is built over one of them.
-PAD_LINE = 909580854
+
+
+def turn_pad(x, y0, r, lead, edge):
+    """The line round a turn pad and the pad's outer edge. The line leaves the centreline (at y0) `lead` metres before x,
+    runs straight on to a circle of radius r that touches the centreline at x, and follows it round and back."""
+    cy = y0 + r
+    a = 2 * math.atan(r / lead)  # the angle it leaves at
+    ring = lambda q, frm, to, n: [(x + q * math.sin(t), cy + q * math.cos(t)) for t in (frm + (to - frm) * k / n for k in range(n + 1))]
+    blend = 45  # radius of the first bend
+    b = blend * math.tan(a / 2)
+    line = [(x - lead - b + blend * math.sin(t), y0 + blend * (1 - math.cos(t))) for t in (a * k / 10 for k in range(11))]
+    line += ring(r, -a, math.pi, 60)
+    q = r + edge
+    start = x - q * math.sin(a) - (cy + q * math.cos(a) - 20) / math.tan(a)
+    return line, [(start, 20)] + ring(q, -a, math.pi / 2 - 0.22, 40) + [(x + q * math.cos(0.22), 20)]
+
+
+PAD_LINE, PAD_EDGE = turn_pad(3007, 2, 26, 73, 14.5)
+
+ENTRY = {"S": 2927.3, "T": 2769.6}  # where they meet the runway
 
 taxiways = []
 for ref, ids in NAMED.items():
@@ -121,8 +140,8 @@ for ref, ids in NAMED.items():
             taxiways.append({"ref": "S", "w": 23, "pts": pts[k - 1:], "status": "open"})
             pts = pts[:k]
         if ref in "ST":  # the last bit on to the runway is drawn below, as curves
-            pts = [p for p in pts if xy(p)[1] < -36] + ([ll(xy(pts[-1])[0], -35)] if xy(pts[-1])[1] > -36 else []) \
-                if xy(pts[-1])[1] > -36 else ([ll(xy(pts[0])[0], -35)] if xy(pts[0])[1] > -36 else []) \
+            pts = [p for p in pts if xy(p)[1] < -36] + ([ll(ENTRY[ref], -33)] if xy(pts[-1])[1] > -36 else []) \
+                if xy(pts[-1])[1] > -36 else ([ll(ENTRY[ref], -33)] if xy(pts[0])[1] > -36 else []) \
                 + [p for p in pts if xy(p)[1] < -36]
         taxiways.append({"ref": ref, "w": WIDTH.get(ref, 23), "pts": pts, "status": "open"})
 for i in UNNAMED:
@@ -149,9 +168,9 @@ FINISHED = [
     ("K", [(-118, -35), (-118, YP)]), ("K", turn((-118, 0), WEST, N)), ("K", turn((-118, 0), WEST, S_)), ("K", turn((-118, YP), EAST, N)),
     ("L", [(-281, -35), (-281, YP)]), ("L", turn((-281, 0), WEST, N)), ("L", turn((-281, YP), EAST, N)),
     ("F", [(2216, -108), (2492, -108)]),
-    ("U", [(2492, -35), (2492, -108), (2492, -170)]), ("U", turn((2492, 0), WEST, N)), ("U", turn((2492, 0), WEST, S_)),
+    ("U", [(2492, -35), (2492, -108), (2492, -170)]), ("U", turn((2492, 1.5), WEST, N)), ("U", turn((2492, 1.5), WEST, S_)),
     ("U", turn((2492, -170), EAST, N)), ("U", turn((2492, -170), EAST, S_)),
-    ("T", turn((2769.5, 0), WEST, N)), ("T", turn((2769.5, 0), WEST, S_)), ("S", turn((2927.5, 0), WEST, N)), ("S", turn((2927.5, 0), WEST, S_)),
+    ("T", turn((ENTRY["T"], 1.8), WEST, N)), ("T", turn((ENTRY["T"], 1.8), WEST, S_)), ("S", turn((ENTRY["S"], 1.9), WEST, N)), ("S", turn((ENTRY["S"], 1.9), WEST, S_)),
     # the lines across the hangar areas are the game's own: Q on to J, R to a lane along the hangars
     ("Q", [(1743, YE + 30), (1743, 270), (1741, 285), (1736, 298), (1728, 311), (1719, 332)]), ("Q", turn((1743, YE), EAST, N, 30)), ("Q", turn((1743, YE), EAST, S_, 30)),
     ("R", [(2497, YE + 30), (2497, 235)]), ("R", turn((2497, 270), WEST, N)), ("R", turn((2497, 270), WEST, S_)),
@@ -267,14 +286,13 @@ out = {
     # paved length beyond both thresholds, at the 02 end as far as L's outer edge; lenM is today's, without that corner
     "pavement": {"w": 45, "lenM": 3320, "pts": [ll(-292.5, xy(way(1453500827)[-1])[1]), way(1453500826)[0]]},
     "pads": [[ll(*p) for p in a] for a in (
-        [(2940, 20), (2972, 60), (2981, 66), (2992, 68), (3024, 68), (3035, 65), (3043, 57), (3047, 46), (3047, 20)],
+        PAD_EDGE,
         [(-292.5, -36), (-292.5, 0), (-270, 0), (-270, -36)],
         # H to the maintenance apron, and the rounded corner of the way to the military one
         [by_h(*p) for p in [(-99, 8)] + flare(-99, 12.5, -72, 38) + [(-72, 42), (-46, 42)] + flare(-22, 12.5, -41, 37)[::-1] + [(-22, 8)]],
         [by_h(*p) for p in [(-35, 8)] + flare(-35, 12.5, -13.4, 38) + [(-10, 38), (-10, 8)]],
     )],
-    # pulled in a little, to stay on the pavement
-    "padLines": [[ll(2928 + (x - 2928) * 0.92, y * 0.95) for x, y in map(xy, way(PAD_LINE))]],
+    "padLines": [[ll(*p) for p in PAD_LINE]],
     "aprons": [ring(i) for i in (736369689, 736369694, 340948578, 220704670)]
               + [[ll(*p) for p in a] for a in NEW_APRONS],
     "buildings": [{"name": n, "ring": ring(i)} for n, i in

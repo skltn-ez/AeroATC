@@ -90,25 +90,49 @@ function addLlRing(path: Path2D, ap: Ap, ring: LatLon[]): void {
   path.closePath();
 }
 
-function addLlLine(path: Path2D, ap: Ap, pts: LatLon[]): void {
-  if (pts.length === 0) return;
-  const p0 = rw(ap, llToGround(ap, pts[0]!));
-  path.moveTo(p0.x, p0.y);
-  for (let i = 1; i < pts.length; i++) {
-    const p = rw(ap, llToGround(ap, pts[i]!));
-    path.lineTo(p.x, p.y);
-  }
+/** Points this close to straight on (radians) are taken as part of a curve, sharper ones as a corner. */
+const CURVE_RAD = 0.7;
+
+/**
+ * A line through points taken off a curve, drawn as that curve. At each point it heads mostly the way of the longer
+ * neighbour, so that a long straight stays straight; at a corner it stays a corner.
+ */
+function addCurve(path: Path2D, pts: Rxy[]): void {
+  const p = pts.filter((q, i) => !i || dist(q, pts[i - 1]!) > 0.01);
+  if (!p.length) return;
+  path.moveTo(p[0]!.x, p[0]!.y);
+  const seg = p.slice(1).map((b, i) => {
+    const len = dist(b, p[i]!);
+    return { len, x: (b.x - p[i]!.x) / len, y: (b.y - p[i]!.y) / len };
+  });
+  /** The direction through point i, seen from segment `own`. */
+  const dir = (i: number, own: number) => {
+    const [a, b] = [seg[i - 1], seg[i]];
+    if (!a || !b || a.x * b.x + a.y * b.y < Math.cos(CURVE_RAD)) return seg[own]!;
+    const x = a.x * a.len + b.x * b.len;
+    const y = a.y * a.len + b.y * b.len;
+    const n = Math.hypot(x, y);
+    return { x: x / n, y: y / n };
+  };
+  seg.forEach((s, i) => {
+    const [a, b] = [p[i]!, p[i + 1]!];
+    const [da, db] = [dir(i, i), dir(i + 1, i)];
+    const h = s.len / 3;
+    path.bezierCurveTo(a.x + da.x * h, a.y + da.y * h, b.x - db.x * h, b.y - db.y * h, b.x, b.y);
+  });
 }
 
-function addP2Line(path: Path2D, ap: Ap, pts: P2[]): void {
-  if (pts.length === 0) return;
-  const p0 = rw(ap, pts[0]!);
-  path.moveTo(p0.x, p0.y);
-  for (let i = 1; i < pts.length; i++) {
-    const p = rw(ap, pts[i]!);
-    path.lineTo(p.x, p.y);
-  }
-}
+const addLlLine = (path: Path2D, ap: Ap, pts: LatLon[]) =>
+  addCurve(
+    path,
+    pts.map((p) => rw(ap, llToGround(ap, p))),
+  );
+
+const addP2Line = (path: Path2D, ap: Ap, pts: P2[]) =>
+  addCurve(
+    path,
+    pts.map((p) => rw(ap, p)),
+  );
 
 function pointInRing(p: P2, ring: P2[]): boolean {
   let inside = false;
