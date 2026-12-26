@@ -106,11 +106,42 @@ const norm = (s: string) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 
+function sentences(s: string): string[] {
+  return s
+    .split('.')
+    .map((part) => norm(part))
+    .filter((part) => part.length > 0);
+}
+
 /**
- * On silence or noise Whisper can "hear" its prompt. A transcript that is the beginning of the prompt (it starts
- * with the station name, which a controller's transmission never does) is dropped.
+ * On silence or noise Whisper can "hear" its prompt. A transcript is an echo only when it is the start of the
+ * prompt and either begins with the station name line or holds at least two whole sentences of the prompt.
  */
 export const isPromptEcho = (text: string, prompt: string): boolean => {
   const t = norm(text);
-  return !!t && !!prompt && norm(prompt).startsWith(t);
+  const p = norm(prompt);
+  if (!t || !p || !p.startsWith(t)) return false;
+
+  const parts = sentences(prompt);
+  if (parts.length === 0) return false;
+
+  // The station name is the first sentence of the prompt.
+  if (t === parts[0] || t.startsWith(parts[0] + ' ')) return true;
+
+  // Or the transcript holds at least two whole sentences of the prompt.
+  let rest = t;
+  let count = 0;
+  for (const part of parts) {
+    if (rest === part) {
+      count++;
+      break;
+    }
+    if (rest.startsWith(part + ' ')) {
+      count++;
+      rest = rest.slice(part.length + 1);
+      continue;
+    }
+    break;
+  }
+  return count >= 2;
 };

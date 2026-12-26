@@ -175,28 +175,38 @@ export function placeTrafficLabels(
       }
     }
 
-    // Fallback scan so dense clusters still find free space inside the canvas.
+    // Fallback: search a 64 px grid around the aircraft, at most 60 tries.
     if (!chosen) {
-      const stepX = Math.max(16, Math.floor(it.w / 2));
-      const stepY = Math.max(12, Math.floor(it.h / 2));
-      let bestDist = Infinity;
-      for (let y = CANVAS_PAD; y + it.h <= h - CANVAS_PAD; y += stepY) {
-        for (let x = CANVAS_PAD; x + it.w <= w - CANVAS_PAD; x += stepX) {
-          const box: LabelBox = { x, y, w: it.w, h: it.h };
-          if (!fits(box)) continue;
-          const d = distToBox(it.ax, it.ay, box);
-          if (d < bestDist) {
-            bestDist = d;
-            chosen = box;
+      const step = 64;
+      let tries = 0;
+      outer: for (let ring = 0; ring <= 10; ring++) {
+        for (let dy = -ring; dy <= ring; dy++) {
+          for (let dx = -ring; dx <= ring; dx++) {
+            if (ring > 0 && Math.abs(dx) !== ring && Math.abs(dy) !== ring) continue;
+            if (tries >= 60) break outer;
+            tries++;
+            const x = Math.round(it.ax + dx * step - it.w / 2);
+            const y = Math.round(it.ay + dy * step - it.h / 2);
+            const cl = clampToCanvas(x, y, it.w, it.h, w, h);
+            const box: LabelBox = { x: cl.x, y: cl.y, w: it.w, h: it.h };
+            if (fits(box)) {
+              chosen = box;
+              break outer;
+            }
           }
         }
       }
     }
 
-    if (chosen) {
-      placed.push(chosen);
-      result.set(it.id, { x: chosen.x, y: chosen.y });
+    // No free spot nearby: keep the first position so the label is still drawn.
+    if (!chosen) {
+      const c = candidatePositions(it.ax, it.ay, it.w, it.h)[0] ?? { x: it.ax + 14, y: it.ay - it.h / 2 };
+      const cl = clampToCanvas(c.x, c.y, it.w, it.h, w, h);
+      chosen = { x: cl.x, y: cl.y, w: it.w, h: it.h };
     }
+
+    placed.push(chosen);
+    result.set(it.id, { x: chosen.x, y: chosen.y });
   }
 
   return result;

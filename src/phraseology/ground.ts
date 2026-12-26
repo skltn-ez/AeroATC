@@ -243,12 +243,14 @@ function freqKey(s: string): string {
 }
 
 function readFreq(ws: readonly string[], i: number): { text: string; next: number } | null {
-  const n = ws[i];
-  if (!n || !/^\d+$/.test(n)) return null;
-  if (ws[i + 1] === 'decimal' && ws[i + 2] && /^\d+$/.test(ws[i + 2]!)) {
-    return { text: `${n}.${ws[i + 2]!}`, next: i + 3 };
+  const whole = readNum(ws, i);
+  if (!whole) return null;
+  const sep = ws[whole.next];
+  if ((sep === 'decimal' || sep === 'point') && whole.next + 1 < ws.length) {
+    const frac = readNum(ws, whole.next + 1);
+    if (frac) return { text: `${whole.s}.${frac.s}`, next: frac.next };
   }
-  return { text: n, next: i + 1 };
+  return { text: whole.s, next: whole.next };
 }
 
 function said(ws: readonly string[], from: number, to: number): string {

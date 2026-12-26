@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { EHAM } from '../src/core';
-import { asrPrompt, isPromptEcho } from '../src/speech/prompt';
+import { asrPrompt, groundPrompt, isPromptEcho } from '../src/speech/prompt';
 import { webGpuHint } from '../src/speech/voice';
 
 const aircraft = ['KLM1234', 'BAW432', 'TRA6KL'].map((callsign) => ({
@@ -48,6 +48,45 @@ test('echo: the start of the prompt is dropped, real transmissions are kept', ()
   expect(isPromptEcho('KLM 1234, identified.', p)).toBe(false);
   expect(isPromptEcho('KLM 1234, turn left heading 270', p)).toBe(false);
   expect(isPromptEcho('', p)).toBe(false);
+});
+
+test('ground echo: real player sentence is not dropped, station name is', () => {
+  const p = groundPrompt({
+    sim: {
+      time: 0,
+      aircraft: [
+        {
+          id: 1,
+          callsign: 'BHA205',
+          type: 'AT72',
+          kind: 'departure',
+          phase: 'parked',
+          comms: 'ground',
+          pos: { x: 0, z: 0 },
+          headingDeg: 0,
+          speedKt: 0,
+          stand: '5',
+          cleared: false,
+          started: false,
+          goal: { kind: 'hold', id: 'L' },
+          via: [],
+          ahead: [],
+          holdShort: null,
+          waiting: null,
+          waitingFor: null,
+          stoppedAt: null,
+        },
+      ],
+      command: () => ({ ok: true }),
+      step: () => [],
+    },
+  });
+  // A real instruction a player says; it appears in the prompt but is not a prefix of it.
+  expect(isPromptEcho('Buddha Air two zero five, start up approved.', p)).toBe(false);
+  // The station name line alone is an echo.
+  expect(isPromptEcho('Kathmandu Ground.', p)).toBe(true);
+  // Two whole sentences from the start of the prompt are an echo.
+  expect(isPromptEcho('Kathmandu Ground. ' + p.split('. ')[1] + '.', p)).toBe(true);
 });
 
 test('WebGPU hint: per browser, and a different note when base failed on WebGPU', () => {

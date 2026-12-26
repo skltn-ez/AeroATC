@@ -90,7 +90,7 @@ function MapViewer({ onPlay, onClose }: { onPlay: (mode: 'beginner' | 'pro') => 
   const [showPlanes, setShowPlanes] = useState(true);
   /** What the pointer is on, and where to write it. */
   const [info, setInfo] = useState<{ x: number; y: number; what: GroundInfo } | null>(null);
-  const [, bump] = useState(0);
+  const [frameTick, bump] = useState(0);
 
   const route = useMemo(() => routeInfo(MAP, from, to, toStand), [from, to, toStand]);
   const routeText = formatRoute(route);
@@ -122,24 +122,6 @@ function MapViewer({ onPlay, onClose }: { onPlay: (mode: 'beginner' | 'pro') => 
 
   const runwayHolds = useMemo(() => MAP.holds.filter((h) => h.kind === 'runway'), []);
 
-  function redraw() {
-    const canvas = canvasRef.current;
-    const frame = frameRef.current;
-    if (!canvas || !frame) return;
-    if (!viewRef.current) viewRef.current = new GroundMapView(canvas);
-    viewRef.current.draw({
-      ap: AP,
-      map: MAP,
-      frame,
-      from,
-      to,
-      route: route?.points ?? null,
-      highlight,
-      scenery: SCENERY,
-      planes: showPlanes ? EXAMPLE_PLANES : undefined,
-    });
-  }
-
   // Development only: what the Point button writes for a spot on the map.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -157,10 +139,24 @@ function MapViewer({ onPlay, onClose }: { onPlay: (mode: 'beginner' | 'pro') => 
     });
   }, []);
 
-  // Redraw when scene changes.
+  // Redraw when the map view or frame changes.
   useEffect(() => {
-    redraw();
-  });
+    const canvas = canvasRef.current;
+    const frame = frameRef.current;
+    if (!canvas || !frame) return;
+    if (!viewRef.current) viewRef.current = new GroundMapView(canvas);
+    viewRef.current.draw({
+      ap: AP,
+      map: MAP,
+      frame,
+      from,
+      to,
+      route: route?.points ?? null,
+      highlight,
+      scenery: SCENERY,
+      planes: showPlanes ? EXAMPLE_PLANES : undefined,
+    });
+  }, [frameTick, from, to, route, highlight, showPlanes]);
 
   // The map font may arrive after the first drawing: draw once more then.
   useEffect(() => {

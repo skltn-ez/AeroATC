@@ -184,6 +184,27 @@ describe('placeTrafficLabels', () => {
       expect(second.get(it.id)).toEqual(first.get(it.id));
     }
   });
+
+  test('falls back to the first position when no free spot is found nearby', () => {
+    // Tiny canvas: labels cannot all fit without overlap.
+    const w = 120;
+    const h = 40;
+    const items: LabelItem[] = [
+      { id: 'A', ax: 60, ay: 20, w: 110, h: 30 },
+      { id: 'B', ax: 60, ay: 20, w: 110, h: 30 },
+      { id: 'C', ax: 60, ay: 20, w: 110, h: 30 },
+    ];
+    const placed = placeTrafficLabels(items, w, h);
+    // Every label is placed, even when there is no non-overlapping spot.
+    expect(placed.size).toBe(3);
+    for (const it of items) {
+      const p = placed.get(it.id)!;
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.y).toBeGreaterThanOrEqual(0);
+      expect(p.x + it.w).toBeLessThanOrEqual(w);
+      expect(p.y + it.h).toBeLessThanOrEqual(h);
+    }
+  });
 });
 
 describe('pickAircraft', () => {

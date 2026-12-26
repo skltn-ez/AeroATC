@@ -143,7 +143,13 @@ export function GroundGame(p: {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       const { session: s, pttDown: d } = liveRef.current;
-      if (s.finished || isTextField(e.target) || (e.target as Element).closest?.('.overlay')) return;
+      if (
+        e.defaultPrevented ||
+        s.finished ||
+        isTextField(e.target) ||
+        (e.target as Element).closest?.('.overlay')
+      )
+        return;
       if (e.code === settingsRef.current.pttKey) {
         e.preventDefault();
         if (!e.repeat) d();
@@ -181,6 +187,7 @@ export function GroundGame(p: {
   };
 
   const handleEnd = () => {
+    if (voice.state.status === 'recording') void voice.stop();
     if (session.mode === 'beginner' && isGroundSessionEmpty(session)) {
       onQuit();
     } else {

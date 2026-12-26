@@ -514,6 +514,16 @@ describe('ground parsing cases', () => {
       commands: [{ type: 'contactTower' }],
     },
     {
+      text: 'Buddha Air 205 contact kathmandu tower one one eight decimal one',
+      callsign: 'BHA205',
+      commands: [{ type: 'contactTower' }],
+    },
+    {
+      text: 'Buddha Air 205 contact kathmandu tower one one eight point one',
+      callsign: 'BHA205',
+      commands: [{ type: 'contactTower' }],
+    },
+    {
       text: 'Buddha Air 205 taxi via Foxtrot Papa to holding point Lima runway 02',
       callsign: 'BHA205',
       commands: [{ type: 'taxi', to: { kind: 'hold', id: 'L' }, via: ['F', 'P'] }],

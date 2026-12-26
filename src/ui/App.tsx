@@ -110,7 +110,7 @@ export function App() {
       removeEventListener('keydown', go);
       sounds.menu(false);
     };
-  }, [session, settings.menuSound]);
+  }, [session, showGround, settings.menuSound]);
 
   const start = (sc: Scenario) => {
     // Free play follows the rules chosen in settings.
@@ -155,7 +155,8 @@ export function App() {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       const { session: s, pttDown: d, showGround: g } = live.current;
-      if (g || !s || s.finished || isTextField(e.target) || (e.target as Element).closest?.('.overlay')) return;
+      if (g || !s || s.finished || isTextField(e.target) || (e.target as Element).closest?.('.overlay'))
+        return;
       if (e.code === settingsRef.current.pttKey) {
         // Space on a focused button would also click it: PTT wins.
         e.preventDefault();

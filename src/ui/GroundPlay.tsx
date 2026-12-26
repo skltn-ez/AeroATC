@@ -174,10 +174,15 @@ function LogEntryView({ e, clockAt }: { e: GroundLogEntry; clockAt: (t: number) 
     return (
       <div class="entry pilot">
         <div class="meta">
-          <span class="who">{e.callsign}</span>
-          <span>{clockAt(e.time)}</span>
+          <span class="who" aria-hidden="true">
+            {e.callsign}
+          </span>
+          <span aria-hidden="true">{clockAt(e.time)}</span>
         </div>
-        <div>{e.text}</div>
+        <div>
+          <span class="sr-only">{e.callsign}: </span>
+          {e.text}
+        </div>
       </div>
     );
   }
@@ -292,39 +297,79 @@ export function GroundPlay(p: {
   const [routeDraft, setRouteDraft] = useState<RouteDraft | null>(null);
   const [pickingGiveWayFor, setPickingGiveWayFor] = useState<string | null>(null);
 
-  const lists = useMemo(
-    () => categorizeStrips(session.sim.aircraft),
-    [session.sim.aircraft, session.version],
-  );
+  const lists = useMemo(() => categorizeStrips(session.sim.aircraft), [session, session.version]);
   const selectedAc = useMemo(
     () =>
       session.selected ? (session.sim.aircraft.find((a) => a.callsign === session.selected) ?? null) : null,
-    [session.selected, session.sim.aircraft, session.version],
+    [session, session.selected, session.version],
   );
 
-  const draftPreview = useMemo((): { points: readonly P2[] | null; ok: boolean; error: string | null } => {
-    if (!routeDraft || !selectedAc || routeDraft.callsign !== selectedAc.callsign) {
-      return { points: null, ok: true, error: null };
+  // Advice is computed once per version and at most twice a second.
+  const adviceRef = useRef({
+    session: null as GroundSessionApi | null,
+    version: -1,
+    at: 0,
+    map: new Map<string, GroundCommand | null>(),
+  });
+  const now = Date.now();
+  if (
+    session !== adviceRef.current.session ||
+    (session.version !== adviceRef.current.version && now - adviceRef.current.at >= 500)
+  ) {
+    const m = new Map<string, GroundCommand | null>();
+    if (session.mode === 'beginner') {
+      for (const ac of session.sim.aircraft) m.set(ac.callsign, session.advice(ac.callsign));
     }
-    if (routeDraft.goal) {
-      const r = taxiRoute(
-        MAP,
-        { pos: selectedAc.pos, headingDeg: selectedAc.headingDeg },
-        {
-          to: routeDraft.goal,
-          via: routeDraft.via,
-          ...(routeDraft.holdShort ? { holdShort: routeDraft.holdShort } : {}),
-        },
-        AP.runways,
-      );
-      return r.ok ? { points: r.points, ok: true, error: null } : { points: null, ok: false, error: r.text };
+    adviceRef.current = { session, version: session.version, at: now, map: m };
+  }
+  const adviceMap = adviceRef.current.map;
+
+  // Draft preview is recomputed when the draft changes, or at most 4 times a second as the aircraft moves.
+  const previewRef = useRef({
+    shape: '',
+    posKey: '',
+    at: 0,
+    result: { points: null as readonly P2[] | null, ok: true, error: null as string | null },
+  });
+  const shape = routeDraft
+    ? `${routeDraft.callsign}|${routeDraft.goal?.kind ?? ''}|${routeDraft.goal?.id ?? ''}|${routeDraft.via.join(',')}|${routeDraft.holdShort ?? ''}`
+    : '';
+  let draftPreview: { points: readonly P2[] | null; ok: boolean; error: string | null };
+  if (!routeDraft || !selectedAc || routeDraft.callsign !== selectedAc.callsign) {
+    draftPreview = { points: null, ok: true, error: null };
+    previewRef.current = { shape, posKey: '', at: now, result: draftPreview };
+  } else {
+    const posKey = `${selectedAc.pos.x.toFixed(1)}|${selectedAc.pos.z.toFixed(1)}|${selectedAc.headingDeg.toFixed(0)}`;
+    const shapeChanged = shape !== previewRef.current.shape;
+    const moved = posKey !== previewRef.current.posKey;
+    if (shapeChanged || (moved && now - previewRef.current.at >= 250)) {
+      let result: { points: readonly P2[] | null; ok: boolean; error: string | null };
+      if (routeDraft.goal) {
+        const r = taxiRoute(
+          MAP,
+          { pos: selectedAc.pos, headingDeg: selectedAc.headingDeg },
+          {
+            to: routeDraft.goal,
+            via: routeDraft.via,
+            ...(routeDraft.holdShort ? { holdShort: routeDraft.holdShort } : {}),
+          },
+          AP.runways,
+        );
+        result = r.ok
+          ? { points: r.points, ok: true, error: null }
+          : { points: null, ok: false, error: r.text };
+      } else {
+        const lastTw = routeDraft.via[routeDraft.via.length - 1];
+        if (lastTw) {
+          result = { points: previewToTaxiway(selectedAc.pos, lastTw), ok: true, error: null };
+        } else {
+          result = { points: null, ok: true, error: null };
+        }
+      }
+      previewRef.current = { shape, posKey, at: now, result };
     }
-    const lastTw = routeDraft.via[routeDraft.via.length - 1];
-    if (lastTw) {
-      return { points: previewToTaxiway(selectedAc.pos, lastTw), ok: true, error: null };
-    }
-    return { points: null, ok: true, error: null };
-  }, [routeDraft, selectedAc]);
+    draftPreview = previewRef.current.result;
+  }
   const draftPreviewRef = useRef(draftPreview);
   draftPreviewRef.current = draftPreview;
 
@@ -493,8 +538,8 @@ export function GroundPlay(p: {
         }
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [routeDraft, pickingGiveWayFor, session]);
 
   function doZoom(k: number, px?: number, py?: number) {
@@ -751,7 +796,7 @@ export function GroundPlay(p: {
                 ac={ac}
                 selected={session.selected === ac.callsign}
                 simTime={session.sim.time}
-                hasAdvice={session.mode === 'beginner' && session.advice(ac.callsign) !== null}
+                hasAdvice={session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null}
                 onSelect={() => session.select(ac.callsign)}
               />
             ))}
@@ -773,7 +818,7 @@ export function GroundPlay(p: {
                 ac={ac}
                 selected={session.selected === ac.callsign}
                 simTime={session.sim.time}
-                hasAdvice={session.mode === 'beginner' && session.advice(ac.callsign) !== null}
+                hasAdvice={session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null}
                 onSelect={() => session.select(ac.callsign)}
               />
             ))}
@@ -796,7 +841,7 @@ export function GroundPlay(p: {
                 selected={session.selected === ac.callsign}
                 simTime={session.sim.time}
                 towerStyle={ac.comms === 'tower'}
-                hasAdvice={session.mode === 'beginner' && session.advice(ac.callsign) !== null}
+                hasAdvice={session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null}
                 onSelect={() => session.select(ac.callsign)}
               />
             ))}
@@ -940,7 +985,7 @@ export function GroundPlay(p: {
               )}
             </div>
           </div>
-          <div ref={logRef} class="log" aria-label="Radio log" tabIndex={0}>
+          <div ref={logRef} class="log" role="log" aria-live="polite" aria-label="Radio log" tabIndex={0}>
             {session.log.map((e) => (
               <LogEntryView key={e.id} e={e} clockAt={(t) => session.clockAt(t)} />
             ))}
