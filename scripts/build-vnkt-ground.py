@@ -199,7 +199,9 @@ BAYS = [
 stands = []
 for n, i, la, lo, typ, span in BAYS:
     line, stop = way(i), [r7(dms(la)), r7(dms(lo))]
-    stands.append({"id": n, "area": "International", "pts": [line[0], line[1], stop], "maxType": typ, "maxSpan": span,
+    # straight in, square to the runway: OSM's line and the published point are 2 to 4 m apart, which bent the last
+    # stretch, and the aircraft on it, by up to 5 degrees
+    stands.append({"id": n, "area": "International", "pts": [ll(xy(stop)[0], xy(line[0])[1]), stop], "maxType": typ, "maxSpan": span,
                    "pushback": True})
 # Domestic stands that OSM still maps. D8 to D14 of the 2022 chart are left out: they would lie at or beyond the edge
 # of today's apron, where the new north apron was built. D1 to D7 are taxi-through: in from H, out to the taxilane.

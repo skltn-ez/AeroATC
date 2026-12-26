@@ -96,6 +96,8 @@ test('runway holds and intermediate holds are told apart, and P has its three', 
 test('jet bays: nose to the terminal (west), wide-bodies only where they fit', () => {
   const bays = map.stands.filter((s) => s.area === 'International');
   expect(bays).toHaveLength(11);
+  // all square to the runway, so all the same way
+  for (const b of bays) expect(b.headingDeg, b.id).toBeCloseTo(bays[0]!.headingDeg, 0);
   for (const b of bays) expect(Math.abs(b.headingDeg - 292)).toBeLessThan(6);
   expect(bays.filter((b) => b.maxSpan >= 60).map((b) => b.id)).toEqual(['1', '2', '3', '4', '5']);
 });
