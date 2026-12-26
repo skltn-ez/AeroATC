@@ -22,6 +22,8 @@ export interface GroundMapJson {
   icao: string;
   /** The day the layout is from, ISO. */
   date: string;
+  /** Shown with the building work of that day finished: how it is meant to be, not how it is. */
+  finished?: boolean;
   source: string;
   licence: string;
   attribution: string;
@@ -33,8 +35,8 @@ export interface GroundMapJson {
   buildings: { name: string; ring: LatLon[] }[];
   /** `measured`: scaled off a drawing, not from OpenStreetMap. */
   taxiways: { ref?: string; w: number; pts: LatLon[]; status: TaxiwayStatus; measured?: boolean }[];
-  /** `line` lies across the taxiway. */
-  holds: { id: string; kind: HoldKind; taxiway: string; line: LatLon[] }[];
+  /** `line` lies across the taxiway. `eastSide`: across the runway from every stand in play. */
+  holds: { id: string; kind: HoldKind; taxiway: string; line: LatLon[]; eastSide?: boolean }[];
   stands: {
     id: string;
     area: string;
@@ -46,6 +48,8 @@ export interface GroundMapJson {
     /** Widest wingspan the game accepts, metres. */
     maxSpan: number;
     pushback: boolean;
+    /** Place, size and number made up for the game: none is published. */
+    own?: boolean;
     /** On the map, but not in play. */
     unused?: boolean;
   }[];
@@ -64,6 +68,8 @@ export interface GroundStand {
   maxType: string;
   maxSpan: number;
   pushback: boolean;
+  /** Made up for the game: no bay plan is published. */
+  own: boolean;
   unused: boolean;
 }
 
@@ -100,6 +106,7 @@ export function loadGroundMap(ap: Pick<Airport, 'lat' | 'lon'>, json: GroundMapJ
       maxType: s.maxType,
       maxSpan: s.maxSpan,
       pushback: s.pushback,
+      own: !!s.own,
       unused: !!s.unused,
     };
   });
@@ -176,7 +183,8 @@ export function checkGroundMap(ap: Airport, map: GroundMap): string[] {
     }
     if (!entries) bad.push(`Stand ${s.id} has no open way to the runway.`);
   }
-  for (const h of map.holds)
+  const east = new Set(map.json.holds.filter((h) => h.eastSide).map((h) => h.id));
+  for (const h of map.holds.filter((x) => !east.has(x.id)))
     if (h.kind === 'runway' && reached.get(h.id) !== undefined && reached.get(h.id)! < used.length)
       bad.push(`Hold ${h.id} cannot be reached from every stand.`);
     else if (h.kind === 'runway' && !reached.has(h.id)) bad.push(`No stand has a way to hold ${h.id}.`);

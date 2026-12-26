@@ -75,4 +75,11 @@ export const EXAMPLE_PARKED: { stand: string; type: string }[] = [
   { stand: 'D1', type: 'AT72' },
   { stand: 'D2', type: 'DH8D' },
   { stand: 'D3', type: 'AT72' },
+  { stand: 'N2', type: 'A333' },
+  { stand: 'N5', type: 'A320' },
+  { stand: 'N6', type: 'B738' },
+  { stand: 'N9', type: 'A320' },
+  { stand: 'N11', type: 'B738' },
+  { stand: 'N14', type: 'A320' },
+  { stand: 'N17', type: 'A333' },
 ];

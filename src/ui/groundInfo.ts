@@ -78,6 +78,7 @@ function formatStand(s: GroundStand): GroundInfo {
     `Largest type ${s.maxType}, wingspan up to ${s.maxSpan} m`,
     s.pushback ? 'Needs a pushback' : 'Taxis in and out',
   ];
+  if (s.own) lines.push("The game's own bay: no plan is published");
   if (s.unused) lines.push('Not used in the game');
   return { title: `Stand ${s.id}`, lines };
 }

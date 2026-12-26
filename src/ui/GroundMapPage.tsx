@@ -298,7 +298,9 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
           </h1>
           <span class="chip ground-chip">PREVIEW · VIEW ONLY</span>
         </div>
-        <span class="dim">Airport as of {formatDate(MAP.json.date)}</span>
+        <span class="dim">
+          {MAP.json.finished ? 'With the expansion finished' : `Airport as of ${formatDate(MAP.json.date)}`}
+        </span>
         <span class="spacer" />
         <div class="seg" role="group" aria-label="Zoom">
           <button type="button" class="btn" aria-label="Zoom out" onClick={() => doZoom(1 / 1.2)}>
@@ -449,23 +451,30 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
                 <span class="key-swatch key-intermediate-hold" aria-hidden="true"></span>Intermediate hold
                 (dashed yellow): a waiting place, not the runway
               </li>
-              <li>
-                <span class="key-swatch key-closed" aria-hidden="true"></span>Closed (red crosses)
-              </li>
-              <li>
-                <span class="key-swatch key-works" aria-hidden="true"></span>Under construction
-              </li>
+              {MAP.json.taxiways.some((t) => t.status === 'closed') && (
+                <li>
+                  <span class="key-swatch key-closed" aria-hidden="true"></span>Closed (red crosses)
+                </li>
+              )}
+              {MAP.json.taxiways.some((t) => t.status === 'works') && (
+                <li>
+                  <span class="key-swatch key-works" aria-hidden="true"></span>Under construction
+                </li>
+              )}
             </ul>
           </section>
 
           <section>
             <h2>Good to know</h2>
             <p class="dim ground-note">
-              Stands D8 to D14 are not shown: they seem to have gone when the new north apron was built.
+              This is the airport as it is planned. On {formatDate(MAP.json.date)} the southern part of P, K,
+              L, U, Q, R and the hangar areas were still being built, and A was closed but not yet removed.
             </p>
-            <p class="dim ground-note">Aprons D2 and D3 are temporary and have no stand numbers.</p>
             <p class="dim ground-note">
-              Closed and unfinished parts and the holds are measured from the official drawing, to about 10 m.
+              Bays N1 to N18 are the game's own: 18 is the number reported, but no plan of them is published.
+            </p>
+            <p class="dim ground-note">
+              New parts and the holds are measured from the official drawing, to about 10 m.
             </p>
           </section>
 

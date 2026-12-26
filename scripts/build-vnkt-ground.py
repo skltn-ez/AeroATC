@@ -8,8 +8,9 @@ Names, closures, holds and jet bays: single facts read from CAAN's publications 
        https://e-aip.caanepal.gov.np/_uploads/_pdf/3be396ef7ed8adffe652bce83a84eb31.pdf
   S11  AIP Supplement 11/26, 5 Jun 2026
        https://e-aip.caanepal.gov.np/_uploads/_pdf/002eff4fc582f1c027d5b1684f11a8ff.pdf
-  S15  AIP Supplement 15/26, 23 Dec 2026: the layout this file describes
+  S15  AIP Supplement 15/26, 23 Dec 2026: the layout of that day, and the outlines of what is being built
        https://e-aip.caanepal.gov.np/_uploads/_pdf/f9b0dc6b4204b5b9235299d8ecc528ef.pdf
+The map shows the airport with that building work FINISHED: a game's layout, not today's. See DECISIONS.md.
 Values marked "measured" were scaled off the S15 drawing (5 to 10 m); no chart is copied. See DECISIONS.md.
 
 Usage: python3 scripts/build-vnkt-ground.py [cached-overpass.json]
@@ -104,7 +105,6 @@ WIDTH = {"H": 25, "S": 29, "T": 29}  # S11; the others are 23 m (AD2, S11)
 # remote apron, the lines on to the new north apron.
 UNNAMED = [909580842, 220704664, 220704666, 340948571, 909580852, 909580853, 1554926421, 1554926423]
 PADS = [909580854, 1453500828, 1557496092]  # turning loops on the runway ends: drawn, not taxiways
-CLOSED_OSM = {"F": [1583096956]}  # F north of B
 
 taxiways = []
 for ref, ids in NAMED.items():
@@ -119,21 +119,42 @@ for ref, ids in NAMED.items():
         taxiways.append({"ref": ref, "w": WIDTH.get(ref, 23), "pts": pts, "status": "open"})
 for i in UNNAMED:
     taxiways.append({"w": 23, "pts": way(i), "status": "open"})
-for ref, ids in CLOSED_OSM.items():
-    for i in ids:
-        taxiways.append({"ref": ref, "w": 23, "pts": way(i), "status": "closed"})
-# Closed or being built and not in OSM: measured. K and L reach P's southern part; Q and R (east side) are left out,
-# because the drawing does not show where they end.
-MEASURED = [
-    ("F", "closed", [(2264, -108), (2600, -108)]),
-    ("A", "closed", [(2612, 0), (2600, -108)]),
-    ("U", "works", [(2492, 0), (2492, -168)]),
-    ("P", "works", [(1120, -173), (-281, -173)]),
-    ("K", "works", [(-118, 0), (-118, -173)]),
-    ("L", "works", [(-281, 0), (-281, -173)]),
+
+
+def turn(corner, a, b, r=35, n=8):
+    """A quarter-turn line from `r` metres along direction a to `r` metres along b, tangent to both."""
+    c = (corner[0] + r * (a[0] + b[0]), corner[1] + r * (a[1] + b[1]))
+    return [(c[0] - r * (b[0] * math.cos(t) + a[0] * math.sin(t)), c[1] - r * (b[1] * math.cos(t) + a[1] * math.sin(t)))
+            for t in (math.pi / 2 * k / n for k in range(n + 1))]
+
+
+# The works of S15 as if finished, measured from the outlines of its drawing. P runs on to the runway 02 end, with K and
+# L, a link to E and a slanting link to F. U opens; then A is demolished (S11), so it is not on the map, and F, closed
+# only while U is built, runs on to U. Q and R lead to the new hangar areas; they stop at the runway edge, like J.
+N, S_, WEST, EAST = (1, 0), (-1, 0), (0, -1), (0, 1)  # along the runway towards 20 and towards 02, and to its sides
+YP, YE = -171, 24
+FINISHED = [
+    ("P", [(-281, YP), (-118, YP), (792, YP), (880, YP), (930, -161), (985, -141), (1030, -124), (1075, -113), (1120, -109)]),
+    ("E", [(792, -65), (792, YP)]),
+    ("E", turn((792, YP), EAST, S_)),
+    ("K", [(-118, 0), (-118, YP)]), ("K", turn((-118, 0), WEST, N)), ("K", turn((-118, YP), EAST, N)),
+    ("L", [(-281, 0), (-281, YP)]), ("L", turn((-281, 0), WEST, N)), ("L", turn((-281, YP), EAST, N)),
+    ("F", [(2216, -108), (2492, -108)]),
+    ("U", [(2492, 0), (2492, -108), (2492, -170)]), ("U", turn((2492, 0), WEST, N)), ("U", turn((2492, 0), WEST, S_)),
+    ("U", turn((2492, -170), EAST, N)), ("U", turn((2492, -170), EAST, S_)),
+    ("Q", [(1743, YE), (1743, 165)]), ("Q", turn((1743, YE), EAST, N, 30)), ("Q", turn((1743, YE), EAST, S_, 30)),
+    ("R", [(2497, YE), (2497, 215)]), ("R", turn((2497, YE), EAST, N, 30)), ("R", turn((2497, YE), EAST, S_, 30)),
 ]
-for ref, status, pts in MEASURED:
-    taxiways.append({"ref": ref, "w": 23, "pts": [ll(*p) for p in pts], "status": status, "measured": True})
+for ref, pts in FINISHED:
+    taxiways.append({"ref": ref, "w": 23, "pts": [ll(*p) for p in pts], "status": "open", "measured": True})
+# the new north apron as drawn, a little longer than OSM has it, and the two hangar areas
+NEW_APRONS = [
+    [(3030, -215), (3062, -215), (3062, -481), (3030, -481)],
+    [(2428, 200), (2413, 211), (2413, 315), (2421, 327), (2476, 351), (2613, 350), (2620, 340), (2620, 211), (2608, 200)],
+    [(1611, 154), (1617, 149), (1896, 149), (1850, 186), (1852, 213), (1894, 257), (1828, 315), (1881, 370), (1832, 429),
+     (1824, 429), (1611, 317)],
+    [(1895, 222), (1956, 169), (1962, 149), (2127, 150), (2124, 179), (2110, 188), (1991, 188), (1981, 179), (1912, 240)],
+]
 
 # ---------------------------------------------------------------- holds (S15; measured)
 # A hold is a line across the taxiway. Runway holds lie about 75 m from the centreline.
@@ -142,7 +163,11 @@ def across(x0, x1, y):
 
 
 holds = [{"id": n, "kind": "runway", "taxiway": n, "line": across(x - w, x + w, -75)}
-         for n, x, w in [("E", 790, 30), ("D", 1282, 35), ("C", 1791, 30), ("B", 2145, 50), ("T", 2769, 25), ("S", 2926, 25)]]
+         for n, x, w in [("E", 790, 30), ("D", 1282, 35), ("C", 1791, 30), ("B", 2145, 50), ("T", 2769, 25), ("S", 2926, 25),
+                       ("U", 2492, 25), ("K", -118, 25), ("L", -281, 25)]]
+# on the hangar side of the runway: no stand in play leads there
+holds += [{"id": n, "kind": "runway", "taxiway": n, "line": across(x - 25, x + 25, 75), "eastSide": True}
+          for n, x in [("Q", 1743), ("R", 2497)]]
 holds += [{"id": n, "kind": "intermediate", "taxiway": "P", "line": [ll(x, -188), ll(x, -156)]}
           for n, x in [("P1", 2845), ("P2", 2628), ("P3", 2363)]]
 holds += [{"id": n, "kind": "intermediate", "taxiway": n[0] if n != "U1" else "U1", "line": across(x - 18, x + 18, -214)}
@@ -181,6 +206,18 @@ for n, i in THROUGH.items():
                    "maxSpan": 31.5, "pushback": False})
 for n, i in {"D15": 1550068573, "D16": 1550068572, "D17": 1550068571}.items():
     stands.append({"id": n, "area": "Domestic", "pts": way(i), "maxType": "DHC6", "maxSpan": 20, "pushback": False})
+# The new north apron: 18 bays is the number in the press (Kathmandu Post, 1 Apr 2024). No bay plan is published, so
+# where they are, their sizes and their numbers are the GAME'S OWN: four rows, nose in from the lines on from T and S.
+TX, SX = 2768, 2925.5
+rows = [(TX, -1, "A333", 65, 3), (TX, 1, "A320", 36, 6), (SX, -1, "A320", 36, 6), (SX, 1, "A333", 65, 3)]
+n = 0
+for x, d, typ, span, count in rows:
+    nose = (43 + 64 if span > 40 else 27 + 38) * d
+    for k in range(count):
+        y = -262 - 73 * k if span > 40 else -240 - 41 * k
+        n += 1
+        stands.append({"id": f"N{n}", "area": "North apron", "pts": [ll(x, y), ll(x + nose, y)], "maxType": typ,
+                       "maxSpan": span, "pushback": True, "own": True})
 # Remote stands (AD2 chart 2-19): whole seconds only, so up to 15 m off; reached only over the runway, so not used.
 for n, la, lo, typ, span, i in [
     ("R1", "274155", "0852150", "B772", 61, 909580853), ("R2", "274157", "0852149", "B772", 61, 909580853),
@@ -196,21 +233,24 @@ osm = lambda i: WAYS[i].get("tags", {})
 out = {
     "icao": "VNKT",
     "date": "2026-12-23",
+    "finished": True,
     "source": "OpenStreetMap (Overpass API); names, closures, holds and jet bays from CAAN publications",
     "licence": "ODbL 1.0",
     "attribution": "Airport layout © OpenStreetMap contributors",
     # paved length beyond both thresholds
     "pavement": {"w": 45, "pts": [way(1453500827)[-1], way(1453500826)[0]]},
     "pads": [way(i) for i in PADS],
-    "aprons": [ring(i) for i in (736369689, 736369694, 340948578, 220704670, 912639950, 1368706500)],
+    "aprons": [ring(i) for i in (736369689, 736369694, 340948578, 220704670, 912639950, 1368706500)]
+              + [[ll(*p) for p in a] for a in NEW_APRONS],
     "buildings": [{"name": n, "ring": ring(i)} for n, i in
                   [("International", 327224048), ("Arrivals", 327212841), ("Domestic", 185408474), ("", 207258307)]],
     "taxiways": taxiways,
     "holds": holds,
     "stands": stands,
     "areas": [
-        {"name": "Apron D2", "note": "temporary, no markings", "p": ll(2767, -300)},
-        {"name": "Apron D3", "note": "temporary, no markings", "p": ll(2962, -300)},
+        {"name": "North apron", "note": "", "p": ll(2846, -495)},
+        {"name": "Hangar area", "note": "", "p": ll(2517, 285)},
+        {"name": "Hangar area", "note": "", "p": ll(1690, 240)},
         {"name": "Remote apron", "note": "only over the runway", "p": ll(1935, 285)},
         {"name": "Maintenance", "note": "", "p": ll(2232, -235)},
         {"name": "Military", "note": "", "p": ll(2335, -310)},

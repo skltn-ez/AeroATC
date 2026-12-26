@@ -72,9 +72,9 @@ describe('groundscene', () => {
       const sz = sizeFor(p.type);
       expect(sz.span).toBeLessThanOrEqual(s!.maxSpan);
     }
-    // about 12
+    // about half of the 39
     expect(EXAMPLE_PARKED.length).toBeGreaterThanOrEqual(10);
-    expect(EXAMPLE_PARKED.length).toBeLessThanOrEqual(14);
+    expect(EXAMPLE_PARKED.length).toBeLessThanOrEqual(20);
     // stand 5 empty
     expect(EXAMPLE_PARKED.find((p) => p.stand === '5')).toBeUndefined();
     // at least 6 stands left empty
@@ -83,10 +83,10 @@ describe('groundscene', () => {
     // A333 on bay 1 or 2
     const a333 = EXAMPLE_PARKED.filter((p) => p.type === 'A333');
     expect(a333.length).toBeGreaterThanOrEqual(1);
-    expect(a333.every((p) => p.stand === '1' || p.stand === '2')).toBe(true);
+    expect(a333.every((p) => map.stands.find((s) => s.id === p.stand)!.maxSpan === 65)).toBe(true);
     // A320/B738 on other bays
     for (const p of EXAMPLE_PARKED.filter((p) => p.type === 'A320' || p.type === 'B738')) {
-      expect(Number(p.stand)).not.toBeNaN();
+      expect(p.stand).toMatch(/^N?\d+$/);
     }
     // AT72/DH8D on D stands
     for (const p of EXAMPLE_PARKED.filter((p) => p.type === 'AT72' || p.type === 'DH8D')) {

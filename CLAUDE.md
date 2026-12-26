@@ -102,7 +102,7 @@ The player is Schiphol Tower: landing, line-up and take-off clearances, vacating
 
 The player is Kathmandu Ground: route clearance, start-up, pushback, taxi routes, holds, handover to Tower. The computer plays Tower and Approach. 2D map only, no 3D view. First version: runway 02 for landing and departure.
 
-- The map is `data/ground/VNKT.json`, built by `scripts/build-vnkt-ground.py`: lines from OpenStreetMap (the file is under the ODbL, credited on screen), names, closures, holds and stands from Nepal's AIP. It shows the airport as of 23 December 2026, and the screen says so.
+- The map is `data/ground/VNKT.json`, built by `scripts/build-vnkt-ground.py`: lines from OpenStreetMap (the file is under the ODbL, credited on screen), names, closures, holds and stands from Nepal's AIP. It shows the airport with its expansion finished (owner's decision), not as it is today, and the screen says so.
 - Ground never lets anyone onto the runway: line-up, crossing and backtrack belong to Tower.
 - **Runway holds and intermediate holds are different things** (P1 to P3, S1, T1, U1 are intermediate) and are drawn and spoken differently.
 - Anything not found in an official source (runway 02 taxi route, pushback directions, stand choice) is a game rule and must be labelled as one, never shown as a real Kathmandu procedure.

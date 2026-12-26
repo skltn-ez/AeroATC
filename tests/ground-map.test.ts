@@ -25,7 +25,7 @@ const via = (from: string, to: string) =>
 
 test('Kathmandu ground map: every stand in play reaches every runway entry, always past a hold', () => {
   expect(checkGroundMap(VNKT, map)).toEqual([]);
-  expect(map.stands.filter((s) => !s.unused)).toHaveLength(21);
+  expect(map.stands.filter((s) => !s.unused)).toHaveLength(39);
 });
 
 test('the published runway 20 route comes out of the map: F, H, P, then T or S', () => {
@@ -37,10 +37,40 @@ test('runway 02: F south to E', () => {
   expect(via('5', 'E')).toEqual(['F', 'E']);
 });
 
-test('no route between a stand and a hold uses the runway or a closed taxiway', () => {
-  const shut = new Set(['A', 'U', 'K', 'L']);
+test('the finished airport: nothing closed or being built, A gone, P on to the runway 02 end', () => {
+  expect(json.finished).toBe(true);
+  expect(json.taxiways.filter((t) => t.status !== 'open')).toEqual([]);
+  const names = new Set(json.taxiways.map((t) => t.ref));
+  expect(names.has('A')).toBe(false);
+  for (const n of ['K', 'L', 'Q', 'R', 'U']) expect(names.has(n), n).toBe(true);
+  expect(via('5', 'L')).toEqual(['F', 'P', 'L']);
+  expect(via('5', 'K')).toEqual(['F', 'P', 'K']);
+  expect(via('N1', 'T')).toEqual(['T']);
+});
+
+test("north apron: 18 bays marked as the game's own, apart from each other", () => {
+  const bays = map.stands.filter((s) => s.area === 'North apron');
+  expect(bays).toHaveLength(18);
+  expect(bays.every((b) => b.own)).toBe(true);
+  expect(map.stands.filter((s) => s.own)).toHaveLength(18);
+  // the middles of two parked aircraft are further apart than half their spans together
+  const mid = (b: (typeof bays)[number]) => {
+    const len = b.maxSpan > 40 ? 64 : 38;
+    const h = (b.headingDeg * Math.PI) / 180;
+    return { x: b.stop.x - (Math.sin(h) * len) / 2, z: b.stop.z + (Math.cos(h) * len) / 2 };
+  };
+  for (const a of bays)
+    for (const b of bays)
+      if (a.id < b.id)
+        expect(Math.hypot(mid(a).x - mid(b).x, mid(a).z - mid(b).z), `${a.id} ${b.id}`).toBeGreaterThan(
+          (a.maxSpan + b.maxSpan) / 2 + 4,
+        );
+});
+
+test('no route between a stand and a hold uses the runway or a taxiway across it', () => {
+  const shut = new Set(['A', 'J', 'Q', 'R']);
   for (const s of map.stands.filter((x) => !x.unused))
-    for (const id of ['B', 'C', 'D', 'E', 'S', 'T']) {
+    for (const id of ['B', 'C', 'D', 'E', 'K', 'L', 'S', 'T', 'U']) {
       const nodes = routeNodes(map.graph, map.standNode.get(s)!, hold(id))!;
       expect(nodes, `${s.id} to ${id}`).not.toBeNull();
       expect(namesAlong(map.graph, nodes).filter((n) => shut.has(n))).toEqual([]);
@@ -55,7 +85,7 @@ test('runway holds and intermediate holds are told apart, and P has its three', 
       .filter((h) => h.kind === k)
       .map((h) => h.id)
       .sort();
-  expect(kind('runway')).toEqual(['B', 'C', 'D', 'E', 'S', 'T']);
+  expect(kind('runway')).toEqual(['B', 'C', 'D', 'E', 'K', 'L', 'Q', 'R', 'S', 'T', 'U']);
   expect(kind('intermediate')).toEqual(['P1', 'P2', 'P3', 'S1', 'T1', 'U1']);
   const passed = holdsAlong(map, routeNodes(map.graph, stand('5'), hold('S'))!).map((h) => h.id);
   expect(passed.filter((id) => id.startsWith('P'))).toEqual(['P3', 'P2', 'P1']);
