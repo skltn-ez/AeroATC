@@ -274,6 +274,10 @@ for n, la, lo, typ, span, i in [
     stands.append({"id": n, "area": "Remote", "pts": [near, p], "maxType": typ, "maxSpan": span, "pushback": False,
                    "unused": True})
 
+# Aircraft kept behind the international bays, facing the runway: tail and nose. Where two stood on a satellite picture the
+# owner sent, fitted to the bay lines on it (4 m at worst). No source names these places, so they are no stands.
+PARKED_BEHIND = [("A320", (x, -236 - 37.6), (x, -236)) for x in (1957, 2003)]
+
 ring = lambda i: way(i)
 osm = lambda i: WAYS[i].get("tags", {})
 out = {
@@ -300,6 +304,7 @@ out = {
     "taxiways": taxiways,
     "holds": holds,
     "stands": stands,
+    "parkedBehind": [{"type": t, "tail": ll(*a), "nose": ll(*b)} for t, a, b in PARKED_BEHIND],
     "areas": [
         {"name": "North apron", "note": "", "p": ll(2846, -495)},
         {"name": "Hangar area", "note": "", "p": ll(2517, 312)},

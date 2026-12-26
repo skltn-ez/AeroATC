@@ -45,6 +45,8 @@ export interface GroundMapJson {
     measured?: boolean;
     lineOnly?: boolean;
   }[];
+  /** Example aircraft that stand on an apron but on no stand. */
+  parkedBehind: { type: string; tail: LatLon; nose: LatLon }[];
   /** `line` lies across the taxiway. `eastSide`: across the runway from every stand in play. */
   holds: { id: string; kind: HoldKind; taxiway: string; line: LatLon[]; eastSide?: boolean }[];
   stands: {

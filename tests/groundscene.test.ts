@@ -4,7 +4,7 @@ import { unpack } from '../src/render/groundscene';
 import { SIZES } from '../src/core/aircraft/size';
 import { planform } from '../src/render/planform';
 import { apronFrame, fitFrame, paintedHold, toPx } from '../src/render/groundmap';
-import { EXAMPLE_PARKED } from '../src/ui/groundRoute';
+import { EXAMPLE_PARKED, examplePlanes } from '../src/ui/groundRoute';
 import context from '../data/ground/VNKT-context.json';
 import type { GroundContext } from '../src/render/groundscene';
 
@@ -85,6 +85,27 @@ describe('groundscene', () => {
     // AT72/DH8D on D stands
     for (const p of EXAMPLE_PARKED.filter((p) => p.type === 'AT72' || p.type === 'DH8D')) {
       expect(p.stand.startsWith('D')).toBe(true);
+    }
+  });
+
+  test('the aircraft behind the bays face the other way, on the apron, clear of every other one', () => {
+    const planes = examplePlanes(ap, map);
+    const behind = planes.slice(EXAMPLE_PARKED.length);
+    expect(behind).toHaveLength(2);
+    const bay = map.stands.find((s) => s.id === '9')!;
+    const aprons = map.json.aprons.map((a) => a.map((p) => llToGround(ap, p)));
+    const middle = (p: (typeof planes)[number]) => {
+      const h = (p.headingDeg * Math.PI) / 180;
+      const back = sizeFor(p.type).len / 2;
+      return { x: p.p.x - Math.sin(h) * back, z: p.p.z + Math.cos(h) * back };
+    };
+    for (const b of behind) {
+      expect(Math.abs(b.headingDeg - bay.headingDeg)).toBeCloseTo(180, 0);
+      expect(aprons.some((a) => pointInRing(middle(b), a))).toBe(true);
+      for (const o of planes.filter((o) => o !== b)) {
+        const d = Math.hypot(middle(o).x - middle(b).x, middle(o).z - middle(b).z);
+        expect(d).toBeGreaterThan((sizeFor(o.type).span + sizeFor(b.type).span) / 2);
+      }
     }
   });
 

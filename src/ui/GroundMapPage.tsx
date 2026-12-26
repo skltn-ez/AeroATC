@@ -14,18 +14,14 @@ import {
 } from '../render/groundmap';
 import { GroundScenery, type GroundContext } from '../render/groundscene';
 import { groundInfoAt, type GroundInfo } from './groundInfo';
-import { formatRoute, routeInfo, EXAMPLE_PARKED } from './groundRoute';
+import { examplePlanes, formatRoute, routeInfo } from './groundRoute';
 import contextData from '../../data/ground/VNKT-context.json';
 
 const AP = AIRPORTS.VNKT!;
 const MAP: GroundMap = GROUND_MAPS.VNKT!;
 const CONTEXT = contextData as unknown as GroundContext;
 const SCENERY = new GroundScenery(AP, MAP, CONTEXT);
-const EXAMPLE_PLANES = EXAMPLE_PARKED.map((p) => {
-  const s = MAP.stands.find((st) => st.id === p.stand);
-  if (!s) return null;
-  return { p: s.stop, headingDeg: s.headingDeg, type: p.type };
-}).filter((x): x is { p: { x: number; z: number }; headingDeg: number; type: string } => x !== null);
+const EXAMPLE_PLANES = examplePlanes(AP, MAP);
 
 function formatDate(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);

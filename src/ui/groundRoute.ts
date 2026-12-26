@@ -2,6 +2,7 @@
  * Route check for the Kathmandu ground map: find the shortest open path between a stand and a runway hold.
  * DOM-free so it can be tested.
  */
+import { llToGround, type Airport } from '../core';
 import { namesAlong, nearestNode, pathLength, routeNodes, type P2 } from '../core/ground/graph';
 import type { GroundMap } from '../core/ground/map';
 
@@ -83,3 +84,23 @@ export const EXAMPLE_PARKED: { stand: string; type: string }[] = [
   { stand: 'N14', type: 'A320' },
   { stand: 'N17', type: 'A333' },
 ];
+
+export interface ParkedPlane {
+  /** The nose. */
+  p: P2;
+  headingDeg: number;
+  type: string;
+}
+
+/** Every example aircraft: those on stands, and those kept behind the international bays, facing the runway. */
+export function examplePlanes(ap: Airport, map: GroundMap): ParkedPlane[] {
+  const onStands = EXAMPLE_PARKED.flatMap(({ stand, type }) => {
+    const s = map.stands.find((st) => st.id === stand);
+    return s ? [{ p: s.stop, headingDeg: s.headingDeg, type }] : [];
+  });
+  const behind = map.json.parkedBehind.map(({ type, tail, nose }) => {
+    const [t, p] = [llToGround(ap, tail), llToGround(ap, nose)];
+    return { p, headingDeg: ((Math.atan2(p.x - t.x, t.z - p.z) * 180) / Math.PI + 360) % 360, type };
+  });
+  return [...onStands, ...behind];
+}
