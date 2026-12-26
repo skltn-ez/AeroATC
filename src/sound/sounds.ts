@@ -7,9 +7,10 @@
  * - the menu (opt-in): room hiss, a sonar-like ping each 6 s sweep and now and then a quiet beep.
  * Heard through the cab glass and the room: everything sits under a gentle low-pass.
  */
-import { RAIN_VIS_M, perfFor } from '../core';
+import { PERF, RAIN_VIS_M, perfFor } from '../core';
 import type { P3 } from '../render/tower3d/math';
 import { cutoffHz, doppler, loudest, loudness } from './model';
+import { isProp, propHz } from './groundModel';
 
 /** Engine voices at a time: each is a few audio nodes. */
 const VOICES = 4;
@@ -36,12 +37,31 @@ export interface CabState {
   paused: boolean;
 }
 
+/** One frame of the ground map: the listener over it and the aircraft it can hear. */
+export interface GroundSoundState {
+  listener: P3;
+  emitters: { id: number; pos: P3; type: string; power: number; reverse: boolean; pan: number }[];
+  /** Distance to a tug pushing or towing (m), or null. */
+  tugM: number | null;
+  /** Distance to the nearest parked aircraft (m), or null: its APU. */
+  apronM: number | null;
+  windKt: number;
+  paused: boolean;
+}
+
 interface Voice {
   id: number | null;
   roar: GainNode;
   roarLp: BiquadFilterNode;
   whine: OscillatorNode;
   whineGain: GainNode;
+  /** Where it sits left to right; null for the cab's voices. */
+  pan: StereoPannerNode | null;
+  /** A turboprop's blade buzz (null for jets). */
+  buzz: OscillatorNode | null;
+  /** The second blade tone, a little higher, for the beat. */
+  buzz2: OscillatorNode | null;
+  buzzGain: GainNode | null;
 }
 
 export class Sounds {
@@ -51,9 +71,10 @@ export class Sounds {
   private noise: AudioBuffer | null = null;
   /** Loops for the current place (cab or radar room), stopped when leaving it. */
   private loops: { stop(): void }[] = [];
-  private place: 'cab' | 'room' | 'menu' | null = null;
+  private place: 'cab' | 'room' | 'menu' | 'ground' | null = null;
   private voices: Voice[] = [];
   private cabGains: { aircon: GainNode; wind: GainNode; rain: GainNode; apu: GainNode } | null = null;
+  private groundGains: { wind: GainNode; apu: GainNode; tug: GainNode; tugWobble: GainNode } | null = null;
   private last = new Map<number, { pos: P3; t: number }>();
   private conflicts = new Set<string>();
 
@@ -107,18 +128,19 @@ export class Sounds {
     return g;
   }
 
-  /** Leave the cab or the radar room: its loops stop. */
+  /** Leave the cab, the radar room or the ground map: its loops stop. */
   stop() {
     for (const l of this.loops) l.stop();
     this.loops = [];
     this.voices = [];
     this.cabGains = null;
+    this.groundGains = null;
     this.place = null;
     this.last.clear();
     this.conflicts.clear();
   }
 
-  private enter(place: 'cab' | 'room' | 'menu') {
+  private enter(place: 'cab' | 'room' | 'menu' | 'ground') {
     if (this.place === place || !this.ctx) return;
     this.stop();
     this.place = place;
@@ -144,6 +166,10 @@ export class Sounds {
     if (place === 'room') {
       // air handling: a soft hiss (a rumble or a tone reads as a hum, and small speakers drop the lows)
       this.loop(this.noise!, 'lowpass', 600).gain.value = 0.02;
+      return;
+    }
+    if (place === 'ground') {
+      this.enterGround(ctx);
       return;
     }
     this.cabGains = {
@@ -183,7 +209,7 @@ export class Sounds {
     return this.loop(buf, 'highpass', 1800);
   }
 
-  private voice(): Voice {
+  private voice(ground = false): Voice {
     const ctx = this.ctx!;
     // the roar: noise low-passed by distance, lows cut (small speakers can't play them: a roar made of
     // rumble went unheard)
@@ -197,16 +223,83 @@ export class Sounds {
     const src = ctx.createBufferSource();
     src.buffer = this.noise!;
     src.loop = true;
-    src.connect(roarLp).connect(roarHp).connect(roar).connect(this.master!);
+    // the ground map places aircraft left and right; the cab has only one listener
+    const pan = ground ? ctx.createStereoPanner() : null;
+    if (pan) src.connect(roarLp).connect(roarHp).connect(roar).connect(pan).connect(this.master!);
+    else src.connect(roarLp).connect(roarHp).connect(roar).connect(this.master!);
     src.start(0, Math.random() * 3);
     // the fan whine: a tone that rises with power
     const whine = ctx.createOscillator();
     const whineGain = ctx.createGain();
     whineGain.gain.value = 0;
-    whine.connect(whineGain).connect(this.master!);
+    if (pan) whine.connect(whineGain).connect(pan);
+    else whine.connect(whineGain).connect(this.master!);
     whine.start();
     this.loops.push(src, whine);
-    return { id: null, roar, roarLp, whine, whineGain };
+    // a turboprop's blade buzz: a sawtooth low-passed, a second a little off for a beat, and softer noise
+    let buzz: OscillatorNode | null = null;
+    let buzz2: OscillatorNode | null = null;
+    let buzzGain: GainNode | null = null;
+    if (ground) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 900;
+      buzz = ctx.createOscillator();
+      buzz.type = 'sawtooth';
+      buzz.frequency.value = 100;
+      buzz2 = ctx.createOscillator();
+      buzz2.type = 'sawtooth';
+      buzz2.frequency.value = 101.5;
+      buzzGain = ctx.createGain();
+      buzzGain.gain.value = 0;
+      buzz.connect(lp);
+      buzz2.connect(lp);
+      lp.connect(buzzGain).connect(pan!);
+      buzz.start();
+      buzz2.start();
+      this.loops.push(buzz, buzz2);
+    }
+    return { id: null, roar, roarLp, whine, whineGain, pan, buzz, buzz2, buzzGain };
+  }
+
+  /** The ground map's own loops: wind, an APU hum and a diesel tug, all placed by distance in `ground()`. */
+  private enterGround(ctx: AudioContext) {
+    const g = {
+      wind: this.loop(this.noise!, 'bandpass', 500, 0.6),
+      // the APU: broad, not tonal (a narrow band reads as a constant hum)
+      apu: this.loop(this.noise!, 'bandpass', 300, 0.8),
+      // the tug's diesel: a low sawtooth with its overtones, low-passed
+      tug: this.loop(this.tugBuffer(), 'lowpass', 600),
+      tugWobble: ctx.createGain(),
+    };
+    g.tugWobble.gain.value = 0.6;
+    g.tug.disconnect();
+    g.tug.connect(g.tugWobble).connect(this.master!);
+    // the engine fires unevenly: an 11 Hz wobble
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 11;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.4;
+    lfo.connect(depth).connect(g.tugWobble.gain);
+    lfo.start();
+    this.loops.push(lfo);
+    this.groundGains = g;
+    for (let i = 0; i < VOICES; i++) this.voices.push(this.voice(true));
+  }
+
+  /** A diesel's firing note: a 55 Hz sawtooth and its harmonics, a second a little off for a beat. */
+  private tugBuffer(): AudioBuffer {
+    return this.buffer((d) => {
+      const rate = this.ctx!.sampleRate;
+      for (let i = 0; i < d.length; i++) {
+        const ph = (i / rate) * 55;
+        const t = ph - Math.floor(ph);
+        const saw = t * 2 - 1;
+        const overt = Math.sin(2 * Math.PI * ph * 2) * 0.4 + Math.sin(2 * Math.PI * ph * 3) * 0.2;
+        d[i] = (saw + overt) * 0.5;
+      }
+      for (let i = 0; i < d.length; i++) d[i]! += (Math.random() * 2 - 1) * 0.15;
+    });
   }
 
   /** One frame of the tower cab. */
@@ -254,6 +347,112 @@ export class Sounds {
       v.roar.gain.setTargetAtTime(0, t, k);
       v.whineGain.gain.setTargetAtTime(0, t, k);
     }
+  }
+
+  /** One frame of the ground map: aircraft panned left to right, a tug, an APU, and light wind. */
+  ground(s: GroundSoundState) {
+    if (!this.ctx) return;
+    this.enter('ground');
+    const g = this.groundGains!;
+    const t = this.ctx.currentTime;
+    const k = 0.25; // smoothing time constant (s)
+    const paused = s.paused;
+    g.wind.gain.setTargetAtTime(paused ? 0 : Math.min(0.03, s.windKt * 0.0015), t, 1);
+    g.apu.gain.setTargetAtTime(
+      paused || s.apronM === null ? 0 : Math.min(0.008, 4 / Math.max(1, s.apronM)),
+      t,
+      1,
+    );
+    g.tug.gain.setTargetAtTime(
+      paused || s.tugM === null ? 0 : Math.min(0.05, 60 / Math.max(20, s.tugM)),
+      t,
+      0.5,
+    );
+
+    const now = performance.now() / 1000;
+    const L = s.listener;
+    const heard = s.emitters.map((e) => {
+      const d = Math.hypot(e.pos.x - L.x, e.pos.y - L.y, e.pos.z - L.z);
+      const prev = this.last.get(e.id);
+      const dt = prev ? now - prev.t : 0;
+      const dPrev = prev ? Math.hypot(prev.pos.x - L.x, prev.pos.y - L.y, prev.pos.z - L.z) : d;
+      const closing = dt > 0 ? (dPrev - d) / dt : 0;
+      const power = paused ? 0 : e.power;
+      const wake = PERF[e.type]?.wake ?? 'M';
+      return { e, d, power, closing, level: loudness(power, wake, d) };
+    });
+    this.last = new Map(s.emitters.map((e) => [e.id, { pos: e.pos, t: now }]));
+
+    const pick = loudest(heard, VOICES);
+    // keep each aircraft on the voice it had, so its sound doesn't jump
+    const free = this.voices.filter((v) => !pick.some((p) => p.e.id === v.id));
+    for (const p of pick) {
+      let v = this.voices.find((x) => x.id === p.e.id);
+      if (!v) {
+        v = free.shift()!;
+        v.id = p.e.id;
+      }
+      const prop = isProp(p.e.type);
+      const reverse = p.e.reverse ? 1.4 : 1;
+      // quieter than the pilots, and the prop buzz carries the tone above 250 Hz
+      v.roar.gain.setTargetAtTime(Math.min(0.5, p.level * 1.4 * reverse * (prop ? 0.6 : 1)), t, k);
+      v.roarLp.frequency.setTargetAtTime(cutoffHz(p.d, p.power) * (p.e.reverse ? 1.3 : 1), t, k);
+      v.whine.frequency.setTargetAtTime((300 + 2400 * p.power) * doppler(p.closing), t, k);
+      v.whineGain.gain.setTargetAtTime(
+        prop ? 0 : Math.min(0.025, p.level * 0.18) * Math.exp(-p.d / 4000),
+        t,
+        k,
+      );
+      if (v.buzz && v.buzz2 && v.buzzGain) {
+        const hz = propHz(p.e.type, p.power);
+        v.buzz.frequency.setTargetAtTime(hz, t, k);
+        v.buzz2.frequency.setTargetAtTime(hz * 1.015, t, k);
+        v.buzzGain.gain.setTargetAtTime(prop ? Math.min(0.5, p.level * 1.1) : 0, t, k);
+      }
+      v.pan?.pan.setTargetAtTime(p.e.pan, t, k);
+    }
+    for (const v of free) {
+      v.id = null;
+      v.roar.gain.setTargetAtTime(0, t, k);
+      v.whineGain.gain.setTargetAtTime(0, t, k);
+      v.buzzGain?.gain.setTargetAtTime(0, t, k);
+    }
+  }
+
+  /** A turboprop's or a jet's engine spooling up from cold: one rising sound of 8 s at `distM`. */
+  engineStart(distM: number) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const amp = Math.min(0.32, 220 / Math.max(60, distM));
+    // the rumble comes up and settles into the idle note
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noise!;
+    src.loop = true;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(180, t);
+    lp.frequency.exponentialRampToValueAtTime(900, t + 1.2);
+    lp.frequency.exponentialRampToValueAtTime(500, t + 3);
+    lp.frequency.exponentialRampToValueAtTime(620, t + 7.5);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(amp, t + 1.5);
+    g.gain.setValueAtTime(amp, t + 5.5);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 8);
+    src.connect(lp).connect(g).connect(this.master!);
+    src.start(t, Math.random() * 3);
+    src.stop(t + 8.1);
+    // a rising whine over it, as the starter and then the compressor catch
+    const o = this.ctx.createOscillator();
+    o.frequency.setValueAtTime(180, t);
+    o.frequency.exponentialRampToValueAtTime(420, t + 8);
+    const og = this.ctx.createGain();
+    og.gain.setValueAtTime(0, t);
+    og.gain.linearRampToValueAtTime(amp * 0.18, t + 2);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 8);
+    o.connect(og).connect(this.master!);
+    o.start(t);
+    o.stop(t + 8.1);
   }
 
   /** Tyres touching down at `distM` from the cab: two short chirps. */
