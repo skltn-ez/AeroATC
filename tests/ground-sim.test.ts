@@ -645,6 +645,23 @@ test('giveWay refuses when ways do not meet and the other has a clearance', () =
   });
 });
 
+test('giveWay refuses when the other aircraft is parked', () => {
+  const sim = fresh();
+  sim.add({
+    callsign: 'GW1',
+    type: 'A320',
+    kind: 'departure',
+    at: { pos: { x: -120, z: -395 }, headingDeg: 201 },
+  });
+  const parked = sim.add({ callsign: 'PARK1', type: 'A320', kind: 'departure', stand: '5' });
+  expect(parked.phase).toBe('parked');
+  expect(sim.command('GW1', { type: 'taxi', to: { kind: 'hold', id: 'L' }, via: [] })).toEqual({ ok: true });
+  expect(sim.command('GW1', { type: 'giveWay', to: 'PARK1' })).toEqual({
+    ok: false,
+    text: 'unable, they are on stand',
+  });
+});
+
 test('giveWay with no crossing waits when the other has no clearance, then releases when away', () => {
   const sim = fresh();
   // A will taxi; B is close but has no route (no clearance).

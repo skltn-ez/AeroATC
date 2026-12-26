@@ -182,7 +182,8 @@ export class GroundWorld implements GroundSimApi {
   private canDepartFrom(hold: GroundMap['holds'][number]): boolean {
     if (hold.kind !== 'runway' || OUT_OF_PLAY.has(hold.taxiway)) return false;
     const mid = { x: (hold.a.x + hold.b.x) / 2, z: (hold.a.z + hold.b.z) / 2 };
-    return this.rwyLenM - alongRunway(this.rwy, mid).along >= TAKEOFF_ROOM;
+    if (this.rwyLenM - alongRunway(this.rwy, mid).along < TAKEOFF_ROOM) return false;
+    return lineUpPath(this.map, this.rwy, hold.id) !== null;
   }
 
   /** What a pilot says to an instruction after which the aircraft could never depart. */

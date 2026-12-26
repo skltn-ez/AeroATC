@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { GROUND_MAPS, VNKT } from '../src/core';
 import { GroundSim } from '../src/core/ground/groundSim';
 import { GroundWorld } from '../src/core/ground/groundWorld';
-import { pushbackPath } from '../src/core/ground/runwayPaths';
+import { lineUpPath, pushbackPath } from '../src/core/ground/runwayPaths';
 import { taxiRoute } from '../src/core/ground/taxiRoute';
 import { sizeFor } from '../src/core/aircraft/size';
 import type { GroundAircraft, GroundEvent } from '../src/core/ground/types';
@@ -488,4 +488,26 @@ test('a departure refuses what would leave it with no way to depart', () => {
   expect(w.command(cs, { type: 'taxi', to: { kind: 'hold', id: 'L' }, via: ['F', 'P'] })).toEqual({
     ok: true,
   });
+});
+
+test('every runway hold that can depart also has a line-up path', () => {
+  const rwy = VNKT.runways.find((r) => r.id === '02') ?? VNKT.runways[0]!;
+  const rwyLenM = rwy.lengthFt * 0.3048;
+  const h = (rwy.heading * Math.PI) / 180;
+  const axis = { x: Math.sin(h), z: -Math.cos(h) };
+  const thr = { x: rwy.pos.x * 1852, z: -rwy.pos.y * 1852 };
+  const OUT_OF_PLAY = new Set(['Q', 'R', 'J']);
+  const TAKEOFF_ROOM = 1700;
+  for (const hold of map.holds) {
+    if (hold.kind !== 'runway' || OUT_OF_PLAY.has(hold.taxiway)) continue;
+    const mid = { x: (hold.a.x + hold.b.x) / 2, z: (hold.a.z + hold.b.z) / 2 };
+    const along = (mid.x - thr.x) * axis.x + (mid.z - thr.z) * axis.z;
+    const canDepart = rwyLenM - along >= TAKEOFF_ROOM;
+    if (canDepart) {
+      expect(
+        lineUpPath(map, rwy, hold.id),
+        `hold ${hold.id} can depart but has no line-up path`,
+      ).not.toBeNull();
+    }
+  }
 });

@@ -672,6 +672,7 @@ export class GroundSim implements GroundSimApi {
       case 'giveWay': {
         const target = this.byCallsign.get(cmd.to);
         if (!target) return { ok: false, text: 'unable' };
+        if (target.ac.phase === 'parked') return { ok: false, text: 'unable, they are on stand' };
         const meet = this.meetingPoint(rec, target);
         if (!meet) {
           const otherNoClearance = target.goal === null;

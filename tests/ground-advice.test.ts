@@ -8,7 +8,7 @@ import type { GroundMap } from '../src/core/ground/map';
 import { exitPath, pushbackPath } from '../src/core/ground/runwayPaths';
 import { taxiRoute } from '../src/core/ground/taxiRoute';
 import type { Facing, GroundAircraft, GroundCommand } from '../src/core/ground/types';
-import { nextCommand, nextUp, shortestVia, urgency } from '../src/game/groundAdvice';
+import { adviceWait, nextCommand, nextUp, shortestVia, urgency } from '../src/game/groundAdvice';
 
 const MAP: GroundMap = GROUND_MAPS.VNKT!;
 const RUNWAY = VNKT.runways[0]!;
@@ -212,6 +212,29 @@ test('arrival vacating with waiting clearance but no stand assigned: null', () =
   expect(
     nextCommand(MAP, arriving({ phase: 'vacating', stand: null, waiting: 'clearance' }), DEFAULT_OPTS),
   ).toBeNull();
+});
+
+test('arrival waiting for taxi clearance gets no command when its stand is taken', () => {
+  const ac = arriving({ id: 1, callsign: 'KLM123', phase: 'vacating', stand: '5', waiting: 'clearance' });
+  const other = departing({ id: 2, callsign: 'TRA4321', stand: '5', phase: 'taxi', waiting: null });
+  const opts = { ...DEFAULT_OPTS, others: [ac, other] };
+  expect(nextCommand(MAP, ac, opts)).toBeNull();
+  expect(adviceWait(MAP, ac, opts)).toBe('Stand 5 is taken: give it another stand.');
+});
+
+test('a parked departure on the stand also counts as taking it', () => {
+  const ac = arriving({ id: 1, callsign: 'KLM123', phase: 'taxi', stand: 'D4', waiting: 'clearance' });
+  const parkedDep = departing({
+    id: 2,
+    callsign: 'KTM301',
+    kind: 'departure',
+    phase: 'parked',
+    stand: 'D4',
+    waiting: 'clearance',
+  });
+  const opts = { ...DEFAULT_OPTS, others: [ac, parkedDep] };
+  expect(nextCommand(MAP, ac, opts)).toBeNull();
+  expect(adviceWait(MAP, ac, opts)).toBe('Stand D4 is taken: give it another stand.');
 });
 
 test('arrival taxiing with waiting clearance: taxi to its stand', () => {

@@ -216,6 +216,14 @@ function departureTaxiVia(
   return via;
 }
 
+function takenStand(ac: Readonly<GroundAircraft>, opts: NextCommandOptions): string | null {
+  if (ac.kind !== 'arrival') return null;
+  if (!((ac.phase === 'vacating' || ac.phase === 'taxi') && ac.waiting === 'clearance')) return null;
+  if (!ac.stand) return null;
+  const taken = (opts.others ?? []).some((o) => o.callsign !== ac.callsign && o.stand === ac.stand);
+  return taken ? ac.stand : null;
+}
+
 function baseCommand(
   map: GroundMap,
   ac: Readonly<GroundAircraft>,
@@ -235,6 +243,7 @@ function baseCommand(
   if (ac.kind === 'arrival') {
     if ((ac.phase === 'vacating' || ac.phase === 'taxi') && ac.waiting === 'clearance') {
       if (!ac.stand) return null;
+      if (takenStand(ac, opts)) return null;
       const via = shortestVia(map, ac.pos, { kind: 'stand', id: ac.stand }, ac.headingDeg, opts.runways);
       return { type: 'taxi', to: { kind: 'stand', id: ac.stand }, via };
     }
@@ -301,6 +310,9 @@ export function adviceWait(
   ac: Readonly<GroundAircraft>,
   opts: NextCommandOptions,
 ): string | null {
+  const stand = takenStand(ac, opts);
+  if (stand) return `Stand ${stand} is taken: give it another stand.`;
+
   const cmd = baseCommand(map, ac, opts);
   if (!cmd) return null;
   if (!isNewEntryMove(ac, cmd)) return null;

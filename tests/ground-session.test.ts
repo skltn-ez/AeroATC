@@ -187,6 +187,36 @@ describe('GroundSession', () => {
     expect(pilotLines[0]!.text).toContain('THY3HM');
   });
 
+  it('a refusal after an accepted command reads back what was done and the refusal once', async () => {
+    const world = new FakeWorld();
+    const pilot = mkAc({
+      id: 1,
+      callsign: 'THY3HM',
+      kind: 'departure',
+      phase: 'parked',
+      cleared: false,
+      started: false,
+      waiting: 'clearance',
+    });
+    world.aircraft = [pilot];
+    world.refuse = (_cs, cmd) =>
+      cmd.type === 'startup' ? { ok: false, text: 'Unable, engines already running' } : null;
+    const s = makeSession(world);
+
+    // clearance ok, startup refused, pushback must not run
+    s.send('THY3HM', [{ type: 'clearance' }, { type: 'startup' }, { type: 'pushback', facing: 'south' }]);
+    await drain(s);
+
+    expect(world.commands.map((c) => c.cmd.type)).toEqual(['clearance', 'startup']);
+    const pilotLines = s.log.filter((e) => e.kind === 'pilot');
+    expect(pilotLines.length).toBe(1);
+    // readback of accepted clearance + refusal + callsign once
+    expect(pilotLines[0]!.text).toContain('Cleared to');
+    expect(pilotLines[0]!.text).toContain('Unable, engines already running');
+    expect(pilotLines[0]!.text).toContain('THY3HM');
+    expect(pilotLines[0]!.text.match(/THY3HM/g)?.length).toBe(1);
+  });
+
   it('sayAgain repeats the last thing the pilot said', async () => {
     const world = new FakeWorld();
     const pilot = mkAc({
@@ -457,6 +487,39 @@ describe('GroundSession', () => {
     const calls = s.log.filter((e) => e.kind === 'pilot' && e.callsign === 'THY3HM');
     // initial + "I say again" + reminder
     expect(calls.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('negative-only is answered with say again and keeps the call pending', async () => {
+    const world = new FakeWorld();
+    const pilot = mkAc({
+      id: 1,
+      callsign: 'THY3HM',
+      kind: 'departure',
+      phase: 'parked',
+      waiting: 'clearance',
+    });
+    world.aircraft = [pilot];
+    world.pushEvent({ type: 'call', ac: pilot, what: 'clearance' });
+    const s = makeSession(world);
+    tick(s, 1);
+    await drain(s);
+    expect(s.log.filter((e) => e.kind === 'pilot' && e.callsign === 'THY3HM').length).toBe(1);
+
+    s.select('THY3HM');
+    s.transmit('THY3HM negative', 'typed');
+    await drain(s);
+
+    const pilotLines = s.log.filter((e) => e.kind === 'pilot' && e.callsign === 'THY3HM');
+    // initial call + say again reply
+    expect(pilotLines.length).toBe(2);
+    expect(pilotLines[1]!.text.toLowerCase()).toContain('say again');
+    expect(pilotLines[1]!.text).toContain('THY3HM');
+
+    // reminder still comes after 60s
+    tick(s, 130);
+    await drain(s);
+    const after = s.log.filter((e) => e.kind === 'pilot' && e.callsign === 'THY3HM');
+    expect(after.length).toBeGreaterThanOrEqual(3);
   });
 
   it('hold short with taxi in one transmission applies taxi and keeps the hold', async () => {

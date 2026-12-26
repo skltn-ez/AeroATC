@@ -432,9 +432,13 @@ export class GroundSession implements GroundSessionApi {
     const cs = r.callsign;
     this.selected = cs;
 
-    if (!r.commands.length && !r.negative) {
-      this.answered.add(cs);
-      this.pendingCalls.delete(cs);
+    if (!r.commands.length) {
+      // Pure negative/correction: understood but nothing to do. Ask to say again
+      // and keep the unanswered call pending so its reminder still comes.
+      if (!r.negative) {
+        this.answered.add(cs);
+        this.pendingCalls.delete(cs);
+      }
       this.pilotSays(
         cs,
         BOTH(`Say again, ${cs}`, `Say again, ${spokenCallsign(cs, this.airport.airlines)}`),
@@ -536,28 +540,47 @@ export class GroundSession implements GroundSessionApi {
       }
     }
 
+    const accepted: GroundCommand[] = [];
     for (const cmd of merged) {
       if (cmd.type === 'taxi' && this.mode === 'beginner') {
         this.warnHeadOn(ac, cmd);
       }
       const res: GroundResult = this.sim.command(callsign, cmd);
       if (!res.ok) {
-        this.pilotSays(
-          callsign,
-          BOTH(`${res.text}, ${callsign}`, `${res.text}, ${spokenCallsign(callsign, this.airport.airlines)}`),
-          500,
-        );
+        if (accepted.length > 0) {
+          // Read back what was carried out, then the refusal, once.
+          const ok = groundReadback(callsign, accepted, ctx);
+          const csText = callsign;
+          const csSpeech = spokenCallsign(callsign, this.airport.airlines);
+          const text = ok.text.endsWith(`, ${csText}`)
+            ? `${ok.text.slice(0, -(csText.length + 2))}, ${res.text}, ${csText}`
+            : `${ok.text}, ${res.text}, ${csText}`;
+          const speech = ok.speech.endsWith(`, ${csSpeech}`)
+            ? `${ok.speech.slice(0, -(csSpeech.length + 2))}, ${res.text}, ${csSpeech}`
+            : `${ok.speech}, ${res.text}, ${csSpeech}`;
+          this.pilotSays(callsign, { text, speech }, 500);
+        } else {
+          this.pilotSays(
+            callsign,
+            BOTH(
+              `${res.text}, ${callsign}`,
+              `${res.text}, ${spokenCallsign(callsign, this.airport.airlines)}`,
+            ),
+            500,
+          );
+        }
         return false;
       }
       if (cmd.type === 'towBack') this.stats.towBacks++;
+      accepted.push(cmd);
     }
 
-    if (merged.length === 1 && merged[0]!.type === 'towBack') {
+    if (accepted.length === 1 && accepted[0]!.type === 'towBack') {
       this.system(`A tug pulls ${callsign} back.`);
       return true;
     }
 
-    const phrase = groundReadback(callsign, merged, ctx);
+    const phrase = groundReadback(callsign, accepted, ctx);
     this.pilotSays(callsign, phrase, 500);
     return true;
   }
