@@ -122,6 +122,10 @@ export type GroundEvent =
 export interface GroundSimApi {
   readonly time: number;
   readonly aircraft: readonly Readonly<GroundAircraft>[];
+  /** Arrivals on final, if the sim knows about them; eta in seconds from now. */
+  readonly final?: readonly { callsign: string; eta: number }[];
+  /** The taxiway names of the shortest way it could be given now, or none. */
+  wayNames?(callsign: string, to: TaxiGoal): string[];
   command(callsign: string, cmd: GroundCommand): GroundResult;
   /** One tick of 0.5 s. */
   step(): GroundEvent[];

@@ -132,3 +132,26 @@ test('availableActions returns only sensible actions for the current state', () 
     'contactTower',
   ]);
 });
+
+test('stripRouteText shows taxiway state when a departure left its stand', () => {
+  expect(
+    stripRouteText(ac({ kind: 'departure', phase: 'taxi', stand: null, goal: { kind: 'hold', id: 'L' } })),
+  ).toBe('→ L');
+  expect(
+    stripRouteText(ac({ kind: 'departure', phase: 'taxi', stand: null, goal: null, comms: 'ground' })),
+  ).toBe('on the taxiway');
+  expect(
+    stripRouteText(
+      ac({
+        kind: 'departure',
+        phase: 'lineup',
+        stand: null,
+        goal: { kind: 'hold', id: 'L' },
+        comms: 'tower',
+      }),
+    ),
+  ).toBe('→ L');
+  expect(
+    stripRouteText(ac({ kind: 'departure', phase: 'lineup', stand: null, goal: null, comms: 'tower' })),
+  ).toBe('with Tower');
+});

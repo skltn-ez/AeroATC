@@ -55,6 +55,8 @@ export interface GroundSessionApi {
   readonly score: number;
   /** Local time at Kathmandu, hh:mm:ss. */
   readonly clock: string;
+  /** Local time at Kathmandu for a sim time, hh:mm:ss. */
+  clockAt(simTime: number): string;
   readonly station: { name: string; mhz: string };
   paused: boolean;
   speed: number;
@@ -80,5 +82,7 @@ export interface GroundSessionApi {
   phraseFor(callsign: string, commands: readonly GroundCommand[]): string;
   /** Beginner help: what to say next to this aircraft, or null. */
   advice(callsign: string): GroundCommand | null;
+  /** Why the player should wait before moving this aircraft, or null. */
+  adviceWait(callsign: string): string | null;
   finish(): void;
 }

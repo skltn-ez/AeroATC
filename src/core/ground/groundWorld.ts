@@ -11,7 +11,14 @@ import { GroundTraffic, type PlannedDeparture } from './groundTraffic';
 import type { GroundMap } from './map';
 import { alongRunway, exitPath, lineUpPath, runwayExits } from './runwayPaths';
 import { routeLength, taxiRoute } from './taxiRoute';
-import type { GroundAircraft, GroundCommand, GroundEvent, GroundResult, GroundSimApi } from './types';
+import type {
+  GroundAircraft,
+  GroundCommand,
+  GroundEvent,
+  GroundResult,
+  GroundSimApi,
+  TaxiGoal,
+} from './types';
 import { Rng } from '../rng';
 
 export interface GroundWorldOptions {
@@ -144,6 +151,10 @@ export class GroundWorld implements GroundSimApi {
   }
   get aircraft(): readonly Readonly<GroundAircraft>[] {
     return this.sim.aircraft;
+  }
+
+  wayNames(callsign: string, to: TaxiGoal): string[] {
+    return this.sim.wayNames(callsign, to);
   }
 
   command(callsign: string, cmd: GroundCommand): GroundResult {

@@ -84,8 +84,13 @@ export function stripRouteText(ac: Readonly<GroundAircraft>): string {
   if (ac.kind === 'arrival') {
     return `\u2192 ${ac.stand ?? ac.goal?.id ?? '?'}`;
   }
-  const from = `stand ${ac.stand ?? '?'}`;
-  return ac.goal ? `${from} \u2192 ${ac.goal.id}` : from;
+  if (ac.stand) {
+    const from = `stand ${ac.stand}`;
+    return ac.goal ? `${from} \u2192 ${ac.goal.id}` : from;
+  }
+  if (ac.goal) return `\u2192 ${ac.goal.id}`;
+  if (ac.comms === 'tower') return 'with Tower';
+  return 'on the taxiway';
 }
 
 /** One-line state description in plain words for a strip. */

@@ -59,19 +59,269 @@ export interface NextCommandOptions {
   /** Runways in play, so routes do not cross them. */
   runways?: Runway[];
   /**
-   * Other aircraft currently in play. Used to decide who backs up first in a head-on.
-   * Each element is a `Readonly<GroundAircraft>`.
+   * Other aircraft currently in play. Used to avoid sending aircraft into each other
+   * and to decide who backs up in a head-on.
    */
   others?: readonly Readonly<GroundAircraft>[];
+  /** The shortest way an aircraft could be given now (GroundSimApi.wayNames). */
+  wayNames?: (callsign: string, to: { kind: 'hold' | 'stand'; id: string }) => string[];
+  /** Arrivals on final; eta in seconds from now. */
+  final?: readonly { callsign: string; eta: number }[];
 }
 
-/** Who backs up in a head-on: without the other aircraft, this one does; otherwise the lower id. */
+function headingVecP2(deg: number): P2 {
+  const r = (deg * Math.PI) / 180;
+  return { x: Math.sin(r), z: -Math.cos(r) };
+}
+
+function northOf(p: P2, runwayHeadingDeg: number): number {
+  const h = headingVecP2(runwayHeadingDeg);
+  return p.x * h.x + p.z * h.z;
+}
+
+function runwayHeading(opts: NextCommandOptions): number {
+  return opts.runways?.[0]?.heading ?? 22;
+}
+
+function goalPos(map: GroundMap, ac: Readonly<GroundAircraft>, id: string): P2 {
+  const stand = map.stands.find((s) => s.id === id);
+  if (stand) return stand.stop;
+  const hold = map.holds.find((h) => h.id === id);
+  return hold ? { x: (hold.a.x + hold.b.x) / 2, z: (hold.a.z + hold.b.z) / 2 } : ac.pos;
+}
+
+function acWay(map: GroundMap, ac: Readonly<GroundAircraft>, opts: NextCommandOptions): 'north' | 'south' {
+  const hdg = runwayHeading(opts);
+  if (ac.kind === 'departure') return 'south';
+  const goal = ac.goal?.kind === 'stand' ? ac.goal.id : (ac.stand ?? '');
+  return northOf(goalPos(map, ac, goal), hdg) < northOf(ac.pos, hdg) ? 'south' : 'north';
+}
+
+function isMovingOnLane(ac: Readonly<GroundAircraft>): boolean {
+  return (
+    ac.comms === 'ground' &&
+    ac.waiting !== 'runwayHold' &&
+    (ac.phase === 'pushback' || (ac.phase === 'taxi' && (ac.goal !== null || ac.kind === 'departure')))
+  );
+}
+
+function conflictWith(
+  ac: Readonly<GroundAircraft>,
+  other: Readonly<GroundAircraft>,
+  map: GroundMap,
+  opts: NextCommandOptions,
+): boolean {
+  if (other.callsign === ac.callsign) return false;
+  if (!isMovingOnLane(other)) return false;
+  const w = acWay(map, ac, opts);
+  const ow = acWay(map, other, opts);
+  if (ow === w) return false;
+  const hdg = runwayHeading(opts);
+  const [s, n] = w === 'south' ? [ac, other] : [other, ac];
+  return northOf(s.pos, hdg) > northOf(n.pos, hdg) - 60;
+}
+
+function blockingOther(
+  ac: Readonly<GroundAircraft>,
+  map: GroundMap,
+  opts: NextCommandOptions,
+): Readonly<GroundAircraft> | null {
+  for (const other of opts.others ?? []) {
+    if (conflictWith(ac, other, map, opts)) return other;
+  }
+  return null;
+}
+
+function taxiwayNameAt(map: GroundMap, p: P2): string | null {
+  let bestD = Infinity;
+  let best: string | null = null;
+  for (let i = 0; i < map.graph.nodes.length; i++) {
+    for (const e of map.graph.adj[i]!) {
+      if (!e.ref || e.to <= i) continue;
+      const a = map.graph.nodes[i]!;
+      const b = map.graph.nodes[e.to]!;
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      const l2 = abx * abx + abz * abz;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.z - a.z) * abz) / l2)) : 0;
+      const d = Math.hypot(p.x - (a.x + abx * t), p.z - (a.z + abz * t));
+      if (d < bestD) {
+        bestD = d;
+        best = e.ref;
+      }
+    }
+  }
+  return bestD <= 20 ? best : null;
+}
+
+function arrivalBlocking(
+  opts: NextCommandOptions,
+): { callsign: string; reason: 'landing' | 'onRunway' | 'vacating' } | null {
+  for (const f of opts.final ?? []) {
+    if (f.eta < 60) return { callsign: f.callsign, reason: 'landing' };
+  }
+  for (const a of opts.others ?? []) {
+    if (a.phase === 'rollout') return { callsign: a.callsign, reason: 'onRunway' };
+    if (a.phase === 'vacating') return { callsign: a.callsign, reason: 'vacating' };
+  }
+  return null;
+}
+
+function hasSomeoneBehind(
+  ac: Readonly<GroundAircraft>,
+  others: readonly Readonly<GroundAircraft>[],
+): boolean {
+  const hdg = (ac.headingDeg * Math.PI) / 180;
+  const fx = Math.sin(hdg);
+  const fz = -Math.cos(hdg);
+  for (const o of others) {
+    if (o.callsign === ac.callsign) continue;
+    if (o.comms !== 'ground') continue;
+    const dx = o.pos.x - ac.pos.x;
+    const dz = o.pos.z - ac.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 150 || dist < 1) continue;
+    const dotp = dx * fx + dz * fz;
+    if (dotp < -5) return true;
+  }
+  return false;
+}
+
+/** Who backs up in a head-on. */
 function headOnBacksUp(ac: Readonly<GroundAircraft>, others?: readonly Readonly<GroundAircraft>[]): boolean {
   if (!others) return true;
   const other = others.find(
     (o) => o.id !== ac.id && (o.callsign === ac.waitingFor || String(o.id) === ac.waitingFor),
   );
-  return !other || ac.id < other.id;
+  if (!other) return true;
+  const meBehind = hasSomeoneBehind(ac, others);
+  const otherBehind = hasSomeoneBehind(other, others);
+  if (meBehind !== otherBehind) return !meBehind;
+  // Both or neither: the departure backs up; if same kind, lower id is stable.
+  if (ac.kind !== other.kind) return ac.kind === 'departure';
+  return ac.id < other.id;
+}
+
+function departureTaxiVia(
+  map: GroundMap,
+  ac: Readonly<GroundAircraft>,
+  to: { kind: 'hold' | 'stand'; id: string },
+  opts: NextCommandOptions,
+): string[] {
+  // The simulation knows the way out of a stand.
+  const names = opts.wayNames?.(ac.callsign, to);
+  if (names?.length) return names;
+  let via = shortestVia(map, ac.pos, to, ac.headingDeg, opts.runways);
+  if (via.length === 0) via = shortestVia(map, ac.pos, to);
+  return via;
+}
+
+function baseCommand(
+  map: GroundMap,
+  ac: Readonly<GroundAircraft>,
+  opts: NextCommandOptions,
+): GroundCommand | null {
+  if (ac.comms !== 'ground') return null;
+  if (
+    ac.phase === 'rollout' ||
+    ac.phase === 'lineup' ||
+    ac.phase === 'takeoff' ||
+    ac.phase === 'pushback' ||
+    ac.phase === 'tow'
+  )
+    return null;
+
+  // --- Arrivals ---
+  if (ac.kind === 'arrival') {
+    if ((ac.phase === 'vacating' || ac.phase === 'taxi') && ac.waiting === 'clearance') {
+      if (!ac.stand) return null;
+      const via = shortestVia(map, ac.pos, { kind: 'stand', id: ac.stand }, ac.headingDeg, opts.runways);
+      return { type: 'taxi', to: { kind: 'stand', id: ac.stand }, via };
+    }
+  } else {
+    // --- Departures ---
+    if (ac.phase === 'parked') {
+      if (!ac.cleared) {
+        return { type: 'clearance' };
+      }
+      if (!ac.started) {
+        return { type: 'startup' };
+      }
+      const stand = map.stands.find((s) => s.id === ac.stand);
+      if (stand?.pushback) {
+        return { type: 'pushback', facing: opts.facing ?? 'south' };
+      }
+      const to = { kind: 'hold' as const, id: opts.departureHold };
+      return { type: 'taxi', to, via: departureTaxiVia(map, ac, to, opts) };
+    }
+
+    if (ac.phase === 'taxi' && ac.waiting === 'clearance') {
+      const to = { kind: 'hold' as const, id: opts.departureHold };
+      let via = shortestVia(map, ac.pos, to, ac.headingDeg, opts.runways);
+      if (via.length === 0) via = shortestVia(map, ac.pos, to);
+      return { type: 'taxi', to, via };
+    }
+
+    if (ac.waiting === 'runwayHold') {
+      return { type: 'contactTower' };
+    }
+  }
+
+  if (ac.waiting === 'told') {
+    return { type: 'continueTaxi' };
+  }
+
+  if (ac.waiting === 'headOn') {
+    if (headOnBacksUp(ac, opts.others)) return { type: 'towBack' };
+    return null;
+  }
+
+  return null;
+}
+
+function isNewEntryMove(ac: Readonly<GroundAircraft>, cmd: GroundCommand): boolean {
+  if (cmd.type === 'pushback') return true;
+  if (cmd.type !== 'taxi') return false;
+  // Taxi from a parked stand or from vacating/clearance is entering the lane.
+  if (ac.kind === 'departure' && ac.phase === 'parked') return true;
+  if (ac.kind === 'departure' && ac.phase === 'taxi' && ac.waiting === 'clearance') return true;
+  if (ac.kind === 'arrival' && (ac.phase === 'vacating' || ac.phase === 'taxi') && ac.waiting === 'clearance')
+    return true;
+  return false;
+}
+
+function isDepartureStart(ac: Readonly<GroundAircraft>, cmd: GroundCommand): boolean {
+  if (ac.kind !== 'departure') return false;
+  return cmd.type === 'pushback' || (cmd.type === 'taxi' && ac.phase === 'parked');
+}
+
+/** Why the player should wait before moving this aircraft, or null. */
+export function adviceWait(
+  map: GroundMap,
+  ac: Readonly<GroundAircraft>,
+  opts: NextCommandOptions,
+): string | null {
+  const cmd = baseCommand(map, ac, opts);
+  if (!cmd) return null;
+  if (!isNewEntryMove(ac, cmd)) return null;
+
+  if (isDepartureStart(ac, cmd)) {
+    const block = arrivalBlocking(opts);
+    if (block) {
+      if (block.reason === 'landing') return `Wait: ${block.callsign} is about to land.`;
+      if (block.reason === 'onRunway') return `Wait: ${block.callsign} is still on the runway.`;
+      return `Wait: ${block.callsign} is vacating the runway.`;
+    }
+  }
+
+  const other = blockingOther(ac, map, opts);
+  if (other) {
+    const name = taxiwayNameAt(map, other.pos) ?? taxiwayNameAt(map, ac.pos);
+    if (name) return `Wait: ${other.callsign} is coming the other way on ${name}.`;
+    return `Wait: ${other.callsign} is coming the other way.`;
+  }
+
+  return null;
 }
 
 /**
@@ -82,63 +332,16 @@ export function nextCommand(
   ac: Readonly<GroundAircraft>,
   opts: NextCommandOptions,
 ): GroundCommand | null {
-  // Only aircraft on Ground frequency in ground-control phases need Ground's attention
-  if (ac.comms !== 'ground') return null;
-  if (ac.phase === 'rollout' || ac.phase === 'lineup' || ac.phase === 'takeoff' || ac.phase === 'pushback' || ac.phase === 'tow')
-    return null;
+  const cmd = baseCommand(map, ac, opts);
+  if (!cmd) return null;
+  if (!isNewEntryMove(ac, cmd)) return cmd;
 
-  // --- Arrivals ---
-  if (ac.kind === 'arrival') {
-    // Vacating the runway onto the taxiways, or already taxiing, waiting for a clearance
-    if ((ac.phase === 'vacating' || ac.phase === 'taxi') && ac.waiting === 'clearance') {
-      if (!ac.stand) return null;
-      const via = shortestVia(map, ac.pos, { kind: 'stand', id: ac.stand }, ac.headingDeg, opts.runways);
-      return { type: 'taxi', to: { kind: 'stand', id: ac.stand }, via };
-    }
-  } else {
-    // --- Departures ---
-    // Parked: needs clearance first, then startup, then pushback or taxi
-    if (ac.phase === 'parked') {
-      if (!ac.cleared) {
-        return { type: 'clearance' };
-      }
-      if (!ac.started) {
-        return { type: 'startup' };
-      }
-      // Started but still on the stand
-      const stand = map.stands.find((s) => s.id === ac.stand);
-      if (stand?.pushback) {
-        return { type: 'pushback', facing: opts.facing ?? 'south' };
-      }
-      // No pushback needed: taxi straight to the runway hold
-      const via = shortestVia(map, ac.pos, { kind: 'hold', id: opts.departureHold }, ac.headingDeg, opts.runways);
-      return { type: 'taxi', to: { kind: 'hold', id: opts.departureHold }, via };
-    }
-
-    // Taxiing: needs a destination clearance
-    if (ac.phase === 'taxi' && ac.waiting === 'clearance') {
-      const via = shortestVia(map, ac.pos, { kind: 'hold', id: opts.departureHold }, ac.headingDeg, opts.runways);
-      return { type: 'taxi', to: { kind: 'hold', id: opts.departureHold }, via };
-    }
-
-    // At the runway hold, waiting for Tower
-    if (ac.waiting === 'runwayHold') {
-      return { type: 'contactTower' };
-    }
+  if (isDepartureStart(ac, cmd)) {
+    if (arrivalBlocking(opts)) return null;
   }
+  if (blockingOther(ac, map, opts)) return null;
 
-  // Told to hold position or hold short: applies to both arrivals and departures
-  if (ac.waiting === 'told') {
-    return { type: 'continueTaxi' };
-  }
-
-  // Nose-to-nose: of the pair, only the lower-id aircraft backs up
-  if (ac.waiting === 'headOn') {
-    if (headOnBacksUp(ac, opts.others)) return { type: 'towBack' };
-    return null;
-  }
-
-  return null;
+  return cmd;
 }
 
 /**
@@ -148,8 +351,7 @@ export function nextCommand(
 export function urgency(ac: Readonly<GroundAircraft>, now: number): number {
   if (ac.waiting !== 'clearance' && ac.waiting !== 'runwayHold' && ac.waiting !== 'headOn') return 0;
   const waited = ac.stoppedAt != null ? now - ac.stoppedAt : 0;
-  const bonus =
-    ac.kind === 'arrival' && ac.phase === 'vacating' ? 60 : ac.waiting === 'headOn' ? 300 : 0;
+  const bonus = ac.kind === 'arrival' && ac.phase === 'vacating' ? 60 : ac.waiting === 'headOn' ? 300 : 0;
   return waited + bonus;
 }
 

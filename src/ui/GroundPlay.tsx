@@ -37,7 +37,7 @@ import {
   stripStateText,
   type StripAction,
 } from './groundStrips';
-import { hhmmss } from './hooks';
+
 import './groundplay.css';
 
 const AP = AIRPORTS.VNKT!;
@@ -159,7 +159,7 @@ function StripItem({
   );
 }
 
-function LogEntryView({ e }: { e: GroundLogEntry }) {
+function LogEntryView({ e, clockAt }: { e: GroundLogEntry; clockAt: (t: number) => string }) {
   if (e.kind === 'system') {
     return (
       <div class="entry system" style={{ color: TONE_COLOR[e.tone] }}>
@@ -175,7 +175,7 @@ function LogEntryView({ e }: { e: GroundLogEntry }) {
       <div class="entry pilot">
         <div class="meta">
           <span class="who">{e.callsign}</span>
-          <span>{hhmmss(e.time)}</span>
+          <span>{clockAt(e.time)}</span>
         </div>
         <div>{e.text}</div>
       </div>
@@ -185,7 +185,7 @@ function LogEntryView({ e }: { e: GroundLogEntry }) {
     <div class="entry you">
       <div class="meta">
         <span class="who">YOU</span>
-        <span>{hhmmss(e.time)}</span>
+        <span>{clockAt(e.time)}</span>
       </div>
       <div style={e.understood ? undefined : { color: 'var(--dim)' }}>{e.text}</div>
       {(e.callsign || e.chips.length > 0) && (
@@ -665,6 +665,8 @@ export function GroundPlay(p: {
   const adviceCmd: GroundCommand | null =
     session.mode === 'beginner' && selectedAc ? session.advice(selectedAc.callsign) : null;
   const advicePhrase = adviceCmd && selectedAc ? session.phraseFor(selectedAc.callsign, [adviceCmd]) : null;
+  const adviceWaitText: string | null =
+    session.mode === 'beginner' && selectedAc && !adviceCmd ? session.adviceWait(selectedAc.callsign) : null;
   const actions = selectedAc ? availableActions(selectedAc, MAP) : [];
   const routeCmd = routeDraft ? draftCommand(routeDraft) : null;
 
@@ -684,7 +686,7 @@ export function GroundPlay(p: {
         <div class="gp-stats mono">
           <div>{session.clock}</div>
           <div>
-            {session.stats.arrivals} in, {session.stats.departures} out
+            {session.stats.arrivals} in {session.stats.departures} out
           </div>
           <div>
             <span class="dim">Score </span>
@@ -848,6 +850,11 @@ export function GroundPlay(p: {
                   </button>
                 </div>
               )}
+              {adviceWaitText && (
+                <div class="gp-help-line">
+                  <span>{adviceWaitText}</span>
+                </div>
+              )}
 
               {routeDraft && routeDraft.callsign === selectedAc.callsign ? (
                 <div class="gp-actions">
@@ -935,7 +942,7 @@ export function GroundPlay(p: {
           </div>
           <div ref={logRef} class="log" aria-label="Radio log" tabIndex={0}>
             {session.log.map((e) => (
-              <LogEntryView key={e.id} e={e} />
+              <LogEntryView key={e.id} e={e} clockAt={(t) => session.clockAt(t)} />
             ))}
             {!session.log.length && <span class="dim">Transmissions will appear here.</span>}
           </div>

@@ -22,7 +22,7 @@ import {
 } from '../phraseology/ground';
 import type { Phrase } from '../phraseology/phrases';
 import { Frequency, type Transmission } from '../radio/frequency';
-import { nextCommand } from './groundAdvice';
+import { adviceWait as adviceWaitReason, nextCommand } from './groundAdvice';
 import type {
   GroundLogEntry,
   GroundLogSystem,
@@ -134,6 +134,7 @@ export class GroundSession implements GroundSessionApi {
   private pendingCalls = new Map<string, CallState>();
   private answered = new Set<string>();
   private waits = new Map<string, WaitTrack>();
+  private headOnSeen = new Map<string, number>();
 
   constructor(opts: {
     mode: 'beginner' | 'pro';
@@ -169,7 +170,11 @@ export class GroundSession implements GroundSessionApi {
   }
 
   get clock(): string {
-    const t = Math.floor(this.startLocal + this.sim.time);
+    return this.clockAt(this.sim.time);
+  }
+
+  clockAt(simTime: number): string {
+    const t = Math.floor(this.startLocal + simTime);
     const p = (n: number) => String(n).padStart(2, '0');
     return `${p(Math.floor(t / 3600) % 24)}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}`;
   }
@@ -274,11 +279,12 @@ export class GroundSession implements GroundSessionApi {
     this.add({ kind: 'system', id: this.nextEntry++, time: this.sim.time, text, tone });
   }
 
-  private pilotSays(callsign: string, p: Phrase, delayMs: number) {
+  private pilotSays(callsign: string, p: Phrase, delayMs: number, valid?: () => boolean) {
     const t: Transmission = {
       from: callsign,
       text: p.text,
       speech: p.speech,
+      ...(valid ? { valid } : {}),
       onStart: () => {
         this.lastSaid.set(callsign, p);
         this.add({
@@ -530,17 +536,29 @@ export class GroundSession implements GroundSessionApi {
     return true;
   }
 
-  advice(callsign: string): GroundCommand | null {
-    if (this.mode === 'pro') return null;
-    const ac = this.sim.aircraft.find((a) => a.callsign === callsign);
-    if (!ac) return null;
-    const opts = {
+  private adviceOpts() {
+    return {
       departureHold: this.departureHold,
       facing: 'south' as const,
       others: this.sim.aircraft as readonly Readonly<GroundAircraft>[],
       runways: this.airport.runways,
+      final: this.sim.final,
+      wayNames: (cs: string, to: { kind: 'hold' | 'stand'; id: string }) => this.sim.wayNames?.(cs, to) ?? [],
     };
-    return nextCommand(this.map, ac, opts);
+  }
+
+  advice(callsign: string): GroundCommand | null {
+    if (this.mode === 'pro') return null;
+    const ac = this.sim.aircraft.find((a) => a.callsign === callsign);
+    if (!ac) return null;
+    return nextCommand(this.map, ac, this.adviceOpts());
+  }
+
+  adviceWait(callsign: string): string | null {
+    if (this.mode === 'pro') return null;
+    const ac = this.sim.aircraft.find((a) => a.callsign === callsign);
+    if (!ac) return null;
+    return adviceWaitReason(this.map, ac, this.adviceOpts());
   }
 
   private onEvent(e: GroundEvent) {
@@ -558,13 +576,19 @@ export class GroundSession implements GroundSessionApi {
         this.emitCall(e.ac, e.what, hold);
         break;
       }
-      case 'headOn':
-        this.stats.headOns++;
+      case 'headOn': {
+        const key = [e.a.callsign, e.b.callsign].sort().join('|');
+        const last = this.headOnSeen.get(key);
+        this.headOnSeen.set(key, this.sim.time);
+        if (last === undefined || this.sim.time - last >= 180) {
+          this.stats.headOns++;
+        }
         this.system(
           `${e.a.callsign} and ${e.b.callsign} are nose to nose. Tow one of them back or give one another way.`,
           'bad',
         );
         break;
+      }
       case 'goAround':
         this.stats.goArounds++;
         this.system(`${e.callsign} goes around: ${e.because} was still on the runway.`, 'warn');
@@ -588,7 +612,13 @@ export class GroundSession implements GroundSessionApi {
   private emitCall(ac: Readonly<GroundAircraft>, what: CallState['what'], hold?: string) {
     const ctx = this.parseContext();
     const phrase = groundCall(what, { ...ac, hold }, ctx);
-    this.pilotSays(ac.callsign, phrase, 0);
+    this.pilotSays(ac.callsign, phrase, 0, () => {
+      if (this.answered.has(ac.callsign)) return false;
+      const call = this.pendingCalls.get(ac.callsign);
+      if (!call || call.what !== what) return false;
+      const cur = this.sim.aircraft.find((a) => a.callsign === ac.callsign);
+      return !!cur && cur.comms === 'ground';
+    });
   }
 
   private housekeeping() {

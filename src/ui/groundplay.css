@@ -9,14 +9,29 @@
 }
 
 .gp-topbar {
-  gap: 12px;
-  padding: 8px 14px;
+  gap: 8px;
+  padding: 8px 10px;
+  flex-wrap: wrap;
 }
 
 .gp-topbar .gp-stats {
   display: flex;
-  gap: 14px;
+  gap: 10px;
   align-items: center;
+  white-space: nowrap;
+}
+
+@media (min-width: 1150px) {
+  .gp-topbar {
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 1149px) {
+  .gp-topbar {
+    gap: 6px;
+  }
 }
 
 .gp-body {

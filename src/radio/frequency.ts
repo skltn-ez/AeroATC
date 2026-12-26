@@ -7,6 +7,8 @@ export interface Transmission {
   speech: string;
   /** Index into PILOT_VOICES; defaults to one picked from the callsign. */
   voice?: number;
+  /** If set, the transmission is dropped when this returns false at speak time. */
+  valid?: () => boolean;
   /** Called when the pilot starts talking (e.g. to start flying the instruction). */
   onStart?: () => void;
   /** Called when the transmission ends. `blocked` = the player talked over it. */
@@ -69,20 +71,24 @@ export class Frequency {
   /** Call every frame. Starts the next waiting transmission when the frequency is free. */
   update(now = performance.now()) {
     if (this.current || this.playerKeyed) return;
-    const i = this.queue.findIndex((q) => q.notBefore <= now);
-    if (i < 0) return;
-    const { t } = this.queue.splice(i, 1)[0]!;
-    const token = ++this.token;
-    this.current = t;
-    t.onStart?.();
-    const h = this.speak(t);
-    this.cancelCurrent = h.cancel;
-    void h.done.then(() => {
-      if (this.token !== token || this.current !== t) return;
-      this.current = null;
-      this.cancelCurrent = null;
-      t.onEnd?.(false);
-    });
+    while (true) {
+      const i = this.queue.findIndex((q) => q.notBefore <= now);
+      if (i < 0) return;
+      const { t } = this.queue.splice(i, 1)[0]!;
+      if (t.valid && !t.valid()) continue;
+      const token = ++this.token;
+      this.current = t;
+      t.onStart?.();
+      const h = this.speak(t);
+      this.cancelCurrent = h.cancel;
+      void h.done.then(() => {
+        if (this.token !== token || this.current !== t) return;
+        this.current = null;
+        this.cancelCurrent = null;
+        t.onEnd?.(false);
+      });
+      return;
+    }
   }
 
   /** Player keys the mic. */

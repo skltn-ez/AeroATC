@@ -830,36 +830,9 @@ export class GroundSim implements GroundSimApi {
     return best;
   }
 
-  private taxiCommand(rec: Rec, to: TaxiGoal, via: string[], holdShort?: string): GroundResult {
+  /** The way from where an aircraft is: from a stand first along its way out, then along the taxiways. */
+  private findWay(rec: Rec, to: TaxiGoal, via: string[], holdShort?: string) {
     const ac = rec.ac;
-    // Clearance accepted early: a push in progress or the tug-away wait carries it out.
-    if (rec.backing || rec.tugUntil !== null) {
-      rec.queuedTaxi = { to, via, holdShort };
-      return { ok: true };
-    }
-    // An arrival still rolling off the runway takes its clearance without stopping at the hold line.
-    if (rec.vacating && !rec.autoHeld && ac.kind === 'arrival') {
-      rec.queuedTaxi = { to, via, holdShort };
-      return { ok: true };
-    }
-    if (ac.phase === 'parked' && ac.kind === 'departure') {
-      const stand = this.standOf(ac.stand ?? '');
-      if (stand && !stand.pushback && !ac.started) {
-        return { ok: false, text: 'unable, engines are not running' };
-      }
-      if (stand && stand.pushback && stand.out.length === 0) {
-        return { ok: false, text: 'unable, we need pushback' };
-      }
-    }
-    if (to.kind === 'stand') {
-      const stand = this.standOf(to.id);
-      if (!stand) return { ok: false, text: `unable, there is no stand ${to.id}` };
-      const taken = this.recs.some((r) => r !== rec && r.ac.stand === to.id);
-      if (taken) return { ok: false, text: `unable, stand ${to.id} is occupied` };
-      if (rec.size.span > stand.maxSpan)
-        return { ok: false, text: `unable, stand ${to.id} is too small for us` };
-    }
-
     let route: ReturnType<typeof taxiRoute> | null = null;
     let prefix: P2[] = [];
     let prefixLen = 0;
@@ -876,7 +849,7 @@ export class GroundSim implements GroundSimApi {
           { to, via, holdShort },
           this.runways,
         );
-        if (!route.ok && (route.text.includes('behind us') || route.text.includes('no way there'))) {
+        if (!route.ok) {
           const q = this.nearestGraphPoint(outEnd, sub(outEnd, before));
           if (q) {
             const h = headingOf(q.dir);
@@ -913,6 +886,47 @@ export class GroundSim implements GroundSimApi {
         this.runways,
       );
     }
+    return { route, prefix, prefixLen, standOrigin };
+  }
+
+  /** The taxiway names of the shortest way it could be given now, or none. */
+  wayNames(callsign: string, to: TaxiGoal): string[] {
+    const rec = this.byCallsign.get(callsign);
+    const route = rec && this.findWay(rec, to, []).route;
+    return route?.ok ? route.names : [];
+  }
+
+  private taxiCommand(rec: Rec, to: TaxiGoal, via: string[], holdShort?: string): GroundResult {
+    const ac = rec.ac;
+    // Clearance accepted early: a push in progress or the tug-away wait carries it out.
+    if (rec.backing || rec.tugUntil !== null) {
+      rec.queuedTaxi = { to, via, holdShort };
+      return { ok: true };
+    }
+    // An arrival still rolling off the runway takes its clearance without stopping at the hold line.
+    if (rec.vacating && !rec.autoHeld && ac.kind === 'arrival') {
+      rec.queuedTaxi = { to, via, holdShort };
+      return { ok: true };
+    }
+    if (ac.phase === 'parked' && ac.kind === 'departure') {
+      const stand = this.standOf(ac.stand ?? '');
+      if (stand && !stand.pushback && !ac.started) {
+        return { ok: false, text: 'unable, engines are not running' };
+      }
+      if (stand && stand.pushback && stand.out.length === 0) {
+        return { ok: false, text: 'unable, we need pushback' };
+      }
+    }
+    if (to.kind === 'stand') {
+      const stand = this.standOf(to.id);
+      if (!stand) return { ok: false, text: `unable, there is no stand ${to.id}` };
+      const taken = this.recs.some((r) => r !== rec && r.ac.stand === to.id);
+      if (taken) return { ok: false, text: `unable, stand ${to.id} is occupied` };
+      if (rec.size.span > stand.maxSpan)
+        return { ok: false, text: `unable, stand ${to.id} is too small for us` };
+    }
+
+    const { route, prefix, prefixLen, standOrigin: fromStand } = this.findWay(rec, to, via, holdShort);
     if (!route.ok) return { ok: false, text: route.text };
 
     const oldTrail = trimTo(rec.trail, rec.s);
@@ -968,7 +982,7 @@ export class GroundSim implements GroundSimApi {
     ac.holdShort = holdShort ?? null;
     ac.phase = 'taxi';
     if (ac.kind === 'departure') ac.cleared = true;
-    if (standOrigin) ac.stand = null;
+    if (fromStand) ac.stand = null;
     this.clearPairs(ac.id);
     return { ok: true };
   }

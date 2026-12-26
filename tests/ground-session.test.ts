@@ -344,6 +344,48 @@ describe('GroundSession', () => {
     expect(warns2.length).toBe(0);
   });
 
+  it('same pair head-on within 3 minutes counted once but warned again', () => {
+    const world = new FakeWorld();
+    const a = mkAc({
+      id: 1,
+      callsign: 'A1',
+      kind: 'departure',
+      phase: 'taxi',
+      waiting: 'clearance',
+      comms: 'ground',
+    });
+    const b = mkAc({
+      id: 2,
+      callsign: 'B1',
+      kind: 'arrival',
+      phase: 'taxi',
+      waiting: 'clearance',
+      comms: 'ground',
+    });
+    world.aircraft = [a, b];
+    const s = makeSession(world);
+
+    world.pushEvent({ type: 'headOn', a, b });
+    tick(s, 1);
+    expect(s.stats.headOns).toBe(1);
+    const warns1 = s.log.filter((e) => e.kind === 'system' && e.text.includes('nose to nose'));
+    expect(warns1.length).toBe(1);
+
+    // same pair again within 3 minutes
+    tick(s, 120);
+    world.pushEvent({ type: 'headOn', a, b });
+    tick(s, 1);
+    expect(s.stats.headOns).toBe(1);
+    const warns2 = s.log.filter((e) => e.kind === 'system' && e.text.includes('nose to nose'));
+    expect(warns2.length).toBe(2);
+
+    // after 3 minutes, counted again
+    tick(s, 400);
+    world.pushEvent({ type: 'headOn', a, b });
+    tick(s, 1);
+    expect(s.stats.headOns).toBe(2);
+  });
+
   it('pause and speed', () => {
     const world = new FakeWorld();
     world.aircraft = [mkAc({ id: 1, callsign: 'THY3HM' })];

@@ -458,3 +458,80 @@ test('arrival vacating then taxiing each get a taxi command', () => {
   expect(cmd.type).toBe('taxi');
   expect(cmd.to.id).toBe('5');
 });
+
+function adviceOpts(world: GroundWorld) {
+  return {
+    departureHold: 'L',
+    facing: 'south' as const,
+    others: world.sim.aircraft as readonly Readonly<GroundAircraft>[],
+    runways: VNKT.runways,
+    final: world.final,
+    wayNames: (cs: string, to: { kind: 'hold' | 'stand'; id: string }) => world.wayNames(cs, to),
+  };
+}
+
+function runAdvice(
+  world: GroundWorld,
+  hours: number,
+): { goArounds: number; headOns: number; parked: number; takeoffs: number } {
+  let goArounds = 0;
+  let headOns = 0;
+  let parked = 0;
+  let takeoffs = 0;
+  const ticks = Math.round(hours * 3600 * 2);
+  for (let i = 0; i < ticks; i++) {
+    const events = world.step();
+    for (const e of events) {
+      if (e.type === 'goAround') goArounds++;
+      if (e.type === 'headOn') headOns++;
+      if (e.type === 'parked') parked++;
+      if (e.type === 'takeoff') takeoffs++;
+    }
+    // Once every 2.5 s = every 5 ticks, give ONE aircraft that has advice exactly that command.
+    if (i % 5 === 0) {
+      const opts = adviceOpts(world);
+      for (const ac of world.sim.aircraft) {
+        const cmd = nextCommand(MAP, ac, opts);
+        if (cmd) {
+          expect(world.command(ac.callsign, cmd), `${ac.callsign} ${JSON.stringify(cmd)}`).toEqual({
+            ok: true,
+          });
+          break;
+        }
+      }
+    }
+  }
+  return { goArounds, headOns, parked, takeoffs };
+}
+
+test.each([1, 2, 3])(
+  'advice policy plays 4+4/h for two hours without a jam (seed %i)',
+  (seed) => {
+    const world = new GroundWorld(MAP, VNKT, {
+      seed,
+      arrivalsPerHour: 4,
+      departuresPerHour: 4,
+      startParked: 0,
+    });
+    const r = runAdvice(world, 2);
+    expect(r.goArounds).toBe(0);
+    expect(r.headOns).toBeLessThanOrEqual(1);
+    expect(r.parked).toBeGreaterThanOrEqual(5);
+    expect(r.takeoffs).toBeGreaterThanOrEqual(5);
+  },
+  120000,
+);
+
+test('advice policy plays 9+9/h for two hours (seed 4)', () => {
+  const world = new GroundWorld(MAP, VNKT, {
+    seed: 4,
+    arrivalsPerHour: 9,
+    departuresPerHour: 9,
+    startParked: 0,
+  });
+  const r = runAdvice(world, 2);
+  expect(r.goArounds).toBe(0);
+  expect(r.headOns).toBeLessThanOrEqual(3);
+  expect(r.parked).toBeGreaterThanOrEqual(10);
+  expect(r.takeoffs).toBeGreaterThanOrEqual(10);
+}, 120000);
