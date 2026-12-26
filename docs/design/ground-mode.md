@@ -5,7 +5,8 @@ Written 26 December 2026 as a hand-over for the thread that builds the moving pa
 
 ## Done (steps 1 to 5: the map)
 
-- Branch `ground-mode`, on top of `kathmandu`. **Not pushed**: the owner has not said yes to that.
+- Branch `ground-mode`, on top of `kathmandu`. On the owner's public fork since 26 December 2026, with their yes; ask again
+  before pushing later work.
 - `data/ground/VNKT.json` (from `scripts/build-vnkt-ground.py osm-vnkt-ground-cache.json`; edit the script, never the JSON):
   the airport with its expansion finished. `checkGroundMap` finds no problems.
 - `src/core/ground/`: the taxiway graph, routes, holds and stands. `src/render/groundmap.ts`, `groundscene.ts`,
@@ -32,7 +33,6 @@ Planned shape: a clearance is one command, `taxi {to, via[], holdShort?}`. Aircr
 front, and F gets a direction lock. A runway hold stays a stop until cleared. Never present the game's own rules as real
 Kathmandu procedures.
 
-## Open questions for the owner
+## Open question for the owner
 
-- Push `ground-mode` to the public fork? One of the outside agents may only see public code.
 - Colour the aircraft by airline, or keep them all yellow?
