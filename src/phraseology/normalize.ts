@@ -137,6 +137,8 @@ const WORD_FIX: Record<string, string> = {
 
 /** Multi-word fixes applied to the cleaned string before tokenising. */
 const PHRASE_FIX: [RegExp, string][] = [
+  [/\bskip\s+hol\b/g, 'schiphol'],
+  [/\bskiphol\b/g, 'schiphol'],
   [/\bx[- ]ray\b/g, 'xray'],
   [/\bflight levels?\b/g, 'fl'],
   [/\bf l\b/g, 'fl'],
@@ -190,6 +192,8 @@ export function words(text: string, places: readonly string[] = []): string[] {
   let s = text
     .toLowerCase()
     .replace(/['’`]/g, '')
+    // Whisper writes "contact Tower 118, 280" for 118.280; elsewhere "heading 120, 180 knots" are two numbers
+    .replace(/(\bcontact\b\D*1(?:1[89]|2\d|3[0-6]))[.,]\s*(\d{1,3})\b/g, '$1 decimal $2')
     .replace(/(\d),(\d{3})\b/g, '$1$2')
     .replace(/(\d)\.(\d)/g, '$1 decimal $2')
     .replace(/[^a-z0-9]+/g, ' ');
