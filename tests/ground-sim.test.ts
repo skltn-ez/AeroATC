@@ -609,6 +609,16 @@ test('queued taxi during pushback is validated at once', () => {
     ok: false,
     text: 'unable, there is no taxiway ZZ',
   });
+  // A good one is kept: from then on it does not wait for the player, and it goes by itself.
+  const ac = sim.aircraft.find((a) => a.callsign === 'Q1')!;
+  runUntil(sim, () => ac.phase === 'taxi');
+  expect(ac.waiting).toBe('clearance');
+  expect(sim.command('Q1', { type: 'taxi', to: { kind: 'hold', id: 'L' }, via: [] })).toEqual({ ok: true });
+  expect(ac.waiting).toBeNull();
+  sim.step();
+  expect(ac.waiting).toBeNull();
+  runUntil(sim, () => ac.goal !== null);
+  expect(ac.goal).toEqual({ kind: 'hold', id: 'L' });
 });
 
 test('giveWay refuses when ways do not meet and the other has a clearance', () => {

@@ -766,7 +766,7 @@ export class GroundSim implements GroundSimApi {
     rec.speed = 0;
     ac.phase = 'taxi';
     ac.stand = null;
-    ac.waiting = 'clearance';
+    ac.waiting = rec.queuedTaxi ? null : 'clearance';
     ac.waitingFor = null;
     ac.stoppedAt = this.now;
     rec.tugUntil = this.now + 25;
@@ -961,6 +961,8 @@ export class GroundSim implements GroundSimApi {
       const route = taxiRoute(this.map, origin, { to, via, holdShort }, this.runways);
       if (!route.ok) return { ok: false, text: route.text };
       rec.queuedTaxi = { to, via, holdShort };
+      // It has what it asked for: nobody waits for the player any more.
+      if (ac.waiting === 'clearance') ac.waiting = null;
       return { ok: true };
     }
     if (ac.phase === 'parked' && ac.kind === 'departure') {
@@ -1334,6 +1336,7 @@ export class GroundSim implements GroundSimApi {
           const res = this.taxiCommand(rec, q.to, q.via, q.holdShort);
           if (!res.ok) {
             // Clearance no longer works: ask for a new one.
+            ac.waiting = 'clearance';
             events.push({ type: 'call', ac, what: 'taxi' });
           }
           // Success: no 'taxi' call, the aircraft just goes.
@@ -1846,7 +1849,7 @@ export class GroundSim implements GroundSimApi {
       rec.trail = trimTo(rec.trail, rec.s);
       this.refresh(rec);
       ac.ahead = [];
-      ac.waiting = 'clearance';
+      ac.waiting = rec.queuedTaxi ? null : 'clearance';
       ac.waitingFor = null;
       ac.goal = null;
       ac.stoppedAt = this.now;
@@ -1914,13 +1917,13 @@ export class GroundSim implements GroundSimApi {
     if (rec.heldStop) return;
     if (rec.autoHeld) return;
     if (c.reason) {
-      ac.waiting = c.reason;
+      ac.waiting = rec.queuedTaxi && c.reason === 'clearance' ? null : c.reason;
       ac.waitingFor = c.forId !== null ? (this.byId.get(c.forId)?.ac.callsign ?? null) : null;
     } else if (rec.stops.length === 0 && ac.goal === null) {
-      ac.waiting = 'clearance';
+      ac.waiting = rec.queuedTaxi ? null : 'clearance';
       ac.waitingFor = null;
     } else if (ac.speedKt < 0.05) {
-      ac.waiting = 'clearance';
+      ac.waiting = rec.queuedTaxi ? null : 'clearance';
       ac.waitingFor = null;
     }
   }
