@@ -135,7 +135,7 @@ export function stripStateText(ac: Readonly<GroundAircraft>): string {
 /** Action buttons that make sense for the selected aircraft right now. */
 export function availableActions(ac: Readonly<GroundAircraft>, map: GroundMap): StripAction[] {
   if (ac.comms !== 'ground') return [];
-  if (ac.waiting === 'headOn') return ['towBack'];
+  if (ac.waiting === 'headOn') return ['taxi', 'towBack'];
 
   const actions: StripAction[] = [];
   if (ac.kind === 'departure' && ac.phase === 'parked') {

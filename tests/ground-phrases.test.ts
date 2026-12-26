@@ -307,6 +307,18 @@ describe('ground parsing cases', () => {
       commands: [{ type: 'contactTower' }],
       rules: ['frequencyWrong'],
     },
+    {
+      text: 'Buddha Air 205 contact ground 121.9',
+      callsign: 'BHA205',
+      commands: [],
+      rules: ['alreadyOnGround'],
+    },
+    {
+      text: 'Buddha Air 205 contact kathmandu ground',
+      callsign: 'BHA205',
+      commands: [],
+      rules: ['alreadyOnGround'],
+    },
 
     // say again
     { text: 'Buddha Air 205 say again', callsign: 'BHA205', commands: [{ type: 'sayAgain' }] },
@@ -677,6 +689,7 @@ describe('ground chips and calls', () => {
       'runwayNotYours',
       'unknownPlace',
       'giveWayWho',
+      'alreadyOnGround',
     ];
     for (const r of rules) expect(GROUND_RULE_TEXT[r]).toBeTruthy();
   });

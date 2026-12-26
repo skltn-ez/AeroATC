@@ -296,8 +296,14 @@ function aircraftColour(ac: Readonly<GroundAircraft>, selected: boolean): string
 /** Transparent overlay canvas for live ground aircraft, routes and data blocks. */
 export class GroundTrafficView {
   private lastLabels = new Map<string, { x: number; y: number }>();
+  private labelBoxes = new Map<string, LabelBox>();
 
   constructor(private canvas: HTMLCanvasElement) {}
+
+  /** Placed label boxes from the most recent draw, keyed by callsign. */
+  get labels(): ReadonlyMap<string, LabelBox> {
+    return this.labelBoxes;
+  }
 
   draw(scene: TrafficScene): void {
     const c = this.canvas;
@@ -398,11 +404,13 @@ export class GroundTrafficView {
       this.lastLabels,
     );
     this.lastLabels = placed;
+    const boxes = new Map<string, LabelBox>();
 
     for (const spec of labelSpecs) {
       const pos = placed.get(spec.item.id);
       if (!pos) continue;
       const { w: bw, h: bh, ax, ay } = spec.item;
+      boxes.set(spec.item.id, { x: pos.x, y: pos.y, w: bw, h: bh });
       const border = borderColour(spec.label.tone);
 
       // Leader line from nearest point on label box to aircraft nose
@@ -435,5 +443,6 @@ export class GroundTrafficView {
       });
       g.restore();
     }
+    this.labelBoxes = boxes;
   }
 }

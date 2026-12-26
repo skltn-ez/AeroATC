@@ -1,4 +1,6 @@
-import { approachName, runwayById } from '../core';
+import { VNKT, approachName, runwayById } from '../core';
+import type { GroundSessionApi } from '../game/groundSessionApi';
+import { spokenCallsign } from '../phraseology/callsign';
 import type { ParseContext } from '../phraseology/parser';
 
 /** Callsigns written into the prompt; Whisper allows 224 prompt tokens and 12 transmissions use about 130. */
@@ -57,6 +59,45 @@ export function asrPrompt(ctx: ParseContext): string {
     return calls.length ? `${calls[i % calls.length]}, ${phrase}.` : `${phrase}.`;
   });
   return `${station}. ${lines.join(' ')}`;
+}
+
+const GROUND_TAXIWAYS = [
+  'Kilo',
+  'Lima',
+  'Echo',
+  'Delta',
+  'Charlie',
+  'Bravo',
+  'Uniform',
+  'Tango',
+  'Sierra',
+  'Foxtrot',
+  'Papa',
+  'Hotel',
+];
+
+/** Prompt for Whisper when controlling Kathmandu Ground. */
+export function groundPrompt(session: Pick<GroundSessionApi, 'sim'>): string {
+  const calls = session.sim.aircraft
+    .filter((a) => a.comms === 'ground' && a.type !== 'none')
+    .slice(0, MAX_CALLSIGNS)
+    .map((a) => spokenCallsign(a.callsign, VNKT.airlines));
+  const phrases = [
+    `taxi to holding point Lima runway zero two via ${GROUND_TAXIWAYS.slice(0, 6).join(', ')}`,
+    `taxi to stand five via ${GROUND_TAXIWAYS.slice(6).join(', ')}`,
+    'start up approved',
+    'pushback approved, facing south',
+    'hold short of Papa two',
+    'hold position',
+    'continue taxi',
+    `contact Kathmandu Tower ${VNKT.frequencies.tower.mhz}`,
+  ];
+  const n = calls.length ? Math.max(phrases.length, calls.length) : phrases.length;
+  const lines = Array.from({ length: n }, (_, i) => {
+    const phrase = phrases[i % phrases.length]!;
+    return calls.length ? `${calls[i % calls.length]}, ${phrase}.` : `${phrase}.`;
+  });
+  return `${VNKT.frequencies.ground.name}. ${lines.join(' ')}`;
 }
 
 const norm = (s: string) =>

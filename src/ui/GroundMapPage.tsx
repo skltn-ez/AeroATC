@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AIRPORTS, GROUND_MAPS, type GroundMap } from '../core';
 import { STAND_SIZES } from '../core/ground/map';
+import type { Settings } from '../game/settings';
 import {
   GroundMapView,
   apronFrame,
@@ -13,9 +14,13 @@ import {
   type MapFrame,
 } from '../render/groundmap';
 import { GroundScenery, type GroundContext } from '../render/groundscene';
+import type { Tts } from '../speech/tts';
+import type { VoiceInput } from '../speech/voiceInput';
+import { GroundGame } from './GroundGame';
 import { groundInfoAt, type GroundInfo } from './groundInfo';
 import { examplePlanes, formatRoute, routeInfo } from './groundRoute';
 import contextData from '../../data/ground/VNKT-context.json';
+import './groundmappage.css';
 
 const AP = AIRPORTS.VNKT!;
 const MAP: GroundMap = GROUND_MAPS.VNKT!;
@@ -43,7 +48,34 @@ function formatDate(iso: string): string {
   return `${d} ${months[m - 1]} ${y}`;
 }
 
-export function GroundMapPage({ onClose }: { onClose: () => void }) {
+/** The map viewer, or the game once a mode is chosen. */
+export function GroundMapPage(p: {
+  settings: Settings;
+  voice: VoiceInput;
+  tts: Tts;
+  onSettings: () => void;
+  onEnableVoice: () => void;
+  onClose: () => void;
+}) {
+  const [playing, setPlaying] = useState<'beginner' | 'pro' | null>(null);
+  const [gameKey, setGameKey] = useState(0);
+  if (!playing) return <MapViewer onPlay={setPlaying} onClose={p.onClose} />;
+  return (
+    <GroundGame
+      key={gameKey}
+      mode={playing}
+      settings={p.settings}
+      voice={p.voice}
+      tts={p.tts}
+      onSettings={p.onSettings}
+      onEnableVoice={p.onEnableVoice}
+      onQuit={() => setPlaying(null)}
+      onAgain={() => setGameKey((k) => k + 1)}
+    />
+  );
+}
+
+function MapViewer({ onPlay, onClose }: { onPlay: (mode: 'beginner' | 'pro') => void; onClose: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<GroundMapView | null>(null);
   const frameRef = useRef<MapFrame | null>(null);
@@ -172,10 +204,10 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
     return () => ro.disconnect();
   }, []);
 
-  // Escape to close.
+  // Escape to close (only when viewing the map without an open dialog).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !document.querySelector('.overlay')) {
         e.preventDefault();
         onClose();
       }
@@ -370,6 +402,23 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
           )}
         </main>
         <aside class="ground-panel" aria-label="Route and map information">
+          <section class="ground-start">
+            <h2>Play Kathmandu Ground</h2>
+            <p class="dim ground-note">
+              Guide arrivals to their stands and departures to the runway hold, by voice or clicks.
+            </p>
+            <div class="ground-mode-cards">
+              <button type="button" class="ground-mode-btn" onClick={() => onPlay('beginner')}>
+                <strong>Beginner</strong>
+                <span>Light traffic, no time limit, with phrase suggestions.</span>
+              </button>
+              <button type="button" class="ground-mode-btn" onClick={() => onPlay('pro')}>
+                <strong>Professional</strong>
+                <span>Busier traffic, 45 minutes, no hints.</span>
+              </button>
+            </div>
+          </section>
+
           <section>
             <h2>Check a route</h2>
             <label class="form-row">

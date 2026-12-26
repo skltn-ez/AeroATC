@@ -33,7 +33,17 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showLearn, setShowLearn] = useState(false);
   const [showGround, setShowGround] = useState(false);
-  const [GroundComp, setGroundComp] = useState<((p: { onClose: () => void }) => JSX.Element) | null>(null);
+  const [GroundComp, setGroundComp] = useState<
+    | ((p: {
+        settings: Settings;
+        voice: VoiceInput;
+        tts: Tts;
+        onSettings: () => void;
+        onEnableVoice: () => void;
+        onClose: () => void;
+      }) => JSX.Element)
+    | null
+  >(null);
   const openGround = () => {
     setShowGround(true);
     if (!GroundComp)
@@ -86,7 +96,7 @@ export function App() {
 
   // menu ambience, if turned on: browsers only allow audio after a click or key, so start on the first one
   useEffect(() => {
-    if (session || !settings.menuSound) return;
+    if (session || showGround || !settings.menuSound) return;
     const go = () => {
       sounds.setVolume(settingsRef.current.sfxVolume);
       sounds.unlock();
@@ -138,14 +148,14 @@ export function App() {
       if (text) session.transmit(text, 'voice', blocked);
     });
   };
-  const live = useRef({ pttDown, pttUp, session, patch });
-  live.current = { pttDown, pttUp, session, patch };
+  const live = useRef({ pttDown, pttUp, session, patch, showGround });
+  live.current = { pttDown, pttUp, session, patch, showGround };
 
   // Keyboard: PTT key (hold), Enter to type, Escape to deselect, H for a halo, C for headings.
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      const { session: s, pttDown: d } = live.current;
-      if (!s || s.finished || isTextField(e.target) || (e.target as Element).closest?.('.overlay')) return;
+      const { session: s, pttDown: d, showGround: g } = live.current;
+      if (g || !s || s.finished || isTextField(e.target) || (e.target as Element).closest?.('.overlay')) return;
       if (e.code === settingsRef.current.pttKey) {
         // Space on a focused button would also click it: PTT wins.
         e.preventDefault();
@@ -167,9 +177,12 @@ export function App() {
         live.current.patch({ showHeadings: !settingsRef.current.showHeadings });
     };
     const up = (e: KeyboardEvent) => {
+      if (live.current.showGround || !live.current.session) return;
       if (e.code === settingsRef.current.pttKey) live.current.pttUp();
     };
-    const blur = () => live.current.pttUp();
+    const blur = () => {
+      if (!live.current.showGround && live.current.session) live.current.pttUp();
+    };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
@@ -240,7 +253,26 @@ export function App() {
             <div class="ground-loading">Loading map…</div>
           </div>
         );
-      return <GroundComp onClose={() => setShowGround(false)} />;
+      return (
+        <>
+          <GroundComp
+            settings={settings}
+            voice={voice}
+            tts={tts}
+            onSettings={() => setShowSettings(true)}
+            onEnableVoice={() => patch({ voice: true })}
+            onClose={() => setShowGround(false)}
+          />
+          {showSettings && (
+            <SettingsDialog
+              settings={settings}
+              voice={voice.state}
+              onChange={patch}
+              onClose={() => setShowSettings(false)}
+            />
+          )}
+        </>
+      );
     }
     return (
       <div class="app">

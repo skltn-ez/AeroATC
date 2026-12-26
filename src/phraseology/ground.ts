@@ -573,6 +573,7 @@ export const GROUND_RULE_TEXT: Record<string, string> = {
   runwayNotYours: 'Runway clearances come from Tower, not Ground.',
   unknownPlace: 'That stand, hold or taxiway is not on the map.',
   giveWayWho: 'Say which aircraft to give way to (callsign or type).',
+  alreadyOnGround: 'They are already on Ground.',
 };
 
 function parseTaxi(
@@ -1063,6 +1064,15 @@ function parseOne(
       (rest[j] === towerNameLower || rest[j] === 'schiphol' || rest[j] === 'tribhuvan')
     )
       j++;
+    if (rest[j] === 'ground') {
+      j++;
+      const freq = readFreq(rest, j);
+      if (freq) j = freq.next;
+      return {
+        issues: [{ severity: 'warn', rule: 'alreadyOnGround', said: said(rest, i, j), expected: '' }],
+        next: j,
+      };
+    }
     if (rest[j] === 'tower') j++;
     // if we didn't find "tower", still treat as contact tower in ground context
     const freq = readFreq(rest, j);

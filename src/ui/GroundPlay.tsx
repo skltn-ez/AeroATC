@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AIRPORTS, GROUND_MAPS, type GroundMap } from '../core';
+import { nearestNode, routeNodes, type P2 } from '../core/ground/graph';
+import { taxiRoute } from '../core/ground/taxiRoute';
 import type { GroundAircraft, GroundCommand } from '../core/ground/types';
 import type { GroundLogEntry, GroundSessionApi } from '../game/groundSessionApi';
+import { GROUND_RULE_TEXT } from '../phraseology/ground';
 import { RULE_TEXT } from '../phraseology/phrases';
 import {
   GroundMapView,
@@ -101,12 +104,14 @@ function StripItem({
   selected,
   simTime,
   towerStyle,
+  hasAdvice,
   onSelect,
 }: {
   ac: Readonly<GroundAircraft>;
   selected: boolean;
   simTime: number;
   towerStyle?: boolean;
+  hasAdvice?: boolean;
   onSelect: () => void;
 }) {
   const waiting = isWaitingForPlayer(ac);
@@ -120,6 +125,7 @@ function StripItem({
     waiting ? 'waiting' : '',
     headOn ? 'headon' : '',
     towerStyle ? 'tower' : '',
+    hasAdvice ? 'has-advice' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -133,7 +139,15 @@ function StripItem({
       onClick={onSelect}
     >
       <div class="gp-strip-row">
-        <span class="gp-strip-cs">{ac.callsign}</span>
+        <span class="gp-strip-cs">
+          {ac.callsign}
+          {hasAdvice && (
+            <span class="gp-strip-advice" aria-hidden="true" title="Next instruction ready">
+              {' '}
+              •
+            </span>
+          )}
+        </span>
         <span class="gp-strip-type">{ac.type}</span>
       </div>
       <div class="gp-strip-route">{route}</div>
@@ -198,7 +212,7 @@ function LogEntryView({ e }: { e: GroundLogEntry }) {
               ) : null}
             </>
           ) : (
-            (RULE_TEXT[iss.rule] ?? iss.rule)
+            (GROUND_RULE_TEXT[iss.rule] ?? RULE_TEXT[iss.rule] ?? iss.rule)
           )}
         </div>
       ))}
@@ -209,6 +223,29 @@ function LogEntryView({ e }: { e: GroundLogEntry }) {
       )}
     </div>
   );
+}
+
+function previewToTaxiway(pos: P2, taxiway: string): P2[] | null {
+  const start = nearestNode(MAP.graph, pos);
+  if (start < 0) return null;
+  let bestNode = -1;
+  let bestD = Infinity;
+  for (let i = 0; i < MAP.graph.nodes.length; i++) {
+    for (const e of MAP.graph.adj[i]!) {
+      if (e.ref === taxiway && !e.closed) {
+        const n = MAP.graph.nodes[i]!;
+        const d = Math.hypot(n.x - pos.x, n.z - pos.z);
+        if (d < bestD) {
+          bestD = d;
+          bestNode = i;
+        }
+        break;
+      }
+    }
+  }
+  if (bestNode < 0) return null;
+  const path = routeNodes(MAP.graph, start, bestNode);
+  return path && path.length >= 2 ? path.map((i) => MAP.graph.nodes[i]!) : null;
 }
 
 export function GroundPlay(p: {
@@ -222,9 +259,21 @@ export function GroundPlay(p: {
   onEnableVoice: () => void;
   onSettings: () => void;
   onEnd: () => void;
+  onFrame?: (frame: MapFrame, dtS: number) => void;
 }) {
-  const { session, voice, draft, setDraft, inputRef, onPttDown, onPttUp, onEnableVoice, onSettings, onEnd } =
-    p;
+  const {
+    session,
+    voice,
+    draft,
+    setDraft,
+    inputRef,
+    onPttDown,
+    onPttUp,
+    onEnableVoice,
+    onSettings,
+    onEnd,
+    onFrame,
+  } = p;
   useGroundSession(session);
 
   const mapCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -239,6 +288,7 @@ export function GroundPlay(p: {
   const historyRef = useRef<{ list: string[]; i: number; draft: string }>({ list: [], i: -1, draft: '' });
 
   const [frameTick, bumpFrame] = useState(0);
+  const [, bumpWait] = useState(0);
   const [routeDraft, setRouteDraft] = useState<RouteDraft | null>(null);
   const [pickingGiveWayFor, setPickingGiveWayFor] = useState<string | null>(null);
 
@@ -251,6 +301,39 @@ export function GroundPlay(p: {
       session.selected ? (session.sim.aircraft.find((a) => a.callsign === session.selected) ?? null) : null,
     [session.selected, session.sim.aircraft, session.version],
   );
+
+  const draftPreview = useMemo((): { points: readonly P2[] | null; ok: boolean; error: string | null } => {
+    if (!routeDraft || !selectedAc || routeDraft.callsign !== selectedAc.callsign) {
+      return { points: null, ok: true, error: null };
+    }
+    if (routeDraft.goal) {
+      const r = taxiRoute(
+        MAP,
+        { pos: selectedAc.pos, headingDeg: selectedAc.headingDeg },
+        {
+          to: routeDraft.goal,
+          via: routeDraft.via,
+          ...(routeDraft.holdShort ? { holdShort: routeDraft.holdShort } : {}),
+        },
+        AP.runways,
+      );
+      return r.ok ? { points: r.points, ok: true, error: null } : { points: null, ok: false, error: r.text };
+    }
+    const lastTw = routeDraft.via[routeDraft.via.length - 1];
+    if (lastTw) {
+      return { points: previewToTaxiway(selectedAc.pos, lastTw), ok: true, error: null };
+    }
+    return { points: null, ok: true, error: null };
+  }, [routeDraft, selectedAc]);
+  const draftPreviewRef = useRef(draftPreview);
+  draftPreviewRef.current = draftPreview;
+
+  // Tick every second while running so waiting times on strips count up.
+  useEffect(() => {
+    if (session.paused || session.finished) return;
+    const id = setInterval(() => bumpWait((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [session, session.paused, session.finished]);
 
   // Clear route builder or give-way mode if selection changes away from that aircraft.
   useEffect(() => {
@@ -321,21 +404,31 @@ export function GroundPlay(p: {
   }, []);
 
   // Single requestAnimationFrame loop: advance session time and draw live traffic.
+  const onFrameRef = useRef(onFrame);
+  onFrameRef.current = onFrame;
   useEffect(() => {
     let raf = 0;
+    let prev: number | null = null;
     const loop = (now: number) => {
+      const dtS = prev === null ? 0 : Math.min(0.25, Math.max(0, (now - prev) / 1000));
+      prev = now;
       session.frame(now);
       const frame = frameRef.current;
       const canvas = trafficCanvasRef.current;
-      if (frame && canvas) {
-        if (!trafficViewRef.current) trafficViewRef.current = new GroundTrafficView(canvas);
-        trafficViewRef.current.draw({
-          ap: AP,
-          frame,
-          aircraft: session.sim.aircraft,
-          selected: session.selected,
-          time: session.sim.time,
-        });
+      if (frame) {
+        if (canvas) {
+          if (!trafficViewRef.current) trafficViewRef.current = new GroundTrafficView(canvas);
+          trafficViewRef.current.draw({
+            ap: AP,
+            frame,
+            aircraft: session.sim.aircraft,
+            selected: session.selected,
+            draft: draftPreviewRef.current.points,
+            draftOk: draftPreviewRef.current.ok,
+            time: session.sim.time,
+          });
+        }
+        onFrameRef.current?.(frame, dtS);
       }
       raf = requestAnimationFrame(loop);
     };
@@ -472,7 +565,9 @@ export function GroundPlay(p: {
       return;
     }
 
-    const hit = pickAircraft(AP, frame, session.sim.aircraft, px, py);
+    const hit =
+      pickAircraft(AP, frame, session.sim.aircraft, px, py) ??
+      pickAircraft(AP, frame, session.sim.aircraft, px, py, trafficViewRef.current?.labels);
     if (pickingGiveWayFor) {
       if (hit && hit !== pickingGiveWayFor) {
         session.send(pickingGiveWayFor, [{ type: 'giveWay', to: hit }]);
@@ -579,11 +674,6 @@ export function GroundPlay(p: {
   const micClass = `gp-ptt-btn${voice.status === 'recording' ? ' live' : ''}`;
   const voiceInactive = voice.status === 'off' || voice.status === 'error';
 
-  const phrasePct =
-    session.stats.phraseCount > 0
-      ? `${Math.round(session.stats.phraseSum / session.stats.phraseCount)}%`
-      : '—';
-
   return (
     <div class="gp-app">
       <header class="topbar gp-topbar">
@@ -659,6 +749,7 @@ export function GroundPlay(p: {
                 ac={ac}
                 selected={session.selected === ac.callsign}
                 simTime={session.sim.time}
+                hasAdvice={session.mode === 'beginner' && session.advice(ac.callsign) !== null}
                 onSelect={() => session.select(ac.callsign)}
               />
             ))}
@@ -680,6 +771,7 @@ export function GroundPlay(p: {
                 ac={ac}
                 selected={session.selected === ac.callsign}
                 simTime={session.sim.time}
+                hasAdvice={session.mode === 'beginner' && session.advice(ac.callsign) !== null}
                 onSelect={() => session.select(ac.callsign)}
               />
             ))}
@@ -702,6 +794,7 @@ export function GroundPlay(p: {
                 selected={session.selected === ac.callsign}
                 simTime={session.sim.time}
                 towerStyle={ac.comms === 'tower'}
+                hasAdvice={session.mode === 'beginner' && session.advice(ac.callsign) !== null}
                 onSelect={() => session.select(ac.callsign)}
               />
             ))}
@@ -743,11 +836,15 @@ export function GroundPlay(p: {
 
           {selectedAc && (
             <section class="gp-action-area" aria-label="Selected aircraft actions">
-              {advicePhrase && (
+              {adviceCmd && advicePhrase && (
                 <div class="gp-help-line">
                   <span>Say: "{advicePhrase}"</span>
-                  <button type="button" class="btn small" onClick={() => setDraft(advicePhrase)}>
-                    Put in the box
+                  <button
+                    type="button"
+                    class="btn small"
+                    onClick={() => session.send(selectedAc.callsign, [adviceCmd])}
+                  >
+                    Say it
                   </button>
                 </div>
               )}
@@ -757,6 +854,11 @@ export function GroundPlay(p: {
                   <span class="gp-draft-text">
                     {draftText(routeDraft) || 'Click stand, taxiways or hold on the map'}
                   </span>
+                  {draftPreview.error && (
+                    <span class="gp-draft-err" role="status">
+                      {draftPreview.error}
+                    </span>
+                  )}
                   <button
                     type="button"
                     class="btn small"
@@ -934,55 +1036,6 @@ export function GroundPlay(p: {
           )}
         </div>
       </footer>
-
-      {session.finished && (
-        <div class="overlay">
-          <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="gp-finished-title">
-            <h1 id="gp-finished-title">Session complete</h1>
-            <table class="score">
-              <tbody>
-                <tr>
-                  <td>Score</td>
-                  <td>{session.score.toLocaleString('en')}</td>
-                </tr>
-                <tr>
-                  <td>Arrivals parked</td>
-                  <td>{session.stats.arrivals}</td>
-                </tr>
-                <tr>
-                  <td>Departures handed to Tower</td>
-                  <td>{session.stats.departures}</td>
-                </tr>
-                <tr>
-                  <td>Head-ons</td>
-                  <td>{session.stats.headOns}</td>
-                </tr>
-                <tr>
-                  <td>Tow-backs</td>
-                  <td>{session.stats.towBacks}</td>
-                </tr>
-                <tr>
-                  <td>Go-arounds</td>
-                  <td>{session.stats.goArounds}</td>
-                </tr>
-                <tr>
-                  <td>Total aircraft wait time</td>
-                  <td>{formatWait(session.stats.waitedS)}</td>
-                </tr>
-                <tr>
-                  <td>Phraseology</td>
-                  <td>{phrasePct}</td>
-                </tr>
-              </tbody>
-            </table>
-            <div style="display:flex;justify-content:flex-end">
-              <button type="button" class="btn primary" onClick={onEnd}>
-                Back to menu
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

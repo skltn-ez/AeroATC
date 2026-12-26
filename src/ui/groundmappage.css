@@ -1,0 +1,41 @@
+.ground-start {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ground-mode-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ground-mode-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--blue-line);
+  background: var(--blue-bg);
+  color: var(--text);
+  text-align: left;
+  width: 100%;
+}
+
+.ground-mode-btn:hover {
+  border-color: var(--blue);
+}
+
+.ground-mode-btn strong {
+  font-size: 13.5px;
+  color: var(--blue-text);
+}
+
+.ground-mode-btn span {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text2);
+}

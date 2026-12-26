@@ -100,7 +100,7 @@ test('stripRouteText and stripStateText produce expected words', () => {
 
 test('availableActions returns only sensible actions for the current state', () => {
   expect(availableActions(ac({ comms: 'tower' }), map)).toEqual([]);
-  expect(availableActions(ac({ phase: 'taxi', waiting: 'headOn' }), map)).toEqual(['towBack']);
+  expect(availableActions(ac({ phase: 'taxi', waiting: 'headOn' }), map)).toEqual(['taxi', 'towBack']);
 
   // Parked departure progression: clearance -> startup -> pushback (stand 5) or taxi (stand D1)
   expect(availableActions(ac({ phase: 'parked', cleared: false }), map)).toEqual(['clearance']);
