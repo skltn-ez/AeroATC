@@ -51,3 +51,6 @@ export const GROUND_MAPS: Record<string, GroundMap> = {
   VNKT: loadGroundMap(VNKT, vnktGround as unknown as GroundMapJson),
 };
 export { typeName, typeMatches } from './commands/apply';
+export * from './ground/taxiRoute';
+export * from './ground/groundSim';
+export * from './ground/groundWorld';
