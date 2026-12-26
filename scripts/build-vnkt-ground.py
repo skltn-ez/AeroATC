@@ -104,18 +104,26 @@ WIDTH = {"H": 25, "S": 29, "T": 29}  # S11; the others are 23 m (AD2, S11)
 # Unnamed connectors: H to the maintenance and VVIP apron, the taxilane behind stands D15 to D17, the way into the
 # remote apron, the lines on to the new north apron.
 UNNAMED = [909580842, 220704664, 220704666, 340948571, 909580852, 909580853, 1554926421, 1554926423]
-PADS = [909580854, 1453500828, 1557496092]  # turning loops on the runway ends: drawn, not taxiways
+# Pavement beside the runway that is no taxiway, as solid shapes: the turn pad at the runway 20 end (OSM 909580854 is the
+# line round it), and the square corner where L meets the runway's end. The two older loops at the 02 end (1453500828 and
+# 1557496092) are left out: L and K take their place, and L is built over one of them.
+PAD_LINE = 909580854
 
 taxiways = []
 for ref, ids in NAMED.items():
     for i in ids:
         pts = way(i)
         if ref == "J":  # stop at the runway edge: its end is within joining distance of B, across the runway
-            pts = [p for p in pts if xy(p)[1] > 22] + [ll(2076, 24)]
+            pts = [p for p in pts if xy(p)[1] > 22][1:] + [ll(2076, 24)]
+            pts.insert(0, ll(1712, 344))  # not quite to the apron's edge
         if i == 1554926429:  # drawn on round the corner: from where it leaves P's line it is S
             k = next(j for j, p in enumerate(pts) if xy(p)[0] > 2800 and xy(p)[1] > -166)
             taxiways.append({"ref": "S", "w": 23, "pts": pts[k - 1:], "status": "open"})
             pts = pts[:k]
+        if ref in "ST":  # the last bit on to the runway is drawn below, as curves
+            pts = [p for p in pts if xy(p)[1] < -36] + ([ll(xy(pts[-1])[0], -35)] if xy(pts[-1])[1] > -36 else []) \
+                if xy(pts[-1])[1] > -36 else ([ll(xy(pts[0])[0], -35)] if xy(pts[0])[1] > -36 else []) \
+                + [p for p in pts if xy(p)[1] < -36]
         taxiways.append({"ref": ref, "w": WIDTH.get(ref, 23), "pts": pts, "status": "open"})
 for i in UNNAMED:
     taxiways.append({"w": 23, "pts": way(i), "status": "open"})
@@ -137,23 +145,27 @@ FINISHED = [
     ("P", [(-281, YP), (-118, YP), (792, YP), (880, YP), (930, -161), (985, -141), (1030, -124), (1075, -113), (1120, -109)]),
     ("E", [(792, -65), (792, YP)]),
     ("E", turn((792, YP), EAST, S_)),
-    ("K", [(-118, 0), (-118, YP)]), ("K", turn((-118, 0), WEST, N)), ("K", turn((-118, YP), EAST, N)),
-    ("L", [(-281, 0), (-281, YP)]), ("L", turn((-281, 0), WEST, N)), ("L", turn((-281, YP), EAST, N)),
+    ("K", [(-118, -35), (-118, YP)]), ("K", turn((-118, 0), WEST, N)), ("K", turn((-118, 0), WEST, S_)), ("K", turn((-118, YP), EAST, N)),
+    ("L", [(-281, -35), (-281, YP)]), ("L", turn((-281, 0), WEST, N)), ("L", turn((-281, YP), EAST, N)),
     ("F", [(2216, -108), (2492, -108)]),
-    ("U", [(2492, 0), (2492, -108), (2492, -170)]), ("U", turn((2492, 0), WEST, N)), ("U", turn((2492, 0), WEST, S_)),
+    ("U", [(2492, -35), (2492, -108), (2492, -170)]), ("U", turn((2492, 0), WEST, N)), ("U", turn((2492, 0), WEST, S_)),
     ("U", turn((2492, -170), EAST, N)), ("U", turn((2492, -170), EAST, S_)),
-    ("Q", [(1743, YE), (1743, 165)]), ("Q", turn((1743, YE), EAST, N, 30)), ("Q", turn((1743, YE), EAST, S_, 30)),
-    ("R", [(2497, YE), (2497, 215)]), ("R", turn((2497, YE), EAST, N, 30)), ("R", turn((2497, YE), EAST, S_, 30)),
+    ("T", turn((2769.5, 0), WEST, N)), ("T", turn((2769.5, 0), WEST, S_)), ("S", turn((2927.5, 0), WEST, N)), ("S", turn((2927.5, 0), WEST, S_)),
+    # the lines across the hangar areas are the game's own: Q on to J, R to a lane along the hangars
+    ("Q", [(1743, YE + 30), (1743, 270), (1741, 285), (1736, 298), (1728, 311), (1719, 332)]), ("Q", turn((1743, YE), EAST, N, 30)), ("Q", turn((1743, YE), EAST, S_, 30)),
+    ("R", [(2497, YE + 30), (2497, 235)]), ("R", turn((2497, 270), WEST, N)), ("R", turn((2497, 270), WEST, S_)),
+    ("R", [(2435, 270), (2462, 270), (2532, 270), (2598, 270)]), ("R", turn((2497, YE), EAST, N, 30)), ("R", turn((2497, YE), EAST, S_, 30)),
 ]
 for ref, pts in FINISHED:
-    taxiways.append({"ref": ref, "w": 23, "pts": [ll(*p) for p in pts], "status": "open", "measured": True})
-# the new north apron as drawn, a little longer than OSM has it, and the two hangar areas
+    taxiways.append({"ref": ref, "w": WIDTH.get(ref, 23), "pts": [ll(*p) for p in pts], "status": "open", "measured": True})
+# the new north apron as drawn, a little longer than OSM has it, and the two hangar areas; the one at J takes in the
+# remote apron (OSM 912639950) and the strip along J that the drawing leaves out, as one surface
 NEW_APRONS = [
-    [(3030, -215), (3062, -215), (3062, -481), (3030, -481)],
+    [(2440, -212), (2449, -202), (2520, -202), (2546, -221), (2456, -230)],  # squares off the domestic apron at U1
+    [(2599, -217), (3062, -215), (3062, -481), (2601, -483)],
     [(2428, 200), (2413, 211), (2413, 315), (2421, 327), (2476, 351), (2613, 350), (2620, 340), (2620, 211), (2608, 200)],
-    [(1611, 154), (1617, 149), (1896, 149), (1850, 186), (1852, 213), (1894, 257), (1828, 315), (1881, 370), (1832, 429),
-     (1824, 429), (1611, 317)],
-    [(1895, 222), (1956, 169), (1962, 149), (2127, 150), (2124, 179), (2110, 188), (1991, 188), (1981, 179), (1912, 240)],
+    [(1611, 154), (1617, 149), (2122, 149), (2127, 154), (2124, 179), (2110, 188), (1996, 190), (2032, 243), (1935, 330),
+     (1881, 370), (1832, 429), (1824, 429), (1611, 317)],
 ]
 
 # ---------------------------------------------------------------- holds (S15; measured)
@@ -237,10 +249,15 @@ out = {
     "source": "OpenStreetMap (Overpass API); names, closures, holds and jet bays from CAAN publications",
     "licence": "ODbL 1.0",
     "attribution": "Airport layout © OpenStreetMap contributors",
-    # paved length beyond both thresholds
-    "pavement": {"w": 45, "pts": [way(1453500827)[-1], way(1453500826)[0]]},
-    "pads": [way(i) for i in PADS],
-    "aprons": [ring(i) for i in (736369689, 736369694, 340948578, 220704670, 912639950, 1368706500)]
+    # paved length beyond both thresholds, at the 02 end as far as L's outer edge
+    "pavement": {"w": 45, "pts": [ll(-292.5, xy(way(1453500827)[-1])[1]), way(1453500826)[0]]},
+    "pads": [[ll(*p) for p in a] for a in (
+        [(2940, 20), (2972, 60), (2981, 66), (2992, 68), (3024, 68), (3035, 65), (3043, 57), (3047, 46), (3047, 20)],
+        [(-292.5, -36), (-292.5, 0), (-270, 0), (-270, -36)],
+    )],
+    # pulled in a little, to stay on the pavement
+    "padLines": [[ll(2928 + (x - 2928) * 0.92, y * 0.95) for x, y in map(xy, way(PAD_LINE))]],
+    "aprons": [ring(i) for i in (736369689, 736369694, 340948578, 220704670)]
               + [[ll(*p) for p in a] for a in NEW_APRONS],
     "buildings": [{"name": n, "ring": ring(i)} for n, i in
                   [("International", 327224048), ("Arrivals", 327212841), ("Domestic", 185408474), ("", 207258307)]],
@@ -249,8 +266,8 @@ out = {
     "stands": stands,
     "areas": [
         {"name": "North apron", "note": "", "p": ll(2846, -495)},
-        {"name": "Hangar area", "note": "", "p": ll(2517, 285)},
-        {"name": "Hangar area", "note": "", "p": ll(1690, 240)},
+        {"name": "Hangar area", "note": "", "p": ll(2517, 312)},
+        {"name": "Hangar area", "note": "", "p": ll(1677, 215)},
         {"name": "Remote apron", "note": "only over the runway", "p": ll(1935, 285), "minor": True},
         {"name": "Maintenance", "note": "", "p": ll(2232, -235), "minor": True},
         {"name": "Military", "note": "", "p": ll(2335, -310), "minor": True},

@@ -30,7 +30,10 @@ export interface GroundMapJson {
   /** Paved centreline from end to end, thresholds or not, and its width in metres. */
   pavement: { w: number; pts: LatLon[] };
   /** Turning loops at the runway ends (centrelines). */
+  /** Paved areas beside the runway that are no taxiway: solid shapes. */
   pads: LatLon[][];
+  /** The painted lines round a turn pad. */
+  padLines: LatLon[][];
   aprons: LatLon[][];
   buildings: { name: string; ring: LatLon[] }[];
   /** `measured`: scaled off a drawing, not from OpenStreetMap. */

@@ -15,6 +15,38 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 # our type -> their file, where the name differs
 FILES = {"AT72": "AT75", "E190": "E195"}
+# The turboprops' files hold only an outline, so the lines inside are ours, in metres on the finished shape: where the
+# cockpit, the wing's edges on top of the fuselage, the engines and the propellers are. y is mirrored where it says both.
+TURBOPROPS = {
+    "AT72": {"nose": 13.6, "wing": (2.5, -0.1), "body": 1.7, "engine": 4.0, "half": 0.45, "prop": (4.4, 3.93), "tail": (-11.3, -13.0),
+             "fin": -7.6},
+    "DH8D": {"nose": 16.4, "wing": (2.7, -0.3), "body": 1.4, "engine": 4.45, "half": 0.48, "prop": (5.4, 4.11), "tail": (-14.0, -15.5),
+             "fin": -9.4},
+}
+
+
+def turboprop(t):
+    """(propellers as thin filled bars, the lines inside)."""
+    n, (w0, w1), b, e, h = t["nose"], t["wing"], t["body"], t["engine"], t["half"]
+    (px, d), (t0, t1), fin = t["prop"], t["tail"], t["fin"]
+    bars, inner = [], []
+    for k in (1, -1):
+        y = e * k
+        bars.append([px - 0.14, y - d / 2, px + 0.14, y - d / 2, px + 0.14, y + d / 2, px - 0.14, y + d / 2, px - 0.14, y - d / 2])
+        # the cowling on the wing, and the ring behind the spinner
+        inner.append([w0, y - h, w1 + 0.7, y - h * 0.8, w1 + 0.2, y, w1 + 0.7, y + h * 0.8, w0, y + h])
+        inner.append([px - 0.35, y - h * 0.8, px - 0.35, y + h * 0.8])
+        # side windows of the cockpit
+        inner.append([n - 1.0, 0.72 * k, n - 1.7, 0.95 * k, n - 1.6, 0.55 * k])
+    inner.append([n - 1.0, -0.72, n - 0.75, -0.35, n - 0.7, 0, n - 0.75, 0.35, n - 1.0, 0.72])
+    inner.append([n - 1.6, -0.55, n - 1.35, -0.25, n - 1.32, 0, n - 1.35, 0.25, n - 1.6, 0.55])
+    inner.append([n - 0.7, 0, n - 1.32, 0])
+    # high wing and T-tail: their edges cross the fuselage on top
+    inner += [[x, -y, x, y] for x, y in ((w0, b), (w1, b), (t0, 0.5), (t1, 0.2))]
+    inner.append([fin, 0, t0, 0.2, t1, 0.14, t1, -0.14, t0, -0.2, fin, 0])
+    return bars, inner
+
+
 SVG = "{http://www.w3.org/2000/svg}"
 ARGS = {"m": 2, "l": 2, "h": 1, "v": 1, "c": 6, "s": 4, "q": 4, "z": 0}
 
@@ -102,6 +134,15 @@ def main():
         # the drawing's nose is up; ours is along +x
         flat = lambda s: [round(n, 2) for x, y in s for n in ((cy - y) * ky, (x - cx) * kx)]
         out[name] = {"outline": [flat(s) for s in paths[0]], "detail": [flat(s) for p in paths[1:] for s in p]}
+        if name in TURBOPROPS:
+            bars, inner = turboprop(TURBOPROPS[name])
+            o = out[name]["outline"][0]
+            turns = lambda l: sum(l[i] * l[i + 3] - l[i + 2] * l[i + 1] for i in range(0, len(l) - 2, 2)) > 0
+            for bar in bars:  # drawn the same way round as the outline, or the two would cut each other out
+                if turns(bar) != turns(o):
+                    bar = [v for i in range(len(bar) - 2, -1, -2) for v in bar[i : i + 2]]
+                out[name]["outline"].append([round(v, 2) for v in bar])
+            out[name]["detail"] = [[round(v, 2) for v in l] for l in inner]
         print(name, "stretch", round(kx / ky, 3), "parts", len(paths[0]), len(out[name]["detail"]))
     text = json.dumps(out, separators=(",", ":"))
     (ROOT / "data/ground/planes.json").write_text(text, encoding="utf8", newline="\n")

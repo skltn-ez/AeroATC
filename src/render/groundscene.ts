@@ -8,7 +8,7 @@ import type { GroundMap } from '../core/ground/map';
 import type { P2, LatLon } from '../core/ground/graph';
 import { detailAt, paintedHold, toRunway, type MapFrame } from './groundmap';
 import { junctionFillets } from './fillets';
-import { runwayFrame, runwayMarkings, runwayEdges } from './tower3d/ground';
+import { at, runwayFrame, runwayMarkings } from './tower3d/ground';
 
 /** Surrounding land and buildings (data/ground/VNKT-context.json), half-metre steps on the ground plane. */
 export interface GroundContext {
@@ -214,14 +214,15 @@ export class GroundScenery {
   private apronGrid = new Path2D();
 
   private openTaxi: LineFeature[] = [];
-  private pads: LineFeature[] = [];
+  private pads = new Path2D();
+  private padLines = new Path2D();
   private closedTaxi: LineFeature[] = [];
   private worksTaxi: LineFeature[] = [];
   private closedCrosses: ClosedCross[] = [];
 
   /** Rounded pavement corners where open taxiways meet. */
   private fillets = new Path2D();
-  private runwayEdgeTri = new Path2D();
+  private runwayLines = new Path2D();
   private markings = new Path2D();
   private runwayLine = new Path2D();
   private runwayPavementW = 45;
@@ -295,11 +296,8 @@ export class GroundScenery {
       addOffsetLlRing(this.airportBuildingsShadow, ap, b.ring, 5, 5);
     }
 
-    for (const pad of map.json.pads) {
-      const path = new Path2D();
-      addLlLine(path, ap, pad);
-      this.pads.push({ path, w: 23 });
-    }
+    for (const pad of map.json.pads) addLlRing(this.pads, ap, pad);
+    for (const line of map.json.padLines) addLlLine(this.padLines, ap, line);
     for (const t of map.json.taxiways) {
       const path = new Path2D();
       addLlLine(path, ap, t.pts);
@@ -337,7 +335,14 @@ export class GroundScenery {
 
     addLlLine(this.runwayLine, ap, map.json.pavement.pts);
 
-    for (const apron of map.json.aprons) addLlRing(this.aprons, ap, apron);
+    for (const apron of map.json.aprons) {
+      // all the same way round, or two that overlap would cut a hole in each other
+      const area = apron.reduce((n, a, i) => {
+        const b = apron[(i + 1) % apron.length]!;
+        return n + a[1] * b[0] - b[1] * a[0];
+      }, 0);
+      addLlRing(this.aprons, ap, area > 0 ? apron : [...apron].reverse());
+    }
 
     // apron grid
     let minX = Infinity;
@@ -369,8 +374,33 @@ export class GroundScenery {
 
     const landing = ap.runways.find((r) => r.id === ap.config.landing);
     if (landing) {
+      // Lines along the runway are laid out on its pavement, x from one paved end to the other: the published
+      // heading is rounded, which is metres off at the far end.
+      const [p0, p1] = map.json.pavement.pts.map((p) => rw(ap, llToGround(ap, p))) as [Rxy, Rxy];
+      const paved = dist(p0, p1);
+      const u = { x: (p1.x - p0.x) / paved, y: (p1.y - p0.y) / paved };
+      const along = (p: P2) => (rw(ap, p).x - p0.x) * u.x + (rw(ap, p).y - p0.y) * u.y;
+      const lines = new Path2D();
+      const side = this.runwayPavementW / 2;
+      lines.rect(0, -side, paved, 0.9);
+      lines.rect(0, side - 0.9, paved, 0.9);
+      // before a displaced threshold: a line across it, and arrows along the centreline up to it
       const f = runwayFrame(landing, ap);
-      this.runwayEdgeTri = pathFromTris(ap, runwayEdges(f, []));
+      for (const [from, thr] of [
+        [0, along(f.thr)],
+        [paved, along(at(f, f.lengthM, 0))],
+      ] as const) {
+        const d = Math.sign(thr - from);
+        lines.rect(Math.min(thr, thr + d * 1.8), -side, 1.8, 2 * side);
+        for (let tip = thr - d * 8; (tip - d * 30 - from) * d > 0; tip -= d * 42) {
+          lines.rect(Math.min(tip - d * 30, tip - d * 9), -0.5, 21, 1);
+          lines.moveTo(tip, 0);
+          lines.lineTo(tip - d * 10, -2.6);
+          lines.lineTo(tip - d * 10, 2.6);
+          lines.closePath();
+        }
+      }
+      this.runwayLines.addPath(lines, new DOMMatrix([u.x, u.y, -u.y, u.x, p0.x, p0.y]));
 
       for (const end of ap.runways) {
         const fe = runwayFrame(end, ap);
@@ -482,58 +512,52 @@ export class GroundScenery {
       g.lineWidth = t.w + 9;
       g.stroke(t.path);
     }
-    for (const t of this.pads) {
-      g.lineWidth = t.w + 9;
-      g.stroke(t.path);
-    }
+    g.lineWidth = 9;
+    g.stroke(this.pads);
     g.lineCap = 'butt';
     g.lineWidth = this.runwayPavementW + 9;
     g.stroke(this.runwayLine);
     g.lineCap = 'round';
 
-    // 7. aprons
-    g.fillStyle = '#283340';
-    g.fill(this.aprons);
-    g.strokeStyle = '#35424f';
-    g.lineWidth = px(1);
-    g.stroke(this.aprons);
-    if (f.scale >= 0.9) {
-      g.save();
-      g.clip(this.aprons);
-      g.strokeStyle = '#313d4a';
-      g.lineWidth = px(0.5);
-      g.setLineDash([]);
-      g.stroke(this.apronGrid);
-      g.restore();
-    }
-
-    // 8. taxiways and pads
+    // 7. pavement: first every edge, then every surface, so that no edge shows where two surfaces meet
+    const [taxiGrey, apronGrey] = ['#3b4754', '#2d3845'];
     g.setLineDash([]);
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    // edges for all open + pads
-    g.strokeStyle = '#4c5c6b';
+    g.strokeStyle = '#566473';
+    g.lineWidth = 6 + px(2);
+    g.stroke(this.aprons);
     for (const t of this.openTaxi) {
-      g.lineWidth = t.w + px(2);
-      g.stroke(t.path);
-    }
-    for (const t of this.pads) {
       g.lineWidth = t.w + px(2);
       g.stroke(t.path);
     }
     g.lineWidth = px(2);
     g.stroke(this.fillets);
-    // fills
-    g.fillStyle = '#34414e';
+    g.stroke(this.pads);
+    g.lineCap = 'butt';
+    g.lineWidth = this.runwayPavementW + px(2);
+    g.stroke(this.runwayLine);
+    g.lineCap = 'round';
+    // an apron reaches 3 m past its outline: that closes the slit between it and the taxiway along it
+    g.strokeStyle = apronGrey;
+    g.lineWidth = 6;
+    g.stroke(this.aprons);
+    g.strokeStyle = taxiGrey;
+    g.fillStyle = taxiGrey;
     g.fill(this.fillets);
-    g.strokeStyle = '#34414e';
+    g.fill(this.pads);
     for (const t of this.openTaxi) {
       g.lineWidth = t.w;
       g.stroke(t.path);
     }
-    for (const t of this.pads) {
-      g.lineWidth = t.w;
-      g.stroke(t.path);
+    // aprons over the taxiways: a lane across an apron is only a painted line
+    g.fillStyle = apronGrey;
+    g.fill(this.aprons);
+    if (f.scale >= 0.9) {
+      g.save();
+      g.clip(this.aprons);
+      g.strokeStyle = '#36424f';
+      g.lineWidth = px(0.5);
+      g.stroke(this.apronGrid);
+      g.restore();
     }
 
     // works taxiways
@@ -576,17 +600,14 @@ export class GroundScenery {
 
     // runway
     g.lineCap = 'butt';
-    g.strokeStyle = '#64717f';
-    g.lineWidth = this.runwayPavementW + px(2);
-    g.stroke(this.runwayLine);
-    g.strokeStyle = '#434e5b';
+    g.strokeStyle = taxiGrey;
     g.lineWidth = this.runwayPavementW;
     g.stroke(this.runwayLine);
     g.lineCap = 'round';
     g.fillStyle = '#cfd8e3';
     g.globalAlpha = 0.85;
     g.fill(this.markings);
-    g.fill(this.runwayEdgeTri);
+    g.fill(this.runwayLines);
     g.globalAlpha = 1;
 
     // runway numbers
@@ -641,6 +662,7 @@ export class GroundScenery {
       for (const t of this.openTaxi) {
         g.stroke(t.path);
       }
+      g.stroke(this.padLines);
     }
 
     // 11. stands

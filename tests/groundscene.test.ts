@@ -50,6 +50,9 @@ describe('groundscene', () => {
       expect(Math.max(...back), type).toBeLessThan(size.span * 0.3);
     }
     expect(planform('XXXX')).toBe(planform('B738'));
+    // every type has lines inside its outline, the turboprops their propellers too
+    for (const type of Object.keys(SIZES)) expect(planform(type).detail.length, type).toBeGreaterThan(5);
+    expect(['AT72', 'DH8D'].map((t) => planform(t).outline.length)).toEqual([3, 3]);
   });
 
   test('EXAMPLE_PARKED fits its stands, uses each stand once, none unused', () => {
