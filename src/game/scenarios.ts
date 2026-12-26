@@ -1,4 +1,12 @@
-import { EHAM, headingVec, runwayById, type Airport, type SpawnSpec, type TrafficConfig } from '../core';
+import {
+  EHAM,
+  headingVec,
+  runwayById,
+  type Airport,
+  type PlayerRole,
+  type SpawnSpec,
+  type TrafficConfig,
+} from '../core';
 import { AIRPORT, hasLessons, hasTower } from './airport';
 
 /** Pure-data scenario description (JSON-compatible). */
@@ -21,6 +29,8 @@ export interface Scenario {
   lesson?: string;
   /** Main view. Default: the radar scope. */
   view?: 'tower';
+  /** Who the player is. Default: tower in the tower view, else approach. */
+  role?: PlayerRole;
   /** Prevailing visibility in metres (tower view fog). Default: clear, and the player may change it. */
   visibilityM?: number;
   /** Cloud base in feet above the field (tower view); below 2000 overcast, from 2000 broken. Default: none. */
@@ -29,6 +39,11 @@ export interface Scenario {
   timeOfDay?: 'day' | 'dusk' | 'night';
   /** Practice: readback errors in a third of readbacks, shown as soon as one is caught or missed. */
   drill?: 'readback';
+}
+
+/** Who the player is in a scenario: its role, or the role implied by its view. */
+export function roleOf(s: Pick<Scenario, 'view' | 'role'>): PlayerRole {
+  return s.role ?? (s.view === 'tower' ? 'tower' : 'approach');
 }
 
 /** The tutorial aircraft. */

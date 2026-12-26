@@ -49,7 +49,8 @@ export function validateCommand(ac: Aircraft, cmd: Command, env: Env): CommandRe
   )
     return unable('unable, on the ground');
   // tower mode: the departure is on the frequency during the roll; turns wait until airborne
-  if (env.tower && m === 'takeoff' && LATERAL.has(cmd.type)) return unable('unable, on the take-off roll');
+  if (env.role === 'tower' && m === 'takeoff' && LATERAL.has(cmd.type))
+    return unable('unable, on the take-off roll');
   const onApproach = ac.kind === 'arrival' && (m === 'loc' || ac.ilsArmed !== null);
   const queued = m === 'holding' || (m === 'taxi' && ac.nav.then !== 'vacate') || m === 'lineup';
   switch (cmd.type) {

@@ -1,3 +1,6 @@
+/** The player's role: approach controller, tower controller or ground controller. */
+export type PlayerRole = 'approach' | 'tower' | 'ground';
+
 /** The only way to change aircraft state from outside the core. */
 export type Command =
   | { type: 'identify' }

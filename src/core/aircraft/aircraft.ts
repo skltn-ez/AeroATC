@@ -1,4 +1,5 @@
 import type { Airport, Runway, RunwayExit } from '../airport/types';
+import type { PlayerRole } from '../commands/commands';
 import {
   DEG,
   FT_PER_NM,
@@ -137,8 +138,8 @@ export interface Env {
   /** Pro-mode ILS rules: ≤30° intercept, glideslope from at or below, stable-approach gate. */
   strictIls: boolean;
   time: number;
-  /** Tower mode: the player is Tower, so arrivals need a landing clearance. */
-  tower?: boolean;
+  /** The player's role: Tower needs a landing clearance for arrivals. */
+  role?: PlayerRole;
   /** All aircraft in the sim (pilots look for the traffic a conditional clearance names). */
   traffic?: () => readonly Aircraft[];
   /** Rain: the runway is wet and braking is weaker, so landings roll further. */
@@ -566,7 +567,7 @@ export function stepAircraft(ac: Aircraft, dt: number, env: Env): StepEvent[] {
     }
     if (frame.along < 1 && ac.phase === 'approach') ac.phase = 'landing';
     // tower mode: no landing clearance by about 300 ft above the runway
-    if (env.tower && ac.nav.mode === 'loc' && !ac.landClear && frame.along < 0.5) {
+    if (env.role === 'tower' && ac.nav.mode === 'loc' && !ac.landClear && frame.along < 0.5) {
       startGoAround(ac, env);
       ev.push({ type: 'goAround', reason: 'noClearance' });
     }

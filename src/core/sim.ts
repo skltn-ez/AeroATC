@@ -12,7 +12,7 @@ import {
 import { minimumAltitude, reciprocalRunway, runwayById, transitionLevel } from './airport/load';
 import type { Airport } from './airport/types';
 import { applyCommand, conditionMet, validateCommand } from './commands/apply';
-import type { Command, CommandResult } from './commands/commands';
+import type { Command, CommandResult, PlayerRole } from './commands/commands';
 import { dist, headingVec, unproject } from './geo';
 import { Rng } from './rng';
 import { detectConflicts, separationNm, type Conflict } from './rules/separation';
@@ -41,10 +41,10 @@ export interface SimOptions {
   /** Line up and launch departures automatically when the runway is free (default on, off in tower mode). */
   autoTower?: boolean;
   /**
-   * Tower mode: the player is Tower. A stand-in Approach clears arrivals for the ILS and hands them over at 8 NM;
-   * departures call from the holding point; arrivals need a landing clearance.
+   * Who the player is. Tower: a stand-in Approach clears arrivals for the ILS and hands them over at 8 NM;
+   * departures call from the holding point; arrivals need a landing clearance. Default: 'approach'.
    */
-  tower?: boolean;
+  role?: PlayerRole;
 }
 
 /** Stand-in Approach hands arrivals to Tower at this distance from the threshold (NM). */
@@ -96,7 +96,7 @@ export class Sim {
   private _conflicts: Conflict[] = [];
   private _terrain = new Set<number>();
   private autoTower: boolean;
-  readonly tower: boolean;
+  readonly role: PlayerRole;
   /** Tower mode feed: next random arrival, the one held back for spacing, go-arounds to bring back. */
   private nextArrival = Infinity;
   private waiting: Aircraft | null = null;
@@ -118,14 +118,14 @@ export class Sim {
       wind: opts.wind ?? airport.wind,
       strictIls: !!opts.strictIls,
       time: 0,
-      tower: !!opts.tower,
+      role: opts.role ?? 'approach',
       traffic: () => this.list,
     };
     this.spawner = new Spawner(airport, this.rng, opts.traffic);
     this.spawner.minArrivalFt = Math.ceil((transitionLevel(airport, this.qnh) * 100) / 1000) * 1000;
-    this.tower = !!opts.tower;
-    this.autoTower = opts.autoTower ?? !this.tower;
-    if (this.tower && opts.traffic.arrivalsPerHour > 0) this.nextArrival = 30;
+    this.role = opts.role ?? 'approach';
+    this.autoTower = opts.autoTower ?? this.role !== 'tower';
+    if (this.role === 'tower' && opts.traffic.arrivalsPerHour > 0) this.nextArrival = 30;
   }
 
   /**
@@ -194,7 +194,7 @@ export class Sim {
   }
 
   private departuresReady(): boolean {
-    if (this.tower) return true;
+    if (this.role === 'tower') return true;
     if (this.env.landing.id !== this.env.departure.id) return true;
     if (this.runwayOccupants(this.env.departure.id).length > 0) return false;
     if (this.time - this.lastDepartureRelease < 120) return false;
@@ -398,7 +398,7 @@ export class Sim {
 
   private add(ac: Aircraft) {
     // tower mode: nobody calls Approach; runTowerMode makes the calls to Tower
-    if (this.tower) ac.checkInAt = null;
+    if (this.role === 'tower') ac.checkInAt = null;
     this.list.push(ac);
   }
 
@@ -442,12 +442,12 @@ export class Sim {
     this.tickCount++;
     const events: SimEvent[] = [];
     const depReady = this.departuresReady();
-    for (const ac of this.spawner.due(this.time, this.list, !this.tower, depReady)) {
+    for (const ac of this.spawner.due(this.time, this.list, this.role !== 'tower', depReady)) {
       this.add(ac);
       if (ac.kind === 'departure') this.lastDepartureRelease = this.time;
       events.push({ type: 'spawned', ac });
     }
-    if (this.tower) this.feed(events);
+    if (this.role === 'tower') this.feed(events);
     const sample = this.tickCount % 8 === 0;
     const remove = new Set<Aircraft>();
     for (const ac of this.list) {
@@ -471,14 +471,14 @@ export class Sim {
           });
         } else events.push({ ...e, ac } as SimEvent);
       }
-      if (this.tower) this.towerRules(ac, was, events, remove);
+      if (this.role === 'tower') this.towerRules(ac, was, events, remove);
     }
     if (remove.size) this.list = this.list.filter((a) => !remove.has(a));
     if (this.autoTower) this.runTower();
     this.moveQueue();
-    if (this.tower) this.runTowerMode(events);
+    if (this.role === 'tower') this.runTowerMode(events);
     // tower mode: airborne separation is the (stand-in) Approach controller's job, not the player's
-    if (this.tickCount % 2 === 0 && !this.tower) {
+    if (this.tickCount % 2 === 0 && this.role !== 'tower') {
       this._conflicts = detectConflicts(this.list, this.env.landing, 120, separationNm(this.airport));
       this.checkTerrain(events);
       const now = new Set<string>();

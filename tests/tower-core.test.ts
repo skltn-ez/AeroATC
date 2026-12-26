@@ -13,7 +13,7 @@ import { arrival, onFinal, quietSim } from './helpers';
 
 const rwy = runwayById(EHAM, '18R');
 const dep = runwayById(EHAM, '24');
-const towerSim = () => quietSim({ tower: true });
+const towerSim = () => quietSim({ role: 'tower' });
 const alongNm = (ac: Readonly<Aircraft>) => runwayFrame(ac.pos, rwy).along;
 
 /** Step until `done` or `max` seconds; returns all events. */
@@ -199,7 +199,7 @@ describe('tower mode (T4 rules)', () => {
     wet = false,
   ) {
     const sim = quietSim({
-      tower: true,
+      role: 'tower',
       wind,
       strictIls,
       traffic: { arrivalsPerHour: 40, departuresPerHour: 0, types },

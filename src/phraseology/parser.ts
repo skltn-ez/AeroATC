@@ -5,6 +5,7 @@ import {
   type Airport,
   type Command,
   type Condition,
+  type PlayerRole,
 } from '../core';
 import { matchCallsign } from './callsign';
 import { PHONETIC, placeNames, similarity, tokens, words, type Tok } from './normalize';
@@ -37,8 +38,8 @@ export interface ParseContext {
   aircraft: readonly AcContext[];
   /** Typed input without a callsign applies to this aircraft (the selected one). */
   defaultCallsign?: string;
-  /** Who the player is. Tower adds the runway clearances (default: approach). */
-  role?: 'approach' | 'tower';
+  /** Who the player is. Tower adds the runway clearances; ground behaves like approach for now. */
+  role?: PlayerRole;
   /** Surface wind, for the canonical landing and take-off clearances. */
   wind?: { dir: number; speed: number };
 }

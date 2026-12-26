@@ -12,6 +12,7 @@ import {
   transitionLevel,
   type Aircraft,
   type Command,
+  type PlayerRole,
   type SimEvent,
 } from '../core';
 import {
@@ -33,7 +34,7 @@ import { corruptReadback } from '../phraseology/readbackError';
 import { spokenCallsign } from '../phraseology/callsign';
 import { Frequency, type Transmission } from '../radio/frequency';
 import { AIRPORT } from './airport';
-import type { Scenario } from './scenarios';
+import { roleOf, type Scenario } from './scenarios';
 import { emptyStats, phraseScore, totalScore, type Stats } from './scoring';
 import type { Settings } from './settings';
 import { LESSONS, type Lesson } from './tutorials';
@@ -117,8 +118,8 @@ export const DRILL_ERROR_RATE = 0.3;
 
 export class Session {
   readonly sim: Sim;
-  /** The player is Schiphol Tower (tower scenarios), else Schiphol Approach. */
-  readonly tower: boolean;
+  /** Who the player is. */
+  readonly role: PlayerRole;
   /** The player's frequency, as aircraft comms. */
   readonly mine: Aircraft['comms'];
   readonly radio = new Frequency();
@@ -158,8 +159,13 @@ export class Session {
     public settings: Settings,
   ) {
     this.mode = scenario.mode;
-    this.tower = scenario.view === 'tower';
-    this.mine = this.tower ? 'tower' : 'app';
+    this.role = roleOf(scenario);
+    const mine: Record<PlayerRole, Aircraft['comms']> = {
+      approach: 'app',
+      tower: 'tower',
+      ground: 'ground',
+    };
+    this.mine = mine[this.role];
     const seed = scenario.seed || Date.now() & 0xffff;
     this.sim = new Sim(AIRPORT, {
       seed,
@@ -167,12 +173,12 @@ export class Session {
       strictIls: this.mode === 'pro',
       wind: scenario.wind,
       qnh: scenario.qnh,
-      tower: this.tower,
+      role: this.role,
     });
     this.rng = new Rng(seed ^ 0x5eed);
     // weather and pilot requests draw from their own stream, so they don't shift readback errors and the rest
     this.events = new Rng(seed ^ 0x77e7);
-    const free = !this.tower && !scenario.lesson && !scenario.drill;
+    const free = this.role !== 'tower' && !scenario.lesson && !scenario.drill;
     // changing weather in radar free play and the Pro scenarios: lessons and drills keep theirs
     if (free) this.nextWeatherAt = (8 + this.events.next() * 6) * 60;
     if (free && this.mode === 'pro') this.nextRequestAt = 150 + this.events.next() * 150;
@@ -223,19 +229,30 @@ export class Session {
     return `${p(Math.floor(t / 3600) % 24)}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}`;
   }
   get score(): number {
-    return totalScore(this.stats, this.mode, this.tower);
+    return totalScore(this.stats, this.mode, this.role);
   }
   get remainingSec(): number | null {
     return this.scenario.durationMin ? Math.max(0, this.scenario.durationMin * 60 - this.sim.time) : null;
   }
   /** The player's station: name and frequency. */
   get station() {
-    return this.tower ? AIRPORT.frequencies.tower : AIRPORT.frequencies.approach;
+    const f = AIRPORT.frequencies;
+    const byRole: Record<PlayerRole, typeof f.approach> = {
+      approach: f.approach,
+      tower: f.tower,
+      ground: f.ground ?? f.tower,
+    };
+    return byRole[this.role];
   }
   /** Where the player hands aircraft on to: Ground and Departure in the tower, Tower and Radar at Approach. */
   get handoffs() {
     const f = AIRPORT.frequencies;
-    return (this.tower ? [f.ground, f.departure] : [f.tower, f.radar]).map((x) => ({
+    const byRole: Record<PlayerRole, (typeof f)['tower'][]> = {
+      approach: [f.tower, f.radar],
+      tower: [f.ground, f.departure],
+      ground: [f.tower],
+    };
+    return byRole[this.role].map((x) => ({
       ...x,
       short: x.name.replace(/^\S+ /, ''), // "Schiphol Ground" → "Ground"
     }));
@@ -334,7 +351,7 @@ export class Session {
       const { at: _at, ...spec } = this.spawnsLeft.shift()!;
       const ac = this.sim.spawn(spec);
       // tower mode: aircraft "on frequency" are with the stand-in Approach, and call Tower themselves
-      if (spec.onFrequency && !this.tower) this.contacted.add(ac.callsign);
+      if (spec.onFrequency && this.role !== 'tower') this.contacted.add(ac.callsign);
     }
   }
 
@@ -434,10 +451,10 @@ export class Session {
         if (this.scenario.drill) this.system(`Missed readback error, ${p.callsign}: ${entry.detail}.`, 'bad');
       }
     }
-    if (this.tower) this.towerHousekeeping();
+    if (this.role === 'tower') this.towerHousekeeping();
     for (const ac of sim.aircraft) {
       // tower mode: aircraft with Approach are the stand-in Approach's (in the sim)
-      if (ac.comms !== 'app' || this.tower) continue;
+      if (ac.comms !== 'app' || this.role === 'tower') continue;
       if (this.mode === 'beginner') {
         // Beginner: handoffs happen automatically.
         if (ac.kind === 'arrival' && ac.locEstablished && runwayFrame(ac.pos, sim.env.landing).along < 8) {
@@ -507,7 +524,7 @@ export class Session {
    * Text, not colour: shown in the PTT bar.
    */
   warning(r: ParseResult): string | null {
-    if (!this.tower || this.mode !== 'beginner' || !r.callsign) return null;
+    if (this.role !== 'tower' || this.mode !== 'beginner' || !r.callsign) return null;
     for (const c of r.commands) {
       if (c.type !== 'land' && c.type !== 'takeoff') continue;
       // a half-said or misheard runway ("runway 1…") is no runway at all yet
@@ -548,12 +565,16 @@ export class Session {
         break;
       case 'checkIn':
         // tower: Approach has already been told, and passes it on before the pilot calls
-        if (this.tower && e.ac.priority)
+        if (this.role === 'tower' && e.ac.priority)
           this.system(
             `Approach (landline): ${e.ac.callsign} ${e.ac.priority === 'medical' ? 'is PAN PAN, medical emergency on board' : 'has declared minimum fuel'}, priority landing please.`,
             'warn',
           );
-        this.pilotSays(e.ac.callsign, this.tower ? towerCheckIn(e.ac, this.sim) : checkIn(e.ac, this.sim), 0);
+        this.pilotSays(
+          e.ac.callsign,
+          this.role === 'tower' ? towerCheckIn(e.ac, this.sim) : checkIn(e.ac, this.sim),
+          0,
+        );
         break;
       case 'established':
         if (this.mode === 'beginner')
@@ -565,12 +586,12 @@ export class Session {
       case 'landed': {
         s.landed++;
         // tower: arrival delay is the stand-in Approach's; holding-point delay is counted instead
-        if (!this.tower) {
+        if (this.role !== 'tower') {
           const delay = Math.max(0, this.sim.time - e.ac.spawnTime - this.nominalTime(e.ac));
           s.delaySum += delay;
           if (e.ac.priority) s.priorityDelaySum += delay;
         }
-        if (!e.handedOff && this.mode === 'pro' && !this.tower) {
+        if (!e.handedOff && this.mode === 'pro' && this.role !== 'tower') {
           s.missedHandoffs++;
           this.system(`${e.ac.callsign} landed without being handed to Tower.`, 'warn');
         } else this.system(`${e.ac.callsign} landed.`, 'good');
@@ -578,7 +599,7 @@ export class Session {
       }
       case 'vacated':
         this.gone(e.ac);
-        if (this.tower && this.mode === 'pro' && e.ac.comms !== 'ground') {
+        if (this.role === 'tower' && this.mode === 'pro' && e.ac.comms !== 'ground') {
           s.missedHandoffs++;
           this.system(`${e.ac.callsign} vacated without being sent to Ground.`, 'warn');
         }
@@ -619,7 +640,7 @@ export class Session {
           this.system(`${e.ac.callsign} had priority and went around.`, 'bad');
         }
         // Approach: the Tower coordinates a missed approach on the landline before the pilot calls back
-        if (!this.tower && e.ac.kind === 'arrival') {
+        if (this.role !== 'tower' && e.ac.kind === 'arrival') {
           const route = AIRPORT.missedApproachFixes
             ? `missed approach via ${AIRPORT.missedApproachFixes.join(' to ')}`
             : 'runway heading';
@@ -756,7 +777,7 @@ export class Session {
       qnh: this.sim.qnh,
       aircraft,
       defaultCallsign: defaultToSelected && sel?.comms === this.mine ? sel.callsign : undefined,
-      role: this.tower ? 'tower' : 'approach',
+      role: this.role,
       wind: this.sim.env.wind,
     };
   }
@@ -931,7 +952,7 @@ export class Session {
     const rb = readback(cs, rbCmds, this.sim, acCtx, refusals);
     const correct = r.commands;
     if (
-      this.tower &&
+      this.role === 'tower' &&
       accepted.some((c) => c.type === 'goAround') &&
       !this.sim.runwayOccupants(this.sim.env.landing.id).length
     ) {
@@ -954,7 +975,7 @@ export class Session {
         const before = ac.comms;
         this.sim.command(cs, flown);
         // tower: a departure counts once handed to Departure
-        if (this.tower && before !== 'departure' && ac.comms === 'departure') s.departuresOut++;
+        if (this.role === 'tower' && before !== 'departure' && ac.comms === 'departure') s.departuresOut++;
       },
       onLogged: (entryId) => {
         if (error)

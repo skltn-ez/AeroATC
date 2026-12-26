@@ -61,7 +61,7 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
   const left = session.remainingSec;
   const speeds = [1, 2, 4, 8];
   return (
-    <header class={`topbar ${session.tower ? 'topbar-tower' : ''}`}>
+    <header class={`topbar ${session.role === 'tower' ? 'topbar-tower' : ''}`}>
       <div class="brand">
         <svg
           width="22"
@@ -78,7 +78,7 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
         </svg>
         <span class="brand-name">{f.name}</span>
         <span class="mono dim">
-          {AIRPORT.icao} · {session.tower ? 'TWR' : 'APP'} {f.mhz}
+          {AIRPORT.icao} · {{ approach: 'APP', tower: 'TWR', ground: 'GND' }[session.role]} {f.mhz}
         </span>
       </div>
       <div class="seg" role="group" aria-label="Display mode">
@@ -114,7 +114,7 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
           {session.sim.qnh}
         </div>
         {/* tower: traffic counts are on the desk, visibility and cloud on the view's weather button */}
-        {!session.tower && (
+        {session.role !== 'tower' && (
           <div>
             <span class="dim">Traffic </span>
             {session.sim.aircraft.length}
@@ -177,7 +177,7 @@ export function Strips({ session }: { session: Session }) {
   const dragId = useRef<number | null>(null);
   const all = session.sim.aircraft;
   // Tower keeps a landed arrival's strip until it has vacated
-  const arrivals = all.filter((a) => a.kind === 'arrival' && (session.tower || !isOnGround(a)));
+  const arrivals = all.filter((a) => a.kind === 'arrival' && (session.role === 'tower' || !isOnGround(a)));
   const departures = all.filter((a) => a.kind === 'departure');
   const rank = (a: Readonly<Aircraft>) => {
     const i = order.indexOf(a.id);
@@ -201,7 +201,7 @@ export function Strips({ session }: { session: Session }) {
       ac.comms === 'none' ? 'pending' : '',
     ].join(' ');
     const where =
-      session.tower && GROUND_WHERE[ac.nav.mode]
+      session.role === 'tower' && GROUND_WHERE[ac.nav.mode]
         ? GROUND_WHERE[ac.nav.mode]
         : ac.kind === 'departure'
           ? ac.route
@@ -307,7 +307,7 @@ export function Strips({ session }: { session: Session }) {
         {departures.map((ac) => strip(ac, null))}
         {!departures.length && (
           <span class="dim" style="padding:4px 6px">
-            {session.tower ? 'None waiting.' : 'None airborne.'}
+            {session.role === 'tower' ? 'None waiting.' : 'None airborne.'}
           </span>
         )}
       </div>
@@ -641,7 +641,7 @@ export function PttBar({
                 }
               }}
               placeholder={`${session.selected?.callsign ?? EXAMPLE_CS}, ${
-                !session.tower
+                session.role !== 'tower'
                   ? 'turn left heading 270'
                   : session.selected?.kind === 'departure'
                     ? `runway ${AIRPORT.config.departure}, line up and wait`

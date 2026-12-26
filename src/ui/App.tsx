@@ -172,7 +172,7 @@ export function App() {
 
   // Approach: a go-around is coordinated by Tower on the landline (the log says what was said)
   useEffect(() => {
-    if (!session || session.tower) return;
+    if (!session || session.role === 'tower') return;
     return session.listen((e) => e.type === 'goAround' && e.ac.kind === 'arrival' && sounds.landline());
   }, [session]);
 

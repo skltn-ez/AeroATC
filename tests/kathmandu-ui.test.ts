@@ -84,8 +84,8 @@ test('totalScore counts terrain alerts in pro only', async () => {
   const { emptyStats, totalScore } = await import('../src/game/scoring');
   const base = emptyStats();
   const withTerrain = { ...base, terrainAlerts: 2 };
-  expect(totalScore(withTerrain, 'pro', false)).toBe(totalScore(base, 'pro', false) - 400);
-  expect(totalScore(withTerrain, 'beginner', false)).toBe(totalScore(base, 'beginner', false));
-  expect(totalScore(withTerrain, 'pro', true)).toBe(totalScore(base, 'pro', true));
-  expect(totalScore(withTerrain, 'beginner', true)).toBe(totalScore(base, 'beginner', true));
+  expect(totalScore(withTerrain, 'pro', 'approach')).toBe(totalScore(base, 'pro', 'approach') - 400);
+  expect(totalScore(withTerrain, 'beginner', 'approach')).toBe(totalScore(base, 'beginner', 'approach'));
+  expect(totalScore(withTerrain, 'pro', 'tower')).toBe(totalScore(base, 'pro', 'tower'));
+  expect(totalScore(withTerrain, 'beginner', 'tower')).toBe(totalScore(base, 'beginner', 'tower'));
 });

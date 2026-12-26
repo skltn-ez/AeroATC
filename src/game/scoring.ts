@@ -1,4 +1,5 @@
 import type { Issue } from '../phraseology/parser';
+import type { PlayerRole } from '../core';
 
 export interface Stats {
   landed: number;
@@ -157,11 +158,18 @@ export const TOWER_WEIGHTS: Record<'beginner' | 'pro', Weights> = {
   },
 };
 
-export const weightsFor = (mode: 'beginner' | 'pro', tower = false): Weights =>
-  (tower ? TOWER_WEIGHTS : WEIGHTS)[mode];
+export const weightsFor = (mode: 'beginner' | 'pro', role: PlayerRole): Weights => {
+  // ground: own weights come with the ground game
+  const byRole: Record<PlayerRole, Record<'beginner' | 'pro', Weights>> = {
+    approach: WEIGHTS,
+    tower: TOWER_WEIGHTS,
+    ground: TOWER_WEIGHTS,
+  };
+  return byRole[role][mode];
+};
 
-export function totalScore(s: Stats, mode: 'beginner' | 'pro', tower = false): number {
-  const w = weightsFor(mode, tower);
+export function totalScore(s: Stats, mode: 'beginner' | 'pro', role: PlayerRole): number {
+  const w = weightsFor(mode, role);
   return Math.round(
     s.landed * w.landed +
       s.departuresOut * w.departure +

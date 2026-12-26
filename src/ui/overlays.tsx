@@ -9,6 +9,7 @@ import {
   AIRPORTS,
   type Aircraft,
   type Command,
+  type PlayerRole,
 } from '../core';
 import { AIRPORT, bestKey, hasTower, saveAirport, stationPlace } from '../game/airport';
 import { scenariosFor, type Scenario } from '../game/scenarios';
@@ -615,7 +616,7 @@ function MicTest() {
 // ------------------------------------------------------------------ debrief
 
 /** Replay map radius (NM around the airport): the tower's final and runways, or the approach airspace. */
-const replayRange = (tower: boolean) => (tower ? 14 : 45);
+const replayRange = (role: PlayerRole) => (role === 'tower' ? 14 : 45);
 
 /** The session on a small map with a timeline; each fault is a button that jumps to it. */
 function Replay({ session }: { session: Session }) {
@@ -643,7 +644,7 @@ function Replay({ session }: { session: Session }) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#0a0f1a';
     g.fillRect(0, 0, w, h);
-    const k = Math.min(w, h) / 2 / replayRange(session.tower);
+    const k = Math.min(w, h) / 2 / replayRange(session.role);
     const px = (p: { x: number; y: number }) => ({ x: w / 2 + p.x * k, y: h / 2 - p.y * k });
     g.strokeStyle = '#5a6a84';
     g.lineWidth = 2;
@@ -763,28 +764,33 @@ export function Debrief({
 }) {
   const ref = useDialog();
   const s = session.stats;
-  const w = weightsFor(session.mode, session.tower);
+  const w = weightsFor(session.mode, session.role);
   const missed = session.log.filter((e) => e.kind === 'pilot' && e.rb === 'missed');
   const rules = Object.entries(s.rules).sort((a, b) => b[1] - a[1]);
   const pts = (n: number) => (n ? `${n > 0 ? '+' : ''}${Math.round(n)}` : '0');
-  const delay: [string, string | number, number] = session.tower
-    ? [
-        'Average wait at the holding point',
-        s.departed ? `${(s.depDelaySum / s.departed / 60).toFixed(1)} min` : '—',
-        (s.depDelaySum / 10) * w.depDelayPer10s,
-      ]
-    : [
-        'Average arrival delay',
-        s.landed ? `${(s.delaySum / s.landed / 60).toFixed(1)} min` : '—',
-        (s.delaySum / 10) * w.delayPer10s,
-      ];
+  const delay: [string, string | number, number] =
+    session.role === 'tower'
+      ? [
+          'Average wait at the holding point',
+          s.departed ? `${(s.depDelaySum / s.departed / 60).toFixed(1)} min` : '—',
+          (s.depDelaySum / 10) * w.depDelayPer10s,
+        ]
+      : [
+          'Average arrival delay',
+          s.landed ? `${(s.delaySum / s.landed / 60).toFixed(1)} min` : '—',
+          (s.delaySum / 10) * w.delayPer10s,
+        ];
   const all: ([string, string | number, number] | false)[] = [
     ['Landings', s.landed, s.landed * w.landed],
-    [session.tower ? 'Departures' : 'Departures handed off', s.departuresOut, s.departuresOut * w.departure],
+    [
+      session.role === 'tower' ? 'Departures' : 'Departures handed off',
+      s.departuresOut,
+      s.departuresOut * w.departure,
+    ],
     delay,
-    session.tower && ['Runway incursions', s.runwayIncursions, s.runwayIncursions * w.incursion],
-    !session.tower && ['Separation losses', s.separationLosses, s.separationLosses * w.separation],
-    !session.tower &&
+    session.role === 'tower' && ['Runway incursions', s.runwayIncursions, s.runwayIncursions * w.incursion],
+    session.role !== 'tower' && ['Separation losses', s.separationLosses, s.separationLosses * w.separation],
+    session.role !== 'tower' &&
       !!AIRPORT.minimumAltitudes && ['Terrain alerts', s.terrainAlerts, s.terrainAlerts * w.terrain],
     ['Wake turbulence infringements', s.wakeInfringements, s.wakeInfringements * w.wake],
     ['Missed handoffs', s.missedHandoffs, s.missedHandoffs * w.missedHandoff],
@@ -794,18 +800,22 @@ export function Debrief({
       s.priorityGoArounds,
       s.priorityGoArounds * w.priorityGoAround,
     ],
-    !session.tower &&
+    session.role !== 'tower' &&
       s.priorityDelaySum > 0 && [
         'Delay to priority arrivals',
         `${(s.priorityDelaySum / 60).toFixed(1)} min`,
         (s.priorityDelaySum / 10) * w.priorityDelayPer10s,
       ],
-    session.tower && [
+    session.role === 'tower' && [
       'Go-arounds with the runway free',
       s.unnecessaryGoArounds,
       s.unnecessaryGoArounds * w.unnecessaryGoAround,
     ],
-    !session.tower && ['Aircraft that left the airspace', s.leftAirspace, s.leftAirspace * w.leftAirspace],
+    session.role !== 'tower' && [
+      'Aircraft that left the airspace',
+      s.leftAirspace,
+      s.leftAirspace * w.leftAirspace,
+    ],
     s.pilotRequests > 0 && [
       'Pilot requests answered',
       `${s.requestsAnswered} of ${s.pilotRequests}`,
@@ -1006,7 +1016,7 @@ export function HelpCard({ session, onInsert }: { session: Session; onInsert: (t
   }
   let why: string | undefined;
   let tips: string[];
-  if (session.tower) tips = towerTips(session, ac);
+  if (session.role === 'tower') tips = towerTips(session, ac);
   else {
     const ctx = session.parseContext(false);
     const next = approachAdvice(ac, session.sim.env.landing, {
