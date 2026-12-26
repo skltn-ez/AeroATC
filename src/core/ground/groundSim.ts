@@ -921,6 +921,19 @@ export class GroundSim implements GroundSimApi {
     return { route, prefix, prefixLen, standOrigin };
   }
 
+  /** The way it would take on this clearance if given now, for drawing it before it is sent. */
+  previewWay(
+    callsign: string,
+    to: TaxiGoal,
+    via: readonly string[],
+    holdShort?: string,
+  ): { ok: true; points: P2[] } | { ok: false; text: string } {
+    const rec = this.byCallsign.get(callsign);
+    if (!rec) return { ok: false, text: 'unable' };
+    const { route, prefix } = this.findWay(rec, to, [...via], holdShort);
+    return route.ok ? { ok: true, points: [...prefix, ...route.points] } : { ok: false, text: route.text };
+  }
+
   /** The taxiway names of the shortest way it could be given now, or none. */
   wayNames(callsign: string, to: TaxiGoal): string[] {
     const rec = this.byCallsign.get(callsign);

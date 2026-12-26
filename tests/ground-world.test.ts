@@ -377,9 +377,9 @@ test('commands to an aircraft with Tower are refused', () => {
     callsign: 'TOW1',
     type: 'A320',
     kind: 'departure',
-    at: { pos: { x: -151, z: -309 }, headingDeg: 21 },
+    at: { pos: { x: -151, z: -309 }, headingDeg: 201 },
   });
-  expect(world.command('TOW1', { type: 'taxi', to: { kind: 'hold', id: 'C' }, via: [] })).toEqual({
+  expect(world.command('TOW1', { type: 'taxi', to: { kind: 'hold', id: 'L' }, via: [] })).toEqual({
     ok: true,
   });
   runUntilWorld(world, () => world.sim.aircraft[0]!.waiting === 'runwayHold', 3000);
@@ -456,3 +456,36 @@ test('same seed gives the same world', () => {
   };
   expect(run()).toEqual(run());
 }, 120000);
+
+test('a departure refuses what would leave it with no way to depart', () => {
+  const w = new GroundWorld(map, VNKT, {
+    seed: 5,
+    arrivalsPerHour: 0,
+    departuresPerHour: 12,
+    startParked: 0,
+  });
+  let bay: (typeof w.aircraft)[number] | undefined;
+  for (let i = 0; i < 7200 && !bay; i++) {
+    w.step();
+    bay = w.aircraft.find(
+      (a) => a.kind === 'departure' && a.comms === 'ground' && /^\d+$/.test(a.stand ?? ''),
+    );
+  }
+  const cs = bay!.callsign;
+  expect(w.command(cs, { type: 'clearance' }).ok).toBe(true);
+  expect(w.command(cs, { type: 'startup' }).ok).toBe(true);
+  for (let i = 0; i < 300; i++) w.step();
+  expect(w.command(cs, { type: 'pushback', facing: 'north' })).toEqual({
+    ok: false,
+    text: 'unable, we need to face south for runway 02',
+  });
+  expect(w.command(cs, { type: 'pushback', facing: 'south' }).ok).toBe(true);
+  // Hold U has under 1 km of runway 02 ahead; an intermediate hold is fine.
+  expect(w.command(cs, { type: 'taxi', to: { kind: 'hold', id: 'U' }, via: [] })).toEqual({
+    ok: false,
+    text: 'unable, not enough runway for us from U',
+  });
+  expect(w.command(cs, { type: 'taxi', to: { kind: 'hold', id: 'L' }, via: ['F', 'P'] })).toEqual({
+    ok: true,
+  });
+});

@@ -493,6 +493,16 @@ export function taxiRoute(
 
   const dEdges = buildEdges(map.graph);
   const result = search(map, dEdges, start, cmd, runways, goalHold, goalStand, false);
+  // "To holding point L via F, P" leaves out the short pieces at either end: when the shortest way
+  // follows the names given in their order, that is the way meant.
+  if ((!result || result === 'rejected') && cmd.via.length > 0) {
+    const plain = taxiRoute(map, start, { ...cmd, via: [] }, runways);
+    if (plain.ok) {
+      let i = 0;
+      for (const n of plain.names) if (n === cmd.via[i]) i++;
+      if (i === cmd.via.length) return plain;
+    }
+  }
   if (result === 'rejected') return { ok: false, text: 'unable, that is behind us' };
   if (!result) {
     const behind = search(map, dEdges, start, cmd, runways, goalHold, goalStand, true);

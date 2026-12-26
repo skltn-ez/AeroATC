@@ -124,6 +124,13 @@ export interface GroundSimApi {
   readonly aircraft: readonly Readonly<GroundAircraft>[];
   /** Arrivals on final, if the sim knows about them; eta in seconds from now. */
   readonly final?: readonly { callsign: string; eta: number }[];
+  /** The way it would take on this clearance if given now. */
+  previewWay?(
+    callsign: string,
+    to: TaxiGoal,
+    via: readonly string[],
+    holdShort?: string,
+  ): { ok: true; points: P2[] } | { ok: false; text: string };
   /** The taxiway names of the shortest way it could be given now, or none. */
   wayNames?(callsign: string, to: TaxiGoal): string[];
   command(callsign: string, cmd: GroundCommand): GroundResult;

@@ -345,16 +345,16 @@ export function GroundPlay(p: {
     if (shapeChanged || (moved && now - previewRef.current.at >= 250)) {
       let result: { points: readonly P2[] | null; ok: boolean; error: string | null };
       if (routeDraft.goal) {
-        const r = taxiRoute(
-          MAP,
-          { pos: selectedAc.pos, headingDeg: selectedAc.headingDeg },
-          {
-            to: routeDraft.goal,
-            via: routeDraft.via,
-            ...(routeDraft.holdShort ? { holdShort: routeDraft.holdShort } : {}),
-          },
-          AP.runways,
-        );
+        // From a stand the way starts along the stand's own line, which the simulation knows.
+        const { goal, via, holdShort } = routeDraft;
+        const r =
+          session.sim.previewWay?.(selectedAc.callsign, goal, via, holdShort ?? undefined) ??
+          taxiRoute(
+            MAP,
+            { pos: selectedAc.pos, headingDeg: selectedAc.headingDeg },
+            { to: goal, via, ...(holdShort ? { holdShort } : {}) },
+            AP.runways,
+          );
         result = r.ok
           ? { points: r.points, ok: true, error: null }
           : { points: null, ok: false, error: r.text };

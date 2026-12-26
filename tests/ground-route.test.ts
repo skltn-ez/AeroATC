@@ -152,3 +152,20 @@ test('a fork near the hold tries every nearby start, not just the nearest edge',
     expect(route.ok ? 'ok' : route.text).toBe('ok');
   }
 });
+
+test('the short pieces at the ends of a route need not be named', () => {
+  const sim = new GroundSim(map, VNKT.runways);
+  sim.add({ callsign: 'YET676', type: 'AT72', kind: 'departure', stand: 'D7' });
+  const want = sim.wayNames('YET676', { kind: 'hold', id: 'L' });
+  expect(want.slice(-3)).toEqual(['F', 'P', 'L']);
+  for (const type of ['clearance', 'startup'] as const) sim.command('YET676', { type });
+  const way = sim.previewWay('YET676', { kind: 'hold', id: 'L' }, ['F', 'P']);
+  expect(way.ok && way.points.length > 5).toBe(true);
+  // What a controller says, and what clicking F, P and the holding point gives.
+  expect(sim.command('YET676', { type: 'taxi', to: { kind: 'hold', id: 'L' }, via: ['F', 'P'] })).toEqual({
+    ok: true,
+  });
+  // The other order is not on the way and is still refused.
+  const r = taxiRoute(map, atC, { to: { kind: 'stand', id: '1' }, via: ['F', 'C'] }, VNKT.runways);
+  expect(r.ok).toBe(false);
+});

@@ -106,7 +106,6 @@ test('availableActions returns only sensible actions for the current state', () 
   expect(availableActions(ac({ phase: 'parked', cleared: false }), map)).toEqual(['clearance']);
   expect(availableActions(ac({ phase: 'parked', cleared: true, started: false }), map)).toEqual(['startup']);
   expect(availableActions(ac({ phase: 'parked', cleared: true, started: true, stand: '5' }), map)).toEqual([
-    'pushNorth',
     'pushSouth',
   ]);
   expect(availableActions(ac({ phase: 'parked', cleared: true, started: true, stand: 'D1' }), map)).toEqual([

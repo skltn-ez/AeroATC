@@ -9,7 +9,7 @@ import { M_PER_NM, type P2 } from './graph';
 import { GroundSim, type GroundDrive } from './groundSim';
 import { GroundTraffic, type PlannedDeparture } from './groundTraffic';
 import type { GroundMap } from './map';
-import { alongRunway, exitPath, lineUpPath, runwayExits } from './runwayPaths';
+import { alongRunway, exitPath, lineUpPath, pushbackPath, runwayExits } from './runwayPaths';
 import { routeLength, taxiRoute } from './taxiRoute';
 import type {
   GroundAircraft,
@@ -37,6 +37,10 @@ export interface GroundFinal {
 }
 
 const KT = 0.514444;
+/** Metres of runway a departure wants ahead of it (game rule, all types alike). */
+const TAKEOFF_ROOM = 1700;
+/** Any aircraft length does to find which taxiway a push ends on. */
+const GROUND_SIZE_LEN = 38;
 const OUT_OF_PLAY = new Set(['Q', 'R', 'J']);
 /** Types that fly the approach slow and stop early. */
 const TURBOPROPS = new Set(['AT72', 'DH8D', 'DH8C', 'DHC6', 'PC12', 'D228', 'SW4']);
@@ -153,6 +157,10 @@ export class GroundWorld implements GroundSimApi {
     return this.sim.aircraft;
   }
 
+  previewWay(callsign: string, to: TaxiGoal, via: readonly string[], holdShort?: string) {
+    return this.sim.previewWay(callsign, to, via, holdShort);
+  }
+
   wayNames(callsign: string, to: TaxiGoal): string[] {
     return this.sim.wayNames(callsign, to);
   }
@@ -163,7 +171,34 @@ export class GroundWorld implements GroundSimApi {
       if (cmd.type === 'contactTower' && ac.comms === 'tower') return { ok: true };
       return { ok: false, text: 'unable, we are with Tower' };
     }
+    if (ac?.kind === 'departure') {
+      const no = this.rwy.id === '02' ? this.leadsNowhere(ac, cmd) : null;
+      if (no) return { ok: false, text: no };
+    }
     return this.sim.command(callsign, cmd);
+  }
+
+  /** A hold with room for the take-off run from it, in the direction in use. */
+  private canDepartFrom(hold: GroundMap['holds'][number]): boolean {
+    if (hold.kind !== 'runway' || OUT_OF_PLAY.has(hold.taxiway)) return false;
+    const mid = { x: (hold.a.x + hold.b.x) / 2, z: (hold.a.z + hold.b.z) / 2 };
+    return this.rwyLenM - alongRunway(this.rwy, mid).along >= TAKEOFF_ROOM;
+  }
+
+  /** What a pilot says to an instruction after which the aircraft could never depart. */
+  private leadsNowhere(ac: Readonly<GroundAircraft>, cmd: GroundCommand): string | null {
+    if (cmd.type === 'taxi' && cmd.to.kind === 'hold') {
+      const hold = this.map.holds.find((h) => h.id === cmd.to.id);
+      if (hold?.kind === 'runway' && !this.canDepartFrom(hold))
+        return `unable, not enough runway for us from ${hold.id}`;
+    }
+    // Along F there is no way to turn round: facing north, no usable hold can be reached.
+    if (cmd.type === 'pushback' && cmd.facing === 'north' && ac.started) {
+      const stand = this.map.stands.find((s) => s.id === ac.stand);
+      if (stand?.pushback && pushbackPath(this.map, stand, 'north', GROUND_SIZE_LEN)?.ref)
+        return 'unable, we need to face south for runway 02';
+    }
+    return null;
   }
 
   step(): GroundEvent[] {
@@ -311,12 +346,10 @@ export class GroundWorld implements GroundSimApi {
     for (const ac of waiting) {
       const holdId = ac.goal!.id;
       const hold = this.map.holds.find((h) => h.id === holdId);
-      if (!hold || hold.kind !== 'runway' || OUT_OF_PLAY.has(hold.taxiway)) continue;
+      if (!hold || !this.canDepartFrom(hold)) continue;
       if (this.final.some((f) => f.eta - now < 100)) return;
       const lp = lineUpPath(this.map, this.rwy, holdId);
       if (!lp) continue;
-      const mid = { x: (hold.a.x + hold.b.x) / 2, z: (hold.a.z + hold.b.z) / 2 };
-      if (this.rwyLenM - alongRunway(this.rwy, mid).along < 1700) continue;
       if (this.startLineup(ac, lp)) return;
     }
   }

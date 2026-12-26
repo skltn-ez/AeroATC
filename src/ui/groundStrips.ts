@@ -154,7 +154,8 @@ export function availableActions(ac: Readonly<GroundAircraft>, map: GroundMap): 
     }
     const stand = ac.stand ? map.stands.find((s) => s.id === ac.stand) : undefined;
     if (stand?.pushback) {
-      actions.push('pushNorth', 'pushSouth');
+      // Runway 02 is in use: facing north there is no way to its holding points.
+      actions.push('pushSouth');
     } else {
       actions.push('taxi');
     }
