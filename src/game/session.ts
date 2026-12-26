@@ -325,7 +325,7 @@ export class Session {
 
   /** Advance by real elapsed milliseconds. */
   update(realMs: number) {
-    this.radio.update();
+    if (!this.paused || this.finished) this.radio.update();
     if (this.paused || this.finished) return;
     this.acc += (Math.min(realMs, 250) / 1000) * this.speed;
     let steps = 0;
@@ -609,7 +609,6 @@ export class Session {
         // a go-around comes back later under the same callsign and calls in again
         this.contacted.delete(e.ac.callsign);
         this.lastSaid.delete(e.ac.callsign);
-        this.pendingErrors = this.pendingErrors.filter((p) => p.callsign !== e.ac.callsign);
         break;
       case 'incursion': {
         s.runwayIncursions++;
@@ -701,6 +700,18 @@ export class Session {
     this.radio.drop(ac.callsign);
     if (this.selectedId === ac.id) this.selectedId = null;
     if (this.heardId === ac.id) this.heardId = null;
+    // Pending readback errors can no longer be caught once the aircraft is gone.
+    const kept: PendingError[] = [];
+    for (const p of this.pendingErrors) {
+      if (p.callsign !== ac.callsign) {
+        kept.push(p);
+        continue;
+      }
+      this.stats.readbackErrors--;
+      const entry = this.log.find((e) => e.id === p.entryId);
+      if (entry?.kind === 'pilot' && entry.rb === 'hidden') entry.rb = undefined;
+    }
+    this.pendingErrors = kept;
   }
 
   /** Rough unimpeded flying time from spawn to touchdown, for the delay statistic. */
