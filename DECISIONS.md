@@ -232,3 +232,13 @@ Every non-trivial choice, newest milestone last. Format: **decision** — reason
 - **Holds can turn left now** (`turn: 'left'`): all the ones used here do. The conventional IGRIS hold is drawn with right turns on one chart; the RNP table says left.
 - **Radar is assumed to work.** AIP Supplement 13/26 (October 2026) says radar service at Kathmandu is unavailable, and no cancellation was found.
 - **Traffic:** about two turboprops (ATR 72, Dash 8) to each jet; helicopters and small aircraft are left out. Callsigns are from Wikipedia's lists, not checked against ICAO Doc 8585. Performance of the two turboprops is typical, not from a manual.
+
+## Ground mode at Kathmandu (2026-12-26)
+- **Ground control is allowed in this fork**, by its owner, at Kathmandu only. The v1 non-goal came from the original plan.
+- **2D only.** Routes and spacing read best from above, and there is no 3D scenery for Kathmandu.
+- **The layout is that of AIP Supplement 15/26 (23 December 2026)**, https://e-aip.caanepal.gov.np/_uploads/_pdf/f9b0dc6b4204b5b9235299d8ecc528ef.pdf: A and F north of B closed, U and the southern part of P with K and L under construction. Q and R, also planned, are left off the map because the drawing does not show where they end.
+- **Lines from OpenStreetMap, names from the AIP.** OSM labels P and U1 "G" and has no name on S, T and J; the build script gives each line its official name by way id and stops if one is gone. Closed and unfinished parts, and all holds, are measured from the supplement's drawing (5 to 10 m).
+- **Jet bays 1 to 11** stand at the published points (AIP AD 2 VNKT, chart of 1 July 2022). The widest wingspan per bay is the published width, except 36 m at bays 10 and 11, whose published 34 m is narrower than the 737-800 and A320 they are published for.
+- **Domestic stands D8 to D14 are left out.** They are on the 2022 chart, which is not to scale, but OSM no longer has them, and by the spacing of the others they would lie at or past the edge of the apron, where the new north apron now is. Our conclusion; no notice was found. D1 to D7 and D15 to D17 are in.
+- **Aprons D2 and D3 and the remote stands R1 to R4** are drawn but not in play: the first two have no markings or stand numbers, and the last can only be reached over the runway.
+- **J ends at the runway edge in the file**, because its real end is close enough to B's, across the runway, to be joined to it.

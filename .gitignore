@@ -10,3 +10,4 @@ osm-buildings-cache.json
 osm-buildings-outside-cache.json
 __pycache__
 captures
+osm-vnkt-ground-cache.json

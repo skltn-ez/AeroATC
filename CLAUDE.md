@@ -11,7 +11,7 @@ Inspiration: openScope (radar sim, unmaintained for about 4 years) plus the voic
 ### Non-goals for v1 (do NOT build these)
 - Multiplayer, accounts, any server or backend
 - Mobile or touch layouts (desktop browsers only; the UI must not break on small screens, but it doesn't need to be good there)
-- Ground control, taxiing and pushback (tower mode covers the runways only, see §6).
+- ~~Ground control, taxiing and pushback~~: allowed since 2026-12-26 by the owner of this fork, at Kathmandu only (see §6a). Tower mode still covers the runways only.
 - En-route / area control
 
 ## 2. Fixed decisions (do not revisit)
@@ -97,6 +97,16 @@ The player is Schiphol Tower: landing, line-up and take-off clearances, vacating
 - `render/tower3d/` reads core state only, like the scope renderers. Maths that doesn't need WebGL (projection, camera, aircraft pose) lives in a DOM-free module with tests.
 - Look: clean semi-realistic. The airport surfaces are drawn as graphics from OpenStreetMap data (ODbL): runways with their markings, taxiways, aprons, airside grass. The land around them is modelled from OSM too (land use, water, motorways), and the airport buildings are extruded from their OSM outlines; no aerial photos, so everything is drawn in one style (pavement uses grey CC0 photo textures from Poly Haven, tinted by the drawn surface colours). Gradient sky and haze, smooth procedural aircraft. No third-party 3D models.
 - Everything that can be done in the 3D window must also be possible from the strips and the keyboard.
+
+## 6a. Ground mode (Kathmandu, being built; owner's decision 2026-12-26)
+
+The player is Kathmandu Ground: route clearance, start-up, pushback, taxi routes, holds, handover to Tower. The computer plays Tower and Approach. 2D map only, no 3D view. First version: runway 02 for landing and departure.
+
+- The map is `data/ground/VNKT.json`, built by `scripts/build-vnkt-ground.py`: lines from OpenStreetMap (the file is under the ODbL, credited on screen), names, closures, holds and stands from Nepal's AIP. It shows the airport as of 23 December 2026, and the screen says so.
+- Ground never lets anyone onto the runway: line-up, crossing and backtrack belong to Tower.
+- **Runway holds and intermediate holds are different things** (P1 to P3, S1, T1, U1 are intermediate) and are drawn and spoken differently.
+- Anything not found in an official source (runway 02 taxi route, pushback directions, stand choice) is a game rule and must be labelled as one, never shown as a real Kathmandu procedure.
+- Steps: G1 docs and role; G2 taxiway network in the core; G3 the map file; G4 the map on screen; then movement, traffic, departures, automatic Tower, strips, voice and scoring.
 
 ## 7. Commands, phraseology and feedback
 
