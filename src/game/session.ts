@@ -557,7 +557,10 @@ export class Session {
         break;
       case 'established':
         if (this.mode === 'beginner')
-          this.system(`${e.ac.callsign} is established on the localizer.`, 'good');
+          this.system(
+            `${e.ac.callsign} is established on the ${this.sim.env.landing.vor ? 'final' : 'localizer'}.`,
+            'good',
+          );
         break;
       case 'landed': {
         s.landed++;

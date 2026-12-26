@@ -74,7 +74,7 @@ export function approachAdvice(
   }
   if (ac.nav.mode === 'loc')
     return {
-      why: 'On the localizer: it belongs to Tower now. Hand it off before about 8 miles from the runway.',
+      why: `On the ${rwy.vor ? 'final' : 'localizer'}: it belongs to Tower now. Hand it off before about 8 miles from the runway.`,
       say: [[{ type: 'handoff', to: 'tower' }]],
     };
   // VOR: crossed the final without joining it and flying away from it: turn it back on

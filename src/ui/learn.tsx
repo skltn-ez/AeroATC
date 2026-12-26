@@ -31,8 +31,6 @@ export function compass(bearing: number): string {
 }
 
 const env = { airport: AIRPORT, qnh: AIRPORT.qnh };
-/** Example aircraft for command phrases: level at FL070, heading east, 250 kt, no QNH given yet. */
-const AC = { callsign: STUDENT, alt: 7000, hdg: 90, ias: 250, qnhGiven: false };
 const DEP_EXAMPLE = AIRPORT.airlines.some((a) => a.icao === 'TRA')
   ? 'TRA6015'
   : `${AIRPORT.airlines[0]!.icao}6015`;
@@ -41,6 +39,14 @@ const TWR = AIRPORT.frequencies.tower;
 const RADAR = AIRPORT.frequencies.radar;
 const TA = AIRPORT.transitionAltitudeFt;
 const TL = transitionLevel(AIRPORT, AIRPORT.qnh);
+/** Example callsign, flight level (above the transition level) and altitude (safe to clear to here). */
+const EX_CS = AIRPORT.airlines.some((a) => a.icao === STUDENT.slice(0, 3))
+  ? STUDENT
+  : `${AIRPORT.airlines[0]!.icao}${STUDENT.slice(3)}`;
+const EX_FL = Math.ceil(TL / 10) * 1000 + 1000;
+const EX_ALT = AIRPORT.approachGate?.altitudeFt ?? 3000;
+/** Example aircraft for command phrases: level above EX_FL, heading east, 250 kt, no QNH given yet. */
+const AC = { callsign: EX_CS, alt: EX_FL + 2000, hdg: 90, ias: 250, qnhGiven: false };
 const RW = runwayById(AIRPORT, AIRPORT.config.landing);
 const IS_VOR = approachName(RW) === 'VOR';
 const SEP_NM = AIRPORT.separationNm ?? 3;
@@ -204,14 +210,18 @@ function Values({ say }: { say: Say }) {
     ['QNH', p('QNH 998', `Q N H ${spell('998')}`), 'Below 1000 it has three digits.'],
     [
       'Runway',
-      p(`runway ${rwy}`, `runway ${spell(rwy.slice(0, 2))} right`),
-      'Two digits, then left, right or center.',
+      p(
+        `runway ${rwy}`,
+        `runway ${spell(rwy.slice(0, 2))}${{ L: ' left', R: ' right', C: ' center' }[rwy.slice(2)] ?? ''}`,
+      ),
+      rwy.length > 2 ? 'Two digits, then left, right or center.' : 'Two digits, each said separately.',
     ],
     ['Frequency', p(TWR.mhz, spell(TWR.mhz)), 'Digits separately, “decimal” for the point.'],
   ];
-  const callsigns = ['KLM1426', 'BAW432', 'EZY45MP', 'DLH9LK', 'TRA6015'].filter((cs) =>
+  const known = ['KLM1426', 'BAW432', 'EZY45MP', 'DLH9LK', 'TRA6015'].filter((cs) =>
     AIRPORT.airlines.some((a) => a.icao === cs.slice(0, 3)),
   );
+  const callsigns = known.length ? known : AIRPORT.airlines.slice(0, 3).map((a, i) => `${a.icao}${602 + i}`);
   return (
     <>
       <p>
@@ -267,15 +277,15 @@ interface CommandDoc {
   custom?: { you: Phrase; pilot: Phrase | null };
 }
 
-const CS_SPOKEN = spokenCallsign(STUDENT, AIRPORT.airlines);
+const CS_SPOKEN = spokenCallsign(EX_CS, AIRPORT.airlines);
 const COMMANDS: CommandDoc[] = [
   {
     title: 'Answer a check-in',
     cmds: [{ type: 'identify' }],
     note: 'When a pilot first calls you, confirm you see them on radar. Add an instruction in the same call if you like.',
     custom: {
-      you: p(`${STUDENT}, ${APP.name}, identified`, `${CS_SPOKEN}, ${APP.name}, identified`),
-      pilot: p(`Roger, ${STUDENT}`, `Roger, ${CS_SPOKEN}`),
+      you: p(`${EX_CS}, ${APP.name}, identified`, `${CS_SPOKEN}, ${APP.name}, identified`),
+      pilot: p(`Roger, ${EX_CS}`, `Roger, ${CS_SPOKEN}`),
     },
   },
   {
@@ -295,12 +305,12 @@ const COMMANDS: CommandDoc[] = [
   },
   {
     title: 'Descend to a flight level',
-    cmds: [{ type: 'altitude', altitude: 5000, fl: true }],
+    cmds: [{ type: 'altitude', altitude: EX_FL, fl: true }],
     note: `Above the transition level (FL${String(TL).padStart(3, '0')} today) use flight levels.`,
   },
   {
     title: 'Descend to an altitude',
-    cmds: [{ type: 'altitude', altitude: 3000, fl: false, qnh: AIRPORT.qnh }],
+    cmds: [{ type: 'altitude', altitude: EX_ALT, fl: false, qnh: AIRPORT.qnh }],
     note: `At or below ${TA} ft use “altitude”, and give the QNH with the first such clearance.`,
   },
   {
@@ -311,7 +321,7 @@ const COMMANDS: CommandDoc[] = [
   {
     title: 'Expedite a climb or descent',
     cmds: [
-      { type: 'altitude', altitude: 5000, fl: true },
+      { type: 'altitude', altitude: EX_FL, fl: true },
       { type: 'expedite', climb: false },
     ],
     note: 'The pilot climbs or descends about one and a half times faster than normal until reaching the level. Useful to solve a conflict quickly.',
@@ -319,7 +329,7 @@ const COMMANDS: CommandDoc[] = [
   {
     title: 'Rate of climb or descent',
     cmds: [
-      { type: 'altitude', altitude: 5000, fl: true },
+      { type: 'altitude', altitude: EX_FL, fl: true },
       { type: 'rate', fpm: 2000, limit: 'greater' },
     ],
     note: '“Or greater” sets a minimum rate, “or less” a maximum. It applies until the aircraft reaches the level; a pilot refuses a rate the aircraft cannot fly.',
@@ -351,7 +361,7 @@ const COMMANDS: CommandDoc[] = [
   },
   {
     title: 'Hold',
-    cmds: [{ type: 'hold', fix: AIRPORT.stars[0]!.iaf }],
+    cmds: [{ type: 'hold', fix: AIRPORT.approachGate?.fix ?? AIRPORT.stars[0]!.iaf }],
     note: 'The pilot flies the published racetrack pattern over the fix until you give a new instruction.',
   },
   {
@@ -365,7 +375,7 @@ const COMMANDS: CommandDoc[] = [
   {
     title: 'Hand off to Tower',
     cmds: [{ type: 'handoff', to: 'tower' }],
-    note: 'Once the aircraft is established on the localizer. Include the frequency.',
+    note: `Once the aircraft is established on the ${IS_VOR ? 'final' : 'localizer'}. Include the frequency.`,
   },
   {
     title: 'Hand off a departure',
@@ -375,7 +385,7 @@ const COMMANDS: CommandDoc[] = [
   {
     title: 'Go around',
     cmds: [{ type: 'goAround' }],
-    note: `Breaks off the approach; the pilot climbs straight ahead to ${AIRPORT.missedApproachAltFt} ft.`,
+    note: `Breaks off the approach; the pilot climbs ${IS_VOR ? `via ${AIRPORT.missedApproachFixes?.join(' to ')}` : 'straight ahead'} to ${AIRPORT.missedApproachAltFt} ft.`,
   },
   {
     title: 'Correct a wrong readback',
@@ -383,10 +393,13 @@ const COMMANDS: CommandDoc[] = [
     note: 'In Professional mode a pilot sometimes reads back a wrong value: a heading, level or speed, and in the tower a runway or exit. Say “negative” and repeat the correct instruction.',
     custom: {
       you: p(
-        `${STUDENT}, negative, descend altitude 3000`,
-        `${CS_SPOKEN}, negative, descend altitude ${spokenAltitude(3000)}`,
+        `${EX_CS}, negative, descend altitude ${EX_ALT}`,
+        `${CS_SPOKEN}, negative, descend altitude ${spokenAltitude(EX_ALT)}`,
       ),
-      pilot: p(`Descend altitude 3000, ${STUDENT}`, `Descend altitude ${spokenAltitude(3000)}, ${CS_SPOKEN}`),
+      pilot: p(
+        `Descend altitude ${EX_ALT}, ${EX_CS}`,
+        `Descend altitude ${spokenAltitude(EX_ALT)}, ${CS_SPOKEN}`,
+      ),
     },
   },
   {
@@ -403,7 +416,7 @@ const COMMANDS: CommandDoc[] = [
     title: 'Ask for a repeat',
     cmds: [],
     note: 'If you missed what a pilot said, they repeat their last transmission.',
-    custom: { you: p(`${STUDENT}, say again`, `${CS_SPOKEN}, say again`), pilot: null },
+    custom: { you: p(`${EX_CS}, say again`, `${CS_SPOKEN}, say again`), pilot: null },
   },
 ];
 
@@ -431,8 +444,8 @@ function CommandDocs({
   return (
     <>
       {docs.map((c) => {
-        const you = c.custom?.you ?? controllerPhrase(STUDENT, c.cmds, env, ac);
-        const pilot = c.custom ? c.custom.pilot : readback(STUDENT, c.cmds, env, ac);
+        const you = c.custom?.you ?? controllerPhrase(EX_CS, c.cmds, env, ac);
+        const pilot = c.custom ? c.custom.pilot : readback(EX_CS, c.cmds, env, ac);
         return (
           <section class="cmd-doc">
             <h3>{c.title}</h3>
@@ -459,10 +472,10 @@ function Commands({ say }: { say: Say }) {
       <Ex
         label="You"
         p={controllerPhrase(
-          STUDENT,
+          EX_CS,
           [
             { type: 'heading', heading: 210, turn: 'left' },
-            { type: 'altitude', altitude: 2000, fl: false, qnh: AIRPORT.qnh },
+            { type: 'altitude', altitude: IS_VOR ? EX_ALT : 2000, fl: false, qnh: AIRPORT.qnh },
             { type: 'speed', speed: 180 },
           ],
           env,
@@ -520,8 +533,11 @@ function Levels({ say }: { say: Say }) {
         </dd>
         <dt>Transition level</dt>
         <dd>
-          The lowest flight level you may use. It depends on the QNH so that there is always a safe gap above
-          the transition altitude. Today it is <b>{tl(TL)}</b>. Descending through it, pilots switch to QNH.
+          The lowest flight level you may use.{' '}
+          {table.length > 1
+            ? 'It depends on the QNH so that there is always a safe gap above the transition altitude. Today it is'
+            : 'It is always'}{' '}
+          <b>{tl(TL)}</b>. Descending through it, pilots switch to QNH.
         </dd>
         <dt>Transition layer</dt>
         <dd>The gap between the two. Don't clear aircraft to level off inside it.</dd>
@@ -541,7 +557,9 @@ function Levels({ say }: { say: Say }) {
               <tr>
                 <td>
                   {upper === null
-                    ? `${row.minQnh} or higher`
+                    ? row.minQnh === 0
+                      ? 'any'
+                      : `${row.minQnh} or higher`
                     : row.minQnh === 0
                       ? `below ${upper + 1}`
                       : `${row.minQnh}–${upper}`}
@@ -563,10 +581,10 @@ function Levels({ say }: { say: Say }) {
         <li>Use “climb” or “descend” to match the direction, never just a number.</li>
       </ul>
       <Ex
-        label="Arrival at FL070"
+        label={`Arrival at ${tl(AC.alt / 100)}`}
         p={controllerPhrase(
-          STUDENT,
-          [{ type: 'altitude', altitude: 3000, fl: false, qnh: AIRPORT.qnh }],
+          EX_CS,
+          [{ type: 'altitude', altitude: EX_ALT, fl: false, qnh: AIRPORT.qnh }],
           env,
           AC,
         )}
@@ -620,8 +638,10 @@ function Approach() {
         </dd>
         <dt>Initial approach fix (IAF)</dt>
         <dd>
-          Where arrivals enter your airspace: {AIRPORT.stars.map((s) => s.iaf).join(', ')}. Each has a
-          published hold for when you need to delay traffic.
+          Where arrivals enter your airspace: {AIRPORT.stars.map((s) => s.iaf).join(', ')}.{' '}
+          {IS_VOR
+            ? `Arrivals fly on to ${AIRPORT.approachGate?.fix} and hold there when you need to delay them.`
+            : 'Each has a published hold for when you need to delay traffic.'}
         </dd>
         {IS_VOR ? (
           <>
