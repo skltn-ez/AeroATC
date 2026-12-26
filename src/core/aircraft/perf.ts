@@ -37,6 +37,8 @@ export const PERF: Record<string, Perf> = {
   B77W: jet('H', 148, 2000, 1800),
   B789: jet('H', 142, 2300, 1800),
   A388: jet('J', 138, 1800, 1800),
+  AT72: { wake: 'M', climbFpm: 1500, descentFpm: 1500, vapp: 110, maxIas: 240, vr: 108 },
+  DH8D: { wake: 'M', climbFpm: 1800, descentFpm: 1800, vapp: 120, maxIas: 270, vr: 118 },
   PC12: { wake: 'L', climbFpm: 1500, descentFpm: 1500, vapp: 95, maxIas: 230, vr: 85 },
 };
 

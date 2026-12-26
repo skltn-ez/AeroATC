@@ -1,13 +1,17 @@
-import { project } from '../geo';
+import { bearing, project, type Vec } from '../geo';
 import type { Airport, Runway, RunwayExit, Tower } from './types';
 
 type LatLon = [number, number];
 type ExitJson = Omit<RunwayExit, 'path' | 'queue'> & { path: number[][]; queue?: number[][] };
 /** Shape of data/airports/*.json (positions as [lat, lon]). */
-export interface AirportJson extends Omit<Airport, 'airspace' | 'runways' | 'fixes' | 'towers'> {
+export interface AirportJson extends Omit<
+  Airport,
+  'airspace' | 'runways' | 'fixes' | 'towers' | 'minimumAltitudes'
+> {
   airspace: { floorFt: number; ceilingFt: number; poly: number[][] };
   runways: (Omit<Runway, 'pos' | 'exits' | 'entry'> & { exits?: ExitJson[]; entry?: ExitJson })[];
   towers: Omit<Tower, 'pos'>[];
+  minimumAltitudes?: { lat: number; lon: number; sectors: { from: number; to: number; ft: number }[] };
   fixes: Record<string, number[]>;
 }
 
@@ -26,6 +30,10 @@ export function loadAirport(json: AirportJson): Airport {
       return { ...r, pos: p([r.lat, r.lon]), exits: r.exits?.map(ex), entry: r.entry && ex(r.entry) };
     }),
     towers: json.towers.map((t) => ({ ...t, pos: p([t.lat, t.lon]) })),
+    minimumAltitudes: json.minimumAltitudes && {
+      pos: p([json.minimumAltitudes.lat, json.minimumAltitudes.lon]),
+      sectors: json.minimumAltitudes.sectors,
+    },
     fixes: Object.fromEntries(Object.entries(json.fixes).map(([k, v]) => [k, p(v)])),
   };
 }
@@ -48,6 +56,18 @@ export function reciprocalRunway(ap: Pick<Airport, 'runways'>, rw: Runway): Runw
 /** The top of the player's airspace as a cleared level: a flight level when it is above the transition altitude. */
 export function topLevel(ap: Airport): { altitude: number; fl: boolean } {
   return { altitude: ap.airspace.ceilingFt, fl: ap.airspace.ceilingFt > ap.transitionAltitudeFt };
+}
+
+/** What the approach to a runway is called in clearances and on the scope. */
+export const approachName = (rwy: Pick<Runway, 'vor'>): 'ILS' | 'VOR' => (rwy.vor ? 'VOR' : 'ILS');
+
+/** Lowest safe altitude (ft) at a position, or null at an airport without the data. */
+export function minimumAltitude(ap: Pick<Airport, 'minimumAltitudes'>, pos: Vec): number | null {
+  const m = ap.minimumAltitudes;
+  if (!m) return null;
+  const b = bearing(m.pos, pos);
+  const s = m.sectors.find((x) => (x.from < x.to ? b >= x.from && b < x.to : b >= x.from || b < x.to));
+  return s?.ft ?? null;
 }
 
 /** Transition level (as a flight level number, e.g. 40) for a QNH. */

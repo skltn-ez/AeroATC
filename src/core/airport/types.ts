@@ -23,6 +23,11 @@ export interface Runway {
   widthFt: number;
   elevationFt: number;
   ils?: { glideslopeDeg: number; rangeNm: number; tchFt: number };
+  /**
+   * A VOR/DME approach instead of an ILS: height by distance to the threshold, [NM, ft], nearest first.
+   * The first point is over the threshold; level beyond the last one.
+   */
+  vor?: { rangeNm: number; profile: [number, number][] };
   /** Exits a landing aircraft can take, nearest the threshold first. */
   exits?: RunwayExit[];
   /** Where departures enter: the last point of `path` is their holding point. */
@@ -80,12 +85,26 @@ export interface Airport {
   airspace: { floorFt: number; ceilingFt: number; poly: Vec[] };
   config: { landing: string; departure: string };
   missedApproachAltFt: number;
+  /** Missed approach route: these fixes, then hold at the last one. Without it: runway heading. */
+  missedApproachFixes?: string[];
+  /** Radar separation where it is not the usual 3 NM. */
+  separationNm?: number;
+  /** VOR approach: where arrivals join the final, and the altitude to have there. */
+  approachGate?: { fix: string; altitudeFt: number };
+  /** Lowest and highest altitude arrivals appear at (default 7000 to 10000 ft). */
+  arrivalFt?: [number, number];
+  /** Traffic rates of the scenarios are multiplied by this. */
+  trafficScale?: number;
+  /** Lowest safe altitudes, by bearing from a point (sector limits clockwise). */
+  minimumAltitudes?: { pos: Vec; sectors: { from: number; to: number; ft: number }[] };
   runways: Runway[];
   towers: Tower[];
   fixes: Record<string, Vec>;
-  stars: { id: string; iaf: string; via: string[] }[];
-  holds: Record<string, { inbound: number }>;
-  departures: { initialClimbFt: number; exits: string[] };
+  /** `then`: fixes flown after the IAF, ending in the hold at the last one. */
+  stars: { id: string; iaf: string; via: string[]; then?: string[] }[];
+  holds: Record<string, { inbound: number; turn?: 'left' }>;
+  /** `via`: fixes a departure flies before its exit. */
+  departures: { initialClimbFt: number; exits: string[]; via?: Record<string, string[]> };
   /** Fixes the Modern scope names at every zoom, besides the IAFs and departure exits. */
   majorFixes?: string[];
   airlines: Airline[];

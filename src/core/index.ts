@@ -1,5 +1,6 @@
 import ehamJson from '../../data/airports/EHAM.json';
 import egllJson from '../../data/airports/EGLL.json';
+import vnktJson from '../../data/airports/VNKT.json';
 import { loadAirport, type AirportJson } from './airport/load';
 import type { Airport } from './airport/types';
 
@@ -8,7 +9,15 @@ export { Rng } from './rng';
 export * from './geo';
 export * from './commands/commands';
 export * from './airport/types';
-export { transitionLevel, runwayById, topLevel, loadAirport, reciprocalRunway } from './airport/load';
+export {
+  transitionLevel,
+  runwayById,
+  topLevel,
+  loadAirport,
+  reciprocalRunway,
+  approachName,
+  minimumAltitude,
+} from './airport/load';
 export type { Aircraft, NavMode, Phase, Priority } from './aircraft/aircraft';
 export {
   priorityTag,
@@ -25,7 +34,8 @@ export * from './rules/separation';
 export type { TrafficConfig, SpawnSpec, PlannedDeparture } from './traffic/spawner';
 
 export const EHAM = loadAirport(ehamJson as unknown as AirportJson);
-/** Airports the app can run; a test may add another. */
 export const EGLL = loadAirport(egllJson as unknown as AirportJson);
-export const AIRPORTS: Record<string, Airport> = { EHAM, EGLL };
+export const VNKT = loadAirport(vnktJson as unknown as AirportJson);
+/** Airports the app can run; a test may add another. */
+export const AIRPORTS: Record<string, Airport> = { EHAM, EGLL, VNKT };
 export { typeName, typeMatches } from './commands/apply';

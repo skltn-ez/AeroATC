@@ -1,0 +1,502 @@
+{
+ "icao": "VNKT",
+ "name": "Kathmandu Tribhuvan",
+ "lat": 27.69611,
+ "lon": 85.36056,
+ "elevationFt": 4395,
+ "transitionAltitudeFt": 13500,
+ "transitionLevels": [
+  {
+   "minQnh": 0,
+   "fl": 150
+  }
+ ],
+ "qnh": 1016,
+ "wind": {
+  "dir": 90,
+  "speed": 3
+ },
+ "atis": "B",
+ "frequencies": {
+  "approach": {
+   "name": "Kathmandu Approach",
+   "mhz": "120.600"
+  },
+  "tower": {
+   "name": "Kathmandu Tower",
+   "mhz": "118.100"
+  },
+  "radar": {
+   "name": "Kathmandu Control",
+   "mhz": "126.500"
+  },
+  "ground": {
+   "name": "Kathmandu Ground",
+   "mhz": "121.900"
+  },
+  "departure": {
+   "name": "Kathmandu Control",
+   "mhz": "126.500"
+  }
+ },
+ "airspace": {
+  "floorFt": 0,
+  "ceilingFt": 20000,
+  "poly": [
+   [
+    28.17556,
+    84.59639
+   ],
+   [
+    27.83806,
+    85.38139
+   ],
+   [
+    27.915,
+    86.24833
+   ],
+   [
+    27.67584,
+    86.28977
+   ],
+   [
+    27.43622,
+    86.25078
+   ],
+   [
+    27.21663,
+    86.13565
+   ],
+   [
+    27.03562,
+    85.95409
+   ],
+   [
+    26.90844,
+    85.72142
+   ],
+   [
+    26.84585,
+    85.4573
+   ],
+   [
+    26.85312,
+    85.184
+   ],
+   [
+    26.92964,
+    84.92459
+   ],
+   [
+    27.06895,
+    84.70097
+   ],
+   [
+    27.25929,
+    84.53201
+   ],
+   [
+    27.48459,
+    84.43197
+   ],
+   [
+    27.72586,
+    84.40929
+   ],
+   [
+    27.96271,
+    84.46589
+   ]
+  ]
+ },
+ "config": {
+  "landing": "02",
+  "departure": "02"
+ },
+ "separationNm": 5,
+ "missedApproachAltFt": 10500,
+ "missedApproachFixes": [
+  "KTM",
+  "DARKE"
+ ],
+ "approachGate": {
+  "fix": "RATAN",
+  "altitudeFt": 11500
+ },
+ "arrivalFt": [
+  15000,
+  18000
+ ],
+ "trafficScale": 0.5,
+ "minimumAltitudes": {
+  "lat": 27.67361,
+  "lon": 85.34861,
+  "sectors": [
+   {
+    "from": 75,
+    "to": 230,
+    "ft": 11500
+   },
+   {
+    "from": 230,
+    "to": 315,
+    "ft": 10500
+   },
+   {
+    "from": 315,
+    "to": 75,
+    "ft": 21100
+   }
+  ]
+ },
+ "runways": [
+  {
+   "id": "02",
+   "lat": 27.68388,
+   "lon": 85.35339,
+   "heading": 22,
+   "lengthFt": 10085,
+   "widthFt": 148,
+   "elevationFt": 4320,
+   "vor": {
+    "rangeNm": 28,
+    "profile": [
+     [
+      0,
+      4370
+     ],
+     [
+      1.57,
+      4950
+     ],
+     [
+      2.67,
+      5200
+     ],
+     [
+      3.67,
+      5510
+     ],
+     [
+      4.67,
+      6080
+     ],
+     [
+      5.67,
+      6640
+     ],
+     [
+      6.67,
+      7210
+     ],
+     [
+      7.67,
+      7770
+     ],
+     [
+      8.67,
+      8340
+     ],
+     [
+      9.67,
+      8900
+     ],
+     [
+      11.67,
+      8900
+     ],
+     [
+      13.67,
+      9800
+     ],
+     [
+      17.67,
+      11500
+     ]
+    ]
+   }
+  },
+  {
+   "id": "20",
+   "lat": 27.70711,
+   "lon": 85.36394,
+   "heading": 202,
+   "lengthFt": 10085,
+   "widthFt": 148,
+   "elevationFt": 4395
+  }
+ ],
+ "fixes": {
+  "KTM": [
+   27.67361,
+   85.34861
+  ],
+  "RATAN": [
+   27.30167,
+   85.18028
+  ],
+  "GURAS": [
+   27.41,
+   85.22944
+  ],
+  "DARKE": [
+   27.74472,
+   85.105
+  ],
+  "IGRIS": [
+   27.60889,
+   85.62194
+  ],
+  "SIMRA": [
+   27.16417,
+   84.98222
+  ],
+  "ROMEO": [
+   27.05333,
+   85.06889
+  ],
+  "MUNAL": [
+   27.1175,
+   85.58056
+  ],
+  "DOLAL": [
+   27.567,
+   85.90614
+  ],
+  "SEDMU": [
+   27.30786,
+   85.53042
+  ],
+  "KIMTI": [
+   27.49667,
+   86.26778
+  ],
+  "LIKHU": [
+   27.33111,
+   86.20333
+  ],
+  "LALBA": [
+   26.94722,
+   85.80639
+  ],
+  "MANKA": [
+   28.00778,
+   84.48528
+  ],
+  "NARAN": [
+   27.67944,
+   84.42972
+  ],
+  "OMUPA": [
+   27.00028,
+   84.78778
+  ],
+  "BIPOB": [
+   26.89861,
+   85.00833
+  ]
+ },
+ "stars": [
+  {
+   "id": "SIMRA",
+   "iaf": "SIMRA",
+   "via": [
+    "OMUPA"
+   ],
+   "then": [
+    "RATAN"
+   ]
+  },
+  {
+   "id": "ROMEO",
+   "iaf": "ROMEO",
+   "via": [
+    "BIPOB"
+   ],
+   "then": [
+    "RATAN"
+   ]
+  },
+  {
+   "id": "MUNAL",
+   "iaf": "MUNAL",
+   "via": [
+    "LALBA"
+   ],
+   "then": [
+    "RATAN"
+   ]
+  },
+  {
+   "id": "DOLAL",
+   "iaf": "DOLAL",
+   "via": [
+    "KIMTI"
+   ],
+   "then": [
+    "SEDMU",
+    "RATAN"
+   ]
+  }
+ ],
+ "holds": {
+  "RATAN": {
+   "inbound": 22,
+   "turn": "left"
+  },
+  "GURAS": {
+   "inbound": 22,
+   "turn": "left"
+  },
+  "MUNAL": {
+   "inbound": 270,
+   "turn": "left"
+  },
+  "DARKE": {
+   "inbound": 112,
+   "turn": "left"
+  },
+  "IGRIS": {
+   "inbound": 287,
+   "turn": "left"
+  }
+ },
+ "departures": {
+  "initialClimbFt": 13000,
+  "exits": [
+   "NARAN",
+   "MANKA",
+   "LIKHU"
+  ],
+  "via": {
+   "NARAN": [
+    "DARKE"
+   ],
+   "MANKA": [
+    "DARKE"
+   ],
+   "LIKHU": [
+    "IGRIS"
+   ]
+  }
+ },
+ "majorFixes": [
+  "KTM",
+  "RATAN",
+  "GURAS",
+  "DARKE",
+  "IGRIS"
+ ],
+ "towers": [],
+ "airlines": [
+  {
+   "icao": "BHA",
+   "telephony": "Buddha Air",
+   "weight": 38,
+   "types": [
+    "AT72"
+   ]
+  },
+  {
+   "icao": "NYT",
+   "telephony": "Yeti Airlines",
+   "weight": 17,
+   "types": [
+    "AT72"
+   ]
+  },
+  {
+   "icao": "SHA",
+   "telephony": "Shree Air",
+   "weight": 11,
+   "types": [
+    "DH8D"
+   ]
+  },
+  {
+   "icao": "RNA",
+   "telephony": "Royal Nepal",
+   "weight": 5,
+   "types": [
+    "A320",
+    "A332"
+   ]
+  },
+  {
+   "icao": "HIM",
+   "telephony": "Himalaya",
+   "weight": 5,
+   "types": [
+    "A320"
+   ]
+  },
+  {
+   "icao": "IGO",
+   "telephony": "Ifly",
+   "weight": 5,
+   "types": [
+    "A320",
+    "A20N"
+   ]
+  },
+  {
+   "icao": "AIC",
+   "telephony": "Air India",
+   "weight": 3,
+   "types": [
+    "A20N",
+    "A321"
+   ]
+  },
+  {
+   "icao": "QTR",
+   "telephony": "Qatari",
+   "weight": 4,
+   "types": [
+    "A333"
+   ]
+  },
+  {
+   "icao": "FDB",
+   "telephony": "Skydubai",
+   "weight": 4,
+   "types": [
+    "B738",
+    "B38M"
+   ]
+  },
+  {
+   "icao": "ABY",
+   "telephony": "Arabia",
+   "weight": 2,
+   "types": [
+    "A320"
+   ]
+  },
+  {
+   "icao": "CSN",
+   "telephony": "China Southern",
+   "weight": 2,
+   "types": [
+    "A320",
+    "B738"
+   ]
+  },
+  {
+   "icao": "THY",
+   "telephony": "Turkish",
+   "weight": 1,
+   "types": [
+    "A333"
+   ]
+  },
+  {
+   "icao": "SIA",
+   "telephony": "Singapore",
+   "weight": 1,
+   "types": [
+    "B38M"
+   ]
+  }
+ ]
+}

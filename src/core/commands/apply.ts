@@ -277,6 +277,8 @@ const TYPE_WORDS: Record<string, string[]> = {
   B77W: ['777', 'b777', 'b77w'],
   B789: ['787', 'b787', 'b789', 'dreamliner'],
   A388: ['380', 'a380', 'a388'],
+  AT72: ['72', 'atr', 'at72'],
+  DH8D: ['dash', 'q400', 'dh8d'],
   PC12: ['pc12', 'pilatus'],
 };
 
