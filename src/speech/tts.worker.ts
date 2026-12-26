@@ -2,9 +2,10 @@
 // Piper (VITS) text-to-speech: espeak-ng phonemizer (WASM) + ONNX Runtime Web.
 import createPiperPhonemize from '@diffusionstudio/piper-wasm/build/piper_phonemize.js';
 import * as ort from 'onnxruntime-web/webgpu';
+import { keepGpu, wasmThreads } from './ttsDevice';
 
 export type TtsRequest =
-  | { type: 'load'; vendor: string; model: string }
+  | { type: 'load'; vendor: string; model: string; gpu: boolean }
   | { type: 'synth'; id: number; text: string; speaker: number; speed: number };
 export type TtsResponse =
   | { type: 'progress'; progress: number }
@@ -20,7 +21,17 @@ interface PiperConfig {
   phoneme_id_map: Record<string, number[]>;
 }
 
+interface GpuLike {
+  requestAdapter(): Promise<{
+    info?: { isFallbackAdapter?: boolean };
+    isFallbackAdapter?: boolean;
+  } | null>;
+}
+
 let session: ort.InferenceSession;
+/** Set only while the session runs on the GPU, so a failure can fall back to wasm once. */
+let gpu: ort.InferenceSession | undefined;
+let modelUrl: string;
 let config: PiperConfig;
 let phonemizeWasm: ArrayBuffer;
 let phonemizeData: ArrayBuffer;
@@ -57,23 +68,69 @@ async function cached(url: string, onProgress?: (p: number) => void): Promise<Ar
   return buf.buffer;
 }
 
-async function load(vendor: string, model: string) {
+/** A typical long readback; the third run is timed to decide whether the GPU is worth keeping. */
+const WARM_UP =
+  'Left heading two one zero, descend altitude two tousand, reduce speed one ait zero knots, K L M one two tree fower.';
+
+/** A GPU is only used when the adapter is real hardware, never a software fallback. */
+async function hasGpu(): Promise<boolean> {
+  try {
+    const gpuApi = (navigator as unknown as { gpu?: GpuLike }).gpu;
+    const adapter = await gpuApi?.requestAdapter();
+    if (!adapter) return false;
+    return !(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter);
+  } catch {
+    return false;
+  }
+}
+
+async function wasmSession(onnx: ArrayBuffer): Promise<ort.InferenceSession> {
+  return ort.InferenceSession.create(onnx, { executionProviders: ['wasm'] });
+}
+
+/** Build the GPU session and prove it is fast on a real sentence; null means stick to wasm. */
+async function gpuSession(onnx: ArrayBuffer): Promise<ort.InferenceSession | undefined> {
+  let s: ort.InferenceSession | undefined;
+  try {
+    s = await ort.InferenceSession.create(onnx, { executionProviders: ['webgpu', 'wasm'] });
+    await runRaw(await feedsFor(WARM_UP, 0, 1), s);
+    await runRaw(await feedsFor(WARM_UP, 0, 1), s);
+    const start = performance.now();
+    const raw = await runRaw(await feedsFor(WARM_UP, 0, 1), s);
+    const ms = performance.now() - start;
+    if (keepGpu(ms, raw)) return s;
+  } catch {
+    /* the GPU is missing or broken: use wasm */
+  }
+  try {
+    await s?.release();
+  } catch {
+    /* already gone */
+  }
+  return undefined;
+}
+
+async function load(vendor: string, model: string, tryGpu: boolean) {
   ort.env.wasm.wasmPaths = {
     wasm: `${vendor}ort-wasm-simd-threaded.asyncify.wasm`,
     mjs: `${vendor}ort-wasm-simd-threaded.asyncify.mjs`,
   };
-  // No cross-origin isolation on GitHub Pages, so no threads.
-  ort.env.wasm.numThreads = 1;
+  const useGpu = tryGpu && (await hasGpu());
+  // Threads need cross-origin isolation (public/coi.js); 4 take about 40 % of the time of one. On the GPU they
+  // gain nothing, and in Electron (Chrome 156) this runtime never started with them.
+  ort.env.wasm.numThreads = useGpu ? 1 : wasmThreads(self.crossOriginIsolated, navigator.hardwareConcurrency);
   const [cfg, wasm, data, onnx] = await Promise.all([
     cached(`${model}.json`),
     fetch(`${vendor}piper_phonemize.wasm`).then((r) => r.arrayBuffer()),
     fetch(`${vendor}piper_phonemize.data`).then((r) => r.arrayBuffer()),
     cached(model, (p) => post({ type: 'progress', progress: p })),
   ]);
+  modelUrl = model;
   config = JSON.parse(new TextDecoder().decode(cfg)) as PiperConfig;
   phonemizeWasm = wasm;
   phonemizeData = data;
-  session = await ort.InferenceSession.create(onnx, { executionProviders: ['wasm'] });
+  gpu = useGpu ? await gpuSession(onnx) : undefined;
+  session = gpu ?? (await wasmSession(onnx));
 }
 
 /** Text → Piper phoneme ids, by running the phonemizer's CLI main() once. */
@@ -130,7 +187,8 @@ function glides(ids: number[]): number[] {
   return ids;
 }
 
-async function synth(text: string, speaker: number, speed: number): Promise<Float32Array> {
+/** Text → model inputs. */
+async function feedsFor(text: string, speaker: number, speed: number): Promise<Record<string, ort.Tensor>> {
   // espeak says "kwi-BECK"; ICAO Annex 10 is "keh-BECK". "Tower" is phonemized right (taʊə), but the voice model
   // squeezes it into "tour" (Whisper heard "tour" in 6 of 8 pilot voices); "Tahwer" was heard as "tower" in 8 of 8.
   // espeak reads the ph in Schiphol as f ("Skiffle", 8 of 8); English-speaking pilots say "SKIP-hol".
@@ -153,9 +211,23 @@ async function synth(text: string, speaker: number, speed: number): Promise<Floa
     ),
   };
   if (config.num_speakers > 1) feeds.sid = new ort.Tensor('int64', BigInt64Array.from([BigInt(speaker)]));
-  const out = await session.run(feeds);
-  const pcm = out.output!.data as Float32Array;
-  // Piper output peaks around 0.15–0.3 and varies by speaker: normalise so every pilot is equally loud.
+  return feeds;
+}
+
+/** One model run, raw samples as they come (a GPU tensor has to be read back and then freed). */
+async function runRaw(feeds: Record<string, ort.Tensor>, s = session): Promise<Float32Array> {
+  const out = await s.run(feeds);
+  const t = out.output!;
+  try {
+    const data = await t.getData();
+    return data as Float32Array;
+  } finally {
+    t.dispose();
+  }
+}
+
+/** Piper output peaks around 0.15–0.3 and varies by speaker: normalise so every pilot is equally loud. */
+function normalise(pcm: Float32Array): Float32Array {
   let peak = 0;
   for (const v of pcm) peak = Math.max(peak, Math.abs(v));
   if (peak > 0.01) {
@@ -165,6 +237,29 @@ async function synth(text: string, speaker: number, speed: number): Promise<Floa
   return pcm;
 }
 
+/** The GPU reset or died: drop it for good and build a wasm session for the retry. */
+async function dropGpu() {
+  const old = gpu;
+  gpu = undefined;
+  try {
+    await old?.release();
+  } catch {
+    /* already gone */
+  }
+  session = await wasmSession(await cached(modelUrl));
+}
+
+async function synth(text: string, speaker: number, speed: number): Promise<Float32Array> {
+  if (gpu) {
+    try {
+      return normalise(await runRaw(await feedsFor(text, speaker, speed)));
+    } catch {
+      await dropGpu();
+    }
+  }
+  return normalise(await runRaw(await feedsFor(text, speaker, speed)));
+}
+
 // One request at a time, in order.
 let chain: Promise<unknown> = Promise.resolve();
 self.onmessage = (e: MessageEvent<TtsRequest>) => {
@@ -172,7 +267,7 @@ self.onmessage = (e: MessageEvent<TtsRequest>) => {
   chain = chain.then(async () => {
     try {
       if (msg.type === 'load') {
-        await load(msg.vendor, msg.model);
+        await load(msg.vendor, msg.model, msg.gpu);
         post({ type: 'ready' });
       } else {
         const pcm = await synth(msg.text, msg.speaker, msg.speed);
