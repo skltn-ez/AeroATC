@@ -98,7 +98,7 @@ The player is Schiphol Tower: landing, line-up and take-off clearances, vacating
 - Look: clean semi-realistic. The airport surfaces are drawn as graphics from OpenStreetMap data (ODbL): runways with their markings, taxiways, aprons, airside grass. The land around them is modelled from OSM too (land use, water, motorways), and the airport buildings are extruded from their OSM outlines; no aerial photos, so everything is drawn in one style (pavement uses grey CC0 photo textures from Poly Haven, tinted by the drawn surface colours). Gradient sky and haze, smooth procedural aircraft. No third-party 3D models.
 - Everything that can be done in the 3D window must also be possible from the strips and the keyboard.
 
-## 6a. Ground mode (Kathmandu, being built; owner's decision 2026-12-26)
+## 6a. Ground mode (Kathmandu, playable since 2026-12-27; owner's decision 2026-12-26)
 
 The player is Kathmandu Ground: route clearance, start-up, pushback, taxi routes, holds, handover to Tower. The computer plays Tower and Approach. 2D map only, no 3D view. First version: runway 02 for landing and departure.
 
@@ -106,7 +106,7 @@ The player is Kathmandu Ground: route clearance, start-up, pushback, taxi routes
 - Ground never lets anyone onto the runway: line-up, crossing and backtrack belong to Tower.
 - **Runway holds and intermediate holds are different things** (P1 to P3, S1, T1, U1 are intermediate) and are drawn and spoken differently.
 - Anything not found in an official source (runway 02 taxi route, pushback directions, stand choice) is a game rule and must be labelled as one, never shown as a real Kathmandu procedure.
-- Steps: G1 docs and role; G2 taxiway network in the core; G3 the map file; G4 the map on screen; then movement, traffic, departures, automatic Tower, strips, voice and scoring.
+- How it is built and what comes next: `docs/design/ground-mode.md`.
 
 ## 7. Commands, phraseology and feedback
 

@@ -15,23 +15,30 @@ Written 26 December 2026 as a hand-over for the thread that builds the moving pa
 - **Point button** (`src/dev/pointAt.ts`, development only): the owner clicks a spot, types a comment and pastes the note.
   Its "m along from 02, m across" are the x and y used in the build script.
 
-## Next (steps 6 and 7: aircraft that move)
+## Done (steps 6 and 7: the game, 27 December 2026)
 
-6. One arrival taxiing to a stand on a typed route; then several (spacing, giving way, head-on stops, a tow-back to clear one).
-7. Departures: pushback, taxi to a runway hold, handoff to an automatic Tower.
+Playable from the menu (Ground, Kathmandu Ground), Beginner without a time limit or Professional for 45 minutes. Runway 02 only.
 
-What the code does today that this has to deal with (line numbers as of commit 7800c64, so search if they moved):
+- `src/core/ground/`: `taxiRoute.ts` turns a clearance `taxi {to, via[], holdShort?}` into a way; `groundSim.ts` moves the
+  aircraft (following, giving way, head-on stops, tow-back, pushback); `runwayPaths.ts` has pushbacks, line-ups and exits;
+  `groundTraffic.ts` plans the traffic; `groundWorld.ts` adds the automatic Tower, landings, take-offs and go-arounds.
+- `src/game/groundSession.ts`: radio, log and score. `groundAdvice.ts`: the Beginner hints. `src/phraseology/ground.ts`: parser,
+  readbacks and calls.
+- `src/ui/GroundGame.tsx` (voice, keys, sound, debrief) and `GroundPlay.tsx` (the screen); `src/sound/groundSounds.ts`.
+- `tests/ground-world.test.ts` plays two hours with a simple player on three seeds; `tests/ground-advice.test.ts` does the same
+  with the Beginner hints. Both fail on overlaps, jams or too many go-arounds.
 
-- `sim.ts:166` counts nearly every taxiing aircraft as occupying the runway.
-- `sim.ts:278` starts tower-mode arrivals at 3000 ft, below Kathmandu's 4320 ft runway.
-- Arrivals are deleted once vacated; departures are created at the hold.
-- "point" normalises to "decimal", and "hold position" parses as `cancelTakeoff`.
-- Handoff to Tower is refused for departures (`commands/apply.ts:95-99`).
-- The tower scenery's `Movement`/`giveWay` is decoration only. Don't port it: write movement in the core, deterministic.
+The puzzle is that F, P and H are one lane used both ways. Things worth knowing before changing the simulation:
 
-Planned shape: a clearance is one command, `taxi {to, via[], holdShort?}`. Aircraft reserve blocks ahead, follow the one in
-front, and F gets a direction lock. A runway hold stays a stop until cleared. Never present the game's own rules as real
-Kathmandu procedures.
+- A landed aircraft stops 34 m before F's centreline, so others can pass while its tail is still over the hold line. It leaves
+  by the first exit from which its stand can be reached.
+- An aircraft pushing back owns its path until it is done and never counts as head-on.
+- `findWay` is the one place that knows how an aircraft leaves its stand; hints and the drawn route use it too.
+
+## Next
+
+- Runway 20, crossing traffic, the hangar areas and stands R1 to R4 and D15 to D17.
+- Guided lessons. Readback errors in Professional, as in the radar game.
 
 ## Open question for the owner
 

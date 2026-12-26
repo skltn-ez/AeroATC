@@ -254,3 +254,7 @@ Every non-trivial choice, newest milestone last. Format: **decision** — reason
 - **The parked aircraft are examples**, to true size, and labelled so. Real parking is not known.
 - **Hold lines are cut to the pavement when drawn** (4 m over at each side); the lines in the data are longer.
 - **The look is our own.** TWRCTRL (twrctrl.com) showed what detail a ground map can carry; nothing was taken from it.
+- **The rules of the moving game are the game's own** (2026-12-27); no published source was found for any of them, and none is shown as a real Kathmandu procedure: departures use hold L; pushbacks along F face south; exits D, C or B by stand; Tower wants 1700 m of runway ahead of a departure, and 90 s between take-offs; about 34 m between a vacated aircraft's nose and F's centreline; stands D15 to D17 get no traffic, because they have neither a push nor a way through.
+- **Pilots refuse what leads nowhere:** a push facing north along F, or a runway hold too far along runway 02. There is no way to turn round on F, so either would strand the aircraft.
+- **Short pieces of a taxi route need not be named.** "Holding point L via F, P" is accepted when the shortest way follows the names given in their order.
+- **A repeated head-on between the same two aircraft counts once in three minutes**, so that sorting it out is not punished twice.
