@@ -11,6 +11,8 @@ import {
   routeNodes,
   type GroundMapJson,
 } from '../src/core';
+import { sizeFor } from '../src/core/aircraft/size';
+import { standSize } from '../src/core/ground/map';
 
 const map = GROUND_MAPS.VNKT!;
 const json = map.json;
@@ -112,4 +114,17 @@ test('the check finds a missing hold, a closed way out and a duplicate stand', (
   const twice = copy();
   twice.stands.push(twice.stands[0]!);
   expect(checkGroundMap(VNKT, loadGroundMap(VNKT, twice))).toContain('Stand 1 is there twice.');
+});
+
+test('stand sizes: every stand has one, and a bigger one never takes less', () => {
+  const ids = (size: string) => map.stands.filter((s) => !s.unused && standSize(s) === size).map((s) => s.id);
+  expect(ids('S')).toEqual(['D15', 'D16', 'D17']);
+  expect(ids('M')).toEqual(['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7']);
+  expect(ids('L').slice(0, 6)).toEqual(['6', '7', '8', '9', '10', '11']);
+  expect(ids('XL').slice(0, 5)).toEqual(['1', '2', '3', '4', '5']);
+  // what the key promises for a size fits every stand of that size
+  const fits = { M: ['AT72', 'DH8D'], L: ['A320', 'B738'], XL: ['A333'] } as const;
+  for (const [size, types] of Object.entries(fits))
+    for (const s of map.stands.filter((s) => !s.unused && standSize(s) === size))
+      for (const t of types) expect(sizeFor(t).span, `${t} on ${s.id}`).toBeLessThanOrEqual(s.maxSpan);
 });

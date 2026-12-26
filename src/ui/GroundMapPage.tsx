@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AIRPORTS, GROUND_MAPS, type GroundMap } from '../core';
+import { STAND_SIZES } from '../core/ground/map';
 import {
   GroundMapView,
   apronFrame,
@@ -480,6 +481,18 @@ export function GroundMapPage({ onClose }: { onClose: () => void }) {
                   <span class="key-swatch key-works" aria-hidden="true"></span>Under construction
                 </li>
               )}
+            </ul>
+          </section>
+
+          <section>
+            <h2>Stand sizes</h2>
+            <ul class="ground-key">
+              {STAND_SIZES.map((c) => (
+                <li key={c.size}>
+                  <strong class="key-size">{c.size}</strong>
+                  {c.fits}
+                </li>
+              ))}
             </ul>
           </section>
 

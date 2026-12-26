@@ -1889,6 +1889,10 @@ dl.defs dd {
   flex: 0 0 18px;
   border-top: 3px solid #888;
 }
+.key-size {
+  flex: 0 0 24px;
+  color: #e8d28a;
+}
 .key-runway-hold {
   border-top: 3px solid #ff6b6b;
 }

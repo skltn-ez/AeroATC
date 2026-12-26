@@ -4,6 +4,7 @@
  */
 import { llToGround, type Airport } from '../core';
 import type { P2 } from '../core/ground/graph';
+import { standSize } from '../core/ground/map';
 import type { GroundHold, GroundMap, GroundStand, TaxiwayStatus } from '../core/ground/map';
 import { toPx, type MapFrame } from '../render/groundmap';
 
@@ -62,20 +63,10 @@ function pointInRing(px: number, py: number, ring: readonly Pt[]): boolean {
   return inside;
 }
 
-function polylineLengthM(pts: readonly P2[]): number {
-  let sum = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1]!;
-    const b = pts[i]!;
-    sum += Math.hypot(b.x - a.x, b.z - a.z);
-  }
-  return sum;
-}
-
 function formatStand(s: GroundStand): GroundInfo {
   const lines = [
     s.area,
-    `Largest type ${s.maxType}, wingspan up to ${s.maxSpan} m`,
+    `Size ${standSize(s)}: wingspan up to ${s.maxSpan} m`,
     s.pushback ? 'Needs a pushback' : 'Taxis in and out',
   ];
   if (s.own) lines.push("The game's own bay: no plan is published");
@@ -158,8 +149,7 @@ export function groundInfoAt(
         .map((r) => r.id)
         .sort()
         .join('/');
-      const lenM = polylineLengthM(pavement.pts.map((pt) => llToGround(ap, pt)));
-      const lenStr = (Math.round(lenM / 10) * 10).toLocaleString('en-US');
+      const lenStr = pavement.lenM.toLocaleString('en-US');
       const widthStr = Math.round(pavement.w).toLocaleString('en-US');
       return {
         title: `Runway ${ids}`,

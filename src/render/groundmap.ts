@@ -3,7 +3,7 @@
  * Pure geometry first (no DOM), then a canvas renderer. Reads the ground map and airport data only.
  */
 import { M_PER_NM, llToGround, type Airport } from '../core';
-import type { GroundMap } from '../core/ground/map';
+import { standSize, type GroundMap } from '../core/ground/map';
 import type { P2, LatLon } from '../core/ground/graph';
 import type { GroundScenery } from './groundscene';
 import { drawPlane } from './planform';
@@ -293,7 +293,7 @@ export function placeLabels<T extends { x: number; y: number; w: number; h: numb
 
 /**
  * How much the map says at a zoom (px per metre). Far: taxiway letters and one name per group of stands. Mid: every
- * stand's number. Near: the names of the holds and everything else; a stand's largest type from 2.2 px/m.
+ * stand's number. Near: the names of the holds and everything else; a stand's size from 1.5 px/m.
  */
 export type Detail = 'far' | 'mid' | 'near';
 export const detailAt = (scale: number): Detail => (scale < 0.45 ? 'far' : scale < 0.9 ? 'mid' : 'near');
@@ -551,23 +551,20 @@ export class GroundMapView {
       if (s) {
         const pos = p2(s.stop);
         const dir = standLabelOffset(ap, f, s.stop, s.headingDeg);
-        const text = s.id;
-        const sub = f.scale >= 2.2 ? `max ${s.maxType}` : undefined;
-        const w = Math.max(measure(text) + 8, sub ? measure(sub, `11px ${FONT}`) + 8 : 0);
+        const text = f.scale >= 1.5 ? `${s.id} · ${standSize(s)}` : s.id;
+        const w = measure(text) + 8;
         labels.push({
           id: `stand:${s.id}`,
           text,
-          x: pos.x + dir.x - w / 2,
+          x: pos.x + dir.x + (dir.x / Math.hypot(dir.x, dir.y)) * Math.max(0, w / 2 - 12) - w / 2, // clear of the nose
           y: pos.y + dir.y - 7,
           w,
-          h: sub ? 26 : 14,
+          h: 14,
           color: '#ffe08a',
           bg: 'rgba(10,15,24,0.82)',
           border: '#8a7240',
           radius: 3,
           priority: 0,
-          sub,
-          subColor: '#d8caa0',
         });
       }
     }
@@ -731,20 +728,17 @@ export class GroundMapView {
       if (scene.from === s.id || (s.unused && detail !== 'near')) continue;
       const pos = p2(s.stop);
       const dir = standLabelOffset(ap, f, s.stop, s.headingDeg);
-      const text = s.id;
-      const sub = f.scale >= 2.2 ? `max ${s.maxType}` : undefined;
-      const w = Math.max(measure(text) + 8, sub ? measure(sub, `11px ${FONT}`) + 8 : 0);
+      const text = f.scale >= 1.5 ? `${s.id} · ${standSize(s)}` : s.id;
+      const w = measure(text) + 8;
       labels.push({
         id: `stand:${s.id}`,
         text,
-        x: pos.x + dir.x - w / 2,
+        x: pos.x + dir.x + (dir.x / Math.hypot(dir.x, dir.y)) * Math.max(0, w / 2 - 12) - w / 2, // clear of the nose
         y: pos.y + dir.y - 7,
         w,
-        h: sub ? 26 : 14,
+        h: 14,
         color: s.unused ? '#8c97a8' : '#e8d28a',
         priority: 4,
-        sub,
-        subColor: '#8fa0b8',
       });
     }
 

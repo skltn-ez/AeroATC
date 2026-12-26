@@ -249,8 +249,8 @@ out = {
     "source": "OpenStreetMap (Overpass API); names, closures, holds and jet bays from CAAN publications",
     "licence": "ODbL 1.0",
     "attribution": "Airport layout © OpenStreetMap contributors",
-    # paved length beyond both thresholds, at the 02 end as far as L's outer edge
-    "pavement": {"w": 45, "pts": [ll(-292.5, xy(way(1453500827)[-1])[1]), way(1453500826)[0]]},
+    # paved length beyond both thresholds, at the 02 end as far as L's outer edge; lenM is today's, without that corner
+    "pavement": {"w": 45, "lenM": 3320, "pts": [ll(-292.5, xy(way(1453500827)[-1])[1]), way(1453500826)[0]]},
     "pads": [[ll(*p) for p in a] for a in (
         [(2940, 20), (2972, 60), (2981, 66), (2992, 68), (3024, 68), (3035, 65), (3043, 57), (3047, 46), (3047, 20)],
         [(-292.5, -36), (-292.5, 0), (-270, 0), (-270, -36)],

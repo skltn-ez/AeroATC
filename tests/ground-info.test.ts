@@ -45,7 +45,7 @@ describe('groundInfoAt', () => {
         title: `Stand ${stand5.id}`,
         lines: [
           stand5.area,
-          `Largest type ${stand5.maxType}, wingspan up to ${stand5.maxSpan} m`,
+          `Size XL: wingspan up to ${stand5.maxSpan} m`,
           stand5.pushback ? 'Needs a pushback' : 'Taxis in and out',
         ],
       });
@@ -90,12 +90,7 @@ describe('groundInfoAt', () => {
   test('the runway at its middle', () => {
     const { pavement } = map.json;
     const mid = polylineMidground(pavement.pts);
-    const gpts = pavement.pts.map((pt) => llToGround(ap, pt));
-    let lenM = 0;
-    for (let i = 1; i < gpts.length; i++) {
-      lenM += Math.hypot(gpts[i]!.x - gpts[i - 1]!.x, gpts[i]!.z - gpts[i - 1]!.z);
-    }
-    const lenStr = (Math.round(lenM / 10) * 10).toLocaleString('en-US');
+    const lenStr = map.json.pavement.lenM.toLocaleString('en-US');
     const widthStr = Math.round(pavement.w).toLocaleString('en-US');
     const expectedIds = ap.runways
       .map((r) => r.id)

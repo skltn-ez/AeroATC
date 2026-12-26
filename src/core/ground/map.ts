@@ -28,7 +28,7 @@ export interface GroundMapJson {
   licence: string;
   attribution: string;
   /** Paved centreline from end to end, thresholds or not, and its width in metres. */
-  pavement: { w: number; pts: LatLon[] };
+  pavement: { w: number; lenM: number; pts: LatLon[] };
   /** Turning loops at the runway ends (centrelines). */
   /** Paved areas beside the runway that are no taxiway: solid shapes. */
   pads: LatLon[][];
@@ -193,3 +193,16 @@ export function checkGroundMap(ap: Airport, map: GroundMap): string[] {
     else if (h.kind === 'runway' && !reached.has(h.id)) bad.push(`No stand has a way to hold ${h.id}.`);
   return [...new Set(bad)];
 }
+
+export type StandSize = 'S' | 'M' | 'L' | 'XL';
+
+/** The game's own four sizes of stand, by the widest wingspan it takes, with what fits. */
+export const STAND_SIZES: { size: StandSize; below: number; fits: string }[] = [
+  { size: 'S', below: 24, fits: 'Twin Otter' },
+  { size: 'M', below: 36, fits: 'ATR 72, Dash 8' },
+  { size: 'L', below: 52, fits: 'A320, 737' },
+  { size: 'XL', below: Infinity, fits: 'A330' },
+];
+
+export const standSize = (s: { maxSpan: number }): StandSize =>
+  STAND_SIZES.find((c) => s.maxSpan < c.below)!.size;
