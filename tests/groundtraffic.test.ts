@@ -42,7 +42,7 @@ function makeAc(overrides: Partial<GroundAircraft> = {}): GroundAircraft {
 }
 
 describe('trafficLabel', () => {
-  test('formats arrival and departure two-line labels, falling back to ? when no stand or goal', () => {
+  test('formats arrival, departure on stand and departure with a goal', () => {
     const arr = makeAc({ callsign: 'AIC214', type: 'A320', kind: 'arrival', stand: '5', goal: null });
     expect(trafficLabel(arr)).toEqual({
       lines: ['AIC214', 'ARR A320 \u2192 5'],
@@ -61,9 +61,47 @@ describe('trafficLabel', () => {
       tone: 'normal',
     });
 
+    const onStand = makeAc({
+      callsign: 'THA319',
+      type: 'AT72',
+      kind: 'departure',
+      phase: 'parked',
+      stand: 'D2',
+      goal: null,
+    });
+    expect(trafficLabel(onStand)).toEqual({
+      lines: ['THA319', 'DEP AT72 at D2'],
+      tone: 'normal',
+    });
+
+    const pushing = makeAc({
+      callsign: 'THA319',
+      type: 'AT72',
+      kind: 'departure',
+      phase: 'pushback',
+      stand: 'D2',
+      goal: null,
+    });
+    expect(trafficLabel(pushing)).toEqual({
+      lines: ['THA319', 'DEP AT72 at D2'],
+      tone: 'normal',
+    });
+
     const unknown = makeAc({ callsign: 'RNA401', type: 'A320', kind: 'arrival', stand: null, goal: null });
     expect(trafficLabel(unknown)).toEqual({
-      lines: ['RNA401', 'ARR A320 \u2192 ?'],
+      lines: ['RNA401', 'ARR A320'],
+      tone: 'normal',
+    });
+
+    const depNoStand = makeAc({
+      callsign: 'RNA401',
+      type: 'A320',
+      kind: 'departure',
+      stand: null,
+      goal: null,
+    });
+    expect(trafficLabel(depNoStand)).toEqual({
+      lines: ['RNA401', 'DEP A320'],
       tone: 'normal',
     });
   });

@@ -64,6 +64,12 @@ describe('touch wording', () => {
       'Type a transmission and tap Send.',
     );
     expect(touchText('Click a letter to hear it.', true)).toBe('Tap a letter to hear it.');
+    expect(touchText('Ready: press Send, or Enter.', true)).toBe('Ready: tap Send.');
+    expect(touchText('Next: click a holding point (red line). For runway 02, use L.', true)).toBe(
+      'Next: tap a holding point (red line). For runway 02, use L.',
+    );
+    expect(touchText('Next: click stand D2.', true)).toBe('Next: tap stand D2.');
+    expect(touchText('Next: click a stand.', true)).toBe('Next: tap a stand.');
     expect(touchText('Click an aircraft or a strip to give it an instruction.', true)).toBe(
       'Tap an aircraft or a strip to give it an instruction.',
     );

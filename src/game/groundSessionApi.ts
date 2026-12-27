@@ -92,5 +92,9 @@ export interface GroundSessionApi {
   advice(callsign: string): GroundCommand | null;
   /** Why the player should wait before moving this aircraft, or null. */
   adviceWait(callsign: string): string | null;
+  /** Why a departure would refuse a clearance to this hold, or null. Null for arrivals. */
+  holdRefusal(callsign: string, holdId: string): string | null;
+  /** The holding point the beginner advice sends departures to, or null in Professional. */
+  advisedHold(): string | null;
   finish(): void;
 }

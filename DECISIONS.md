@@ -309,3 +309,4 @@ Measured on an RTX 3050 laptop, from letting go of push-to-talk to the pilot's f
 - **Command buttons send text through the same parser as typing** (`transmit(text, 'button')`), so readbacks, readback errors and blocking are the same. They count for nothing in the phraseology score, because the player did not form the phrase; the log says "by button".
 - **"Shortest" always says left or right**, and the Hold row only lists fixes with a published hold, because the phrase is "as published".
 - **The menu's choices live in `src/ui/menuModel.ts`**, without DOM or storage, and the list of ground lessons in `src/game/groundLessonList.ts`, so the menu can show them without loading the ground game.
+- **One check for "not enough runway"** (`holdRefusal` in `groundWorld.ts`): the pilot's refusal and the Beginner hint both use it. In Professional nothing is said before the pilot refuses.

@@ -827,6 +827,10 @@ html.phone .gp-app.phone-game .gp-actions {
   gap: 6px;
 }
 
+html.phone .gp-app.phone-game .gp-next {
+  order: -1;
+}
+
 html.phone .gp-app.phone-game .gp-help-line .btn {
   flex: none;
   white-space: nowrap;

@@ -9,6 +9,12 @@ import type { GroundAircraft, WaitReason } from '../core/ground/types';
 import { detailAt, toPx, toRunway, type Detail, type MapFrame } from './groundmap';
 import { drawPlane } from './planform';
 
+export interface SceneGoal {
+  id: string;
+  pos: P2;
+  state: 'open' | 'advised' | 'refused';
+}
+
 export interface TrafficScene {
   ap: Pick<Airport, 'config' | 'runways'>;
   frame: MapFrame;
@@ -19,6 +25,10 @@ export interface TrafficScene {
   /** A route being built by the player. */
   draft?: readonly P2[] | null;
   draftOk?: boolean;
+  /** The draft already has a goal, so its end circle is filled. */
+  draftGoal?: boolean;
+  /** Holding points and stands the route can end at, while no goal is picked. */
+  goals?: readonly SceneGoal[];
   time: number;
 }
 
@@ -57,6 +67,22 @@ const MAX_TETHER_PX = 110;
 const MIN_ANCHOR_GAP_PX = 8;
 const PICK_RADIUS_PX = 14;
 
+/** Colours of the traffic overlay, in one table for the themes to come. */
+const COLOUR = {
+  blue: 'rgba(92,200,255,0.8)',
+  white: '#ffffff',
+  arrival: '#8fd3ff',
+  departure: '#f2c94c',
+  amber: '#ffd54a',
+  warn: '#f2b84b',
+  alert: '#ff7b72',
+  edge: '#33425c',
+  text: '#e6edf7',
+  panel: 'rgba(13,20,34,0.88)',
+  shade: 'rgba(13,20,34,0.9)',
+  grey: 'rgba(230,237,247,0.45)',
+} as const;
+
 function waitText(reason: WaitReason, waitingFor: string | null): string {
   switch (reason) {
     case 'clearance':
@@ -86,8 +112,10 @@ export function trafficLabel(ac: Readonly<GroundAircraft>, detail: Detail = 'nea
   const lines: string[] = [ac.callsign];
   if (detail !== 'far') {
     const kind = ac.kind === 'arrival' ? 'ARR' : 'DEP';
-    const target = ac.goal?.id ?? ac.stand ?? '?';
-    lines.push(`${kind} ${ac.type} \u2192 ${target}`);
+    if (ac.goal) lines.push(`${kind} ${ac.type} \u2192 ${ac.goal.id}`);
+    else if (ac.kind === 'departure' && ac.stand) lines.push(`${kind} ${ac.type} at ${ac.stand}`);
+    else if (ac.stand) lines.push(`${kind} ${ac.type} \u2192 ${ac.stand}`);
+    else lines.push(`${kind} ${ac.type}`);
   }
   if (ac.waiting !== null && (detail !== 'far' || ac.waiting === 'headOn' || ac.waiting === 'clearance')) {
     lines.push(waitText(ac.waiting, ac.waitingFor));
@@ -342,14 +370,14 @@ function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number,
 }
 
 function borderColour(tone: LabelTone): string {
-  if (tone === 'alert') return '#ff7b72';
-  if (tone === 'warn') return '#f2b84b';
-  return '#33425c';
+  if (tone === 'alert') return COLOUR.alert;
+  if (tone === 'warn') return COLOUR.warn;
+  return COLOUR.edge;
 }
 
 function aircraftColour(ac: Readonly<GroundAircraft>, selected: boolean): string {
-  if (selected) return '#ffffff';
-  return ac.kind === 'arrival' ? '#8fd3ff' : '#f2c94c';
+  if (selected) return COLOUR.white;
+  return ac.kind === 'arrival' ? COLOUR.arrival : COLOUR.departure;
 }
 
 /** Transparent overlay canvas for live ground aircraft, routes and data blocks. */
@@ -390,7 +418,7 @@ export class GroundTrafficView {
     if (selAc && selAc.ahead.length >= 2) {
       const pts = selAc.ahead.map(p2);
       g.save();
-      g.strokeStyle = 'rgba(92,200,255,0.8)';
+      g.strokeStyle = COLOUR.blue;
       g.lineWidth = 3;
       g.lineCap = 'round';
       g.lineJoin = 'round';
@@ -408,15 +436,85 @@ export class GroundTrafficView {
     }
 
     // Draft route being built by the player
-    if (scene.draft && scene.draft.length >= 2) {
+    if (scene.draft && scene.draft.length >= 1) {
       const pts = scene.draft.map(p2);
+      const colour = scene.draftOk ? COLOUR.white : COLOUR.alert;
       g.save();
-      g.strokeStyle = scene.draftOk ? '#ffffff' : '#ff7b72';
-      g.lineWidth = 3;
-      g.lineCap = 'round';
-      g.lineJoin = 'round';
-      g.setLineDash([8, 6]);
-      strokePolyline(g, pts);
+      if (pts.length >= 2) {
+        g.strokeStyle = colour;
+        g.lineWidth = 3;
+        g.lineCap = 'round';
+        g.lineJoin = 'round';
+        g.setLineDash([8, 6]);
+        strokePolyline(g, pts);
+        g.setLineDash([]);
+      }
+      const last = pts[pts.length - 1]!;
+      g.beginPath();
+      g.arc(last.x, last.y, 6, 0, Math.PI * 2);
+      if (scene.draftGoal) {
+        g.fillStyle = colour;
+        g.fill();
+      } else {
+        g.strokeStyle = colour;
+        g.lineWidth = 2;
+        g.stroke();
+      }
+      g.restore();
+    }
+
+    // Goals the route can end at, under the aircraft
+    for (const goal of scene.goals ?? []) {
+      const at = p2(goal.pos);
+      g.save();
+      if (goal.state === 'refused') {
+        g.strokeStyle = COLOUR.grey;
+        g.lineWidth = 1;
+        g.setLineDash([3, 3]);
+        g.beginPath();
+        g.arc(at.x, at.y, 7, 0, Math.PI * 2);
+        g.stroke();
+        g.setLineDash([]);
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(at.x - 4, at.y - 4);
+        g.lineTo(at.x + 4, at.y + 4);
+        g.moveTo(at.x - 4, at.y + 4);
+        g.lineTo(at.x + 4, at.y - 4);
+        g.stroke();
+      } else if (goal.state === 'advised') {
+        g.strokeStyle = COLOUR.amber;
+        g.lineWidth = 2.5;
+        g.beginPath();
+        g.arc(at.x, at.y, 10, 0, Math.PI * 2);
+        g.stroke();
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.arc(at.x, at.y, 5, 0, Math.PI * 2);
+        g.stroke();
+        // The words beside the ring, inside the canvas
+        g.font = `12px ${FONT}`;
+        const words = 'use this';
+        const bw = Math.ceil(g.measureText(words).width) + 8;
+        const bh = 16;
+        let bx = at.x + 14;
+        if (bx + bw > w - CANVAS_PAD) bx = at.x - 14 - bw;
+        bx = Math.max(CANVAS_PAD, Math.min(w - bw - CANVAS_PAD, bx));
+        const by = Math.max(CANVAS_PAD, Math.min(h - bh - CANVAS_PAD, at.y - bh / 2));
+        g.fillStyle = COLOUR.panel;
+        roundRect(g, bx, by, bw, bh, 3);
+        g.fill();
+        g.fillStyle = COLOUR.text;
+        g.textAlign = 'left';
+        g.textBaseline = 'middle';
+        g.fillText(words, bx + 4, by + bh / 2 + 0.5);
+      } else {
+        g.strokeStyle = COLOUR.blue;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(at.x, at.y, 7, 0, Math.PI * 2);
+        g.stroke();
+      }
       g.restore();
     }
 
@@ -442,10 +540,10 @@ export class GroundTrafficView {
         const radius = Math.max(18, lenPx / 2 + 8);
         g.beginPath();
         g.arc(midX, midY, radius, 0, Math.PI * 2);
-        g.strokeStyle = 'rgba(13,20,34,0.9)';
+        g.strokeStyle = COLOUR.shade;
         g.lineWidth = 6;
         g.stroke();
-        g.strokeStyle = '#ffd54a';
+        g.strokeStyle = COLOUR.amber;
         g.lineWidth = 3;
         g.stroke();
       }
@@ -513,7 +611,7 @@ export class GroundTrafficView {
       const rx = Math.round(pos.x * dpr) / dpr;
       const ry = Math.round(pos.y * dpr) / dpr;
       boxes.set(spec.item.id, { x: rx, y: ry, w: bw, h: bh });
-      const border = spec.isHeard ? '#ffd54a' : borderColour(spec.label.tone);
+      const border = spec.isHeard ? COLOUR.amber : borderColour(spec.label.tone);
 
       // Leader line from nearest point on label box to aircraft nose
       const lx = Math.max(rx, Math.min(rx + bw, ax));
@@ -527,7 +625,7 @@ export class GroundTrafficView {
       g.stroke();
 
       // Label box
-      g.fillStyle = 'rgba(13,20,34,0.88)';
+      g.fillStyle = COLOUR.panel;
       roundRect(g, rx, ry, bw, bh, 3);
       g.fill();
       g.strokeStyle = border;
@@ -536,7 +634,7 @@ export class GroundTrafficView {
       g.stroke();
 
       // Label text
-      g.fillStyle = '#e6edf7';
+      g.fillStyle = COLOUR.text;
       g.font = `${FONT_PX}px ${FONT}`;
       g.textAlign = 'left';
       g.textBaseline = 'top';
@@ -566,14 +664,14 @@ export class GroundTrafficView {
             g.closePath();
           };
           drawArrow();
-          g.strokeStyle = 'rgba(13,20,34,0.9)';
+          g.strokeStyle = COLOUR.shade;
           g.lineWidth = 6;
           g.lineJoin = 'round';
           g.stroke();
           drawArrow();
-          g.fillStyle = '#ffd54a';
+          g.fillStyle = COLOUR.amber;
           g.fill();
-          g.strokeStyle = '#ffd54a';
+          g.strokeStyle = COLOUR.amber;
           g.lineWidth = 1.5;
           g.stroke();
           g.restore();

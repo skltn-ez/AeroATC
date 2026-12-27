@@ -21,15 +21,7 @@ import { GroundScenery, type GroundContext } from '../render/groundscene';
 import { GroundTrafficView, pickAircraft } from '../render/groundtraffic';
 import type { VoiceState } from '../speech/voice';
 import contextData from '../../data/ground/VNKT-context.json';
-import {
-  addPick,
-  draftCommand,
-  draftText,
-  emptyDraft,
-  pickPlace,
-  undoPick,
-  type RouteDraft,
-} from './groundBuild';
+import { addPick, draftCommand, emptyDraft, pickPlace, undoPick, type RouteDraft } from './groundBuild';
 import {
   availableActions,
   categorizeStrips,
@@ -60,6 +52,8 @@ import {
   type PhoneTab,
 } from './phoneParts';
 import './groundplay.css';
+import { RouteHelp } from './RouteHelp';
+import { routeState, type RouteState } from './groundBuild';
 
 const AP = AIRPORTS.VNKT!;
 const MAP: GroundMap = GROUND_MAPS.VNKT!;
@@ -432,6 +426,26 @@ export function GroundPlay(p: {
   }
   const draftPreviewRef = useRef(draftPreview);
   draftPreviewRef.current = draftPreview;
+  const draftGoalRef = useRef(false);
+  const routeStateRef = useRef<RouteState | null>(null);
+
+  const routeStateNow =
+    routeDraft && selectedAc?.callsign === routeDraft.callsign
+      ? routeState({
+          kind: selectedAc.kind,
+          draft: routeDraft,
+          stand: selectedAc.stand,
+          runway: AP.config.departure,
+          advisedHold: session.advisedHold(),
+          error: draftPreview.error,
+          type: selectedAc.type,
+          map: MAP,
+          mode: session.mode,
+          holdRefusal: (id) => session.holdRefusal(selectedAc.callsign, id),
+        })
+      : null;
+  routeStateRef.current = routeStateNow;
+  draftGoalRef.current = routeDraft?.goal != null;
 
   // Tick every second while running so waiting times on strips count up.
   useEffect(() => {
@@ -533,6 +547,8 @@ export function GroundPlay(p: {
             heard: session.heard,
             draft: draftPreviewRef.current.points,
             draftOk: draftPreviewRef.current.ok,
+            draftGoal: draftGoalRef.current,
+            goals: routeStateRef.current?.goals,
             time: session.sim.time,
           });
         }
@@ -593,6 +609,7 @@ export function GroundPlay(p: {
         e.preventDefault();
         setRouteDraft((d) => (d ? undoPick(d) : null));
       } else if (e.key === 'Enter' && !(target instanceof HTMLButtonElement)) {
+        if (!routeStateRef.current?.step.canSend) return;
         const cmd = draftCommand(routeDraft);
         if (cmd) {
           e.preventDefault();
@@ -661,7 +678,8 @@ export function GroundPlay(p: {
 
     if (routeDraft && selectedAc) {
       const groundPt = fromPx(AP, frame, px, py);
-      const pick = pickPlace(MAP, groundPt, 1 / frame.scale, touch ? 2 : 1);
+      // On touch a holding point is picked up to 22 px away.
+      const pick = pickPlace(MAP, groundPt, 1 / frame.scale, touch ? 2.75 : 1);
       if (pick) {
         setRouteDraft((cur) => (cur ? addPick(cur, pick, selectedAc.kind) : null));
       }
@@ -774,7 +792,6 @@ export function GroundPlay(p: {
       ? session.adviceWait(selectedAc.callsign)
       : null;
   const actions = selectedAc ? availableActions(selectedAc, MAP) : [];
-  const routeCmd = routeDraft ? draftCommand(routeDraft) : null;
   const lessonStepNow = lesson && !lessonFinished ? lesson.steps[lessonStep] : undefined;
 
   const r = session.radio;
@@ -1130,41 +1147,21 @@ export function GroundPlay(p: {
                 </div>
               )}
 
-              {routeDraft && routeDraft.callsign === selectedAc.callsign ? (
-                <div class="gp-actions">
-                  <span class="gp-draft-text">
-                    {touchText(draftText(routeDraft)) ||
-                      touchText('Click stand, taxiways or hold on the map')}
-                  </span>
-                  {draftPreview.error && (
-                    <span class="gp-draft-err" role="status">
-                      {draftPreview.error}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    class="btn small"
-                    disabled={routeDraft.via.length === 0 && !routeDraft.goal && !routeDraft.holdShort}
-                    onClick={() => setRouteDraft((d) => (d ? undoPick(d) : null))}
-                  >
-                    Undo
-                  </button>
-                  <button type="button" class="btn small" onClick={() => setRouteDraft(null)}>
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    class="btn small primary"
-                    disabled={routeCmd === null}
-                    onClick={() => {
-                      if (!routeCmd) return;
-                      session.send(selectedAc.callsign, [routeCmd]);
-                      setRouteDraft(null);
-                    }}
-                  >
-                    Send
-                  </button>
-                </div>
+              {routeDraft && routeStateNow && routeDraft.callsign === selectedAc.callsign ? (
+                <RouteHelp
+                  ac={selectedAc}
+                  draft={routeDraft}
+                  step={routeStateNow.step}
+                  session={session}
+                  map={MAP}
+                  runways={AP.runways}
+                  setDraft={setRouteDraft}
+                  onSend={(cmd) => {
+                    session.send(selectedAc.callsign, [cmd]);
+                    setRouteDraft(null);
+                  }}
+                  onCancel={() => setRouteDraft(null)}
+                />
               ) : pickingGiveWayFor === selectedAc.callsign ? (
                 <div class="gp-actions">
                   <span class="dim">{touchText('Click an aircraft on the map to give way to')}</span>

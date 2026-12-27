@@ -5,8 +5,12 @@ import {
   draftCommand,
   draftText,
   emptyDraft,
+  nextStep,
   pickPlace,
+  routeGoals,
+  sameRoute,
   undoPick,
+  usualRoute,
   type MapPick,
   type RouteDraft,
 } from '../src/ui/groundBuild';
@@ -290,5 +294,273 @@ describe('draftText', () => {
 
   test('only a hold short', () => {
     expect(draftText(pick(emptyDraft('KLM1'), interHold('U1')))).toBe('hold short of U1');
+  });
+});
+
+describe('nextStep', () => {
+  const base = {
+    draft: emptyDraft('BHA1'),
+    stand: 'D2',
+    runway: '02',
+    advisedHold: 'L',
+    refusal: null,
+    error: null,
+    type: 'AT72',
+  };
+
+  test('a refused holding point, with the article the type needs', () => {
+    const refused = pick(base.draft, runwayHold('U'), 'departure');
+    expect(nextStep({ ...base, kind: 'departure', draft: refused, refusal: 'unable' })).toEqual({
+      text: 'U: not enough runway for an AT72. Use L.',
+      tone: 'stop',
+      canSend: false,
+    });
+    for (const [type, article] of [
+      ['A320', 'an'],
+      ['AT72', 'an'],
+      ['B738', 'a'],
+      ['DH8D', 'a'],
+      ['DHC6', 'a'],
+      ['E190', 'an'],
+    ] as const) {
+      expect(nextStep({ ...base, kind: 'departure', draft: refused, refusal: 'unable', type }).text).toBe(
+        `U: not enough runway for ${article} ${type}. Use L.`,
+      );
+    }
+  });
+
+  test('a refused holding point without an advised hold', () => {
+    const refused = pick(base.draft, runwayHold('U'), 'departure');
+    expect(
+      nextStep({ ...base, kind: 'departure', draft: refused, refusal: 'unable', advisedHold: null }),
+    ).toEqual({ text: 'U: not enough runway for an AT72.', tone: 'stop', canSend: false });
+  });
+
+  test('no open way keeps the reason first letter as given', () => {
+    const d = pick(pick(base.draft, taxiway('F')), runwayHold('L'), 'departure');
+    expect(nextStep({ ...base, kind: 'departure', draft: d, error: 'unable, F does not lead to L' })).toEqual(
+      {
+        text: 'unable, F does not lead to L. Undo the last taxiway or pick another.',
+        tone: 'stop',
+        canSend: false,
+      },
+    );
+  });
+
+  test('a goal is ready for both kinds', () => {
+    const dep = pick(base.draft, runwayHold('L'), 'departure');
+    expect(nextStep({ ...base, kind: 'departure', draft: dep })).toEqual({
+      text: 'Ready: press Send, or Enter.',
+      tone: 'ready',
+      canSend: true,
+    });
+    const arr = pick(base.draft, stand('D2'), 'arrival');
+    expect(nextStep({ ...base, kind: 'arrival', draft: arr })).toEqual({
+      text: 'Ready: press Send, or Enter.',
+      tone: 'ready',
+      canSend: true,
+    });
+  });
+
+  test('a hold short alone can be sent, and says what else is missing', () => {
+    const d = pick(base.draft, interHold('P2'), 'departure');
+    expect(nextStep({ ...base, kind: 'departure', draft: d })).toEqual({
+      text: 'Ready to hold short of P2. For the whole way, click a holding point (red line).',
+      tone: 'ready',
+      canSend: true,
+    });
+    expect(nextStep({ ...base, kind: 'arrival', draft: d })).toEqual({
+      text: 'Ready to hold short of P2. For the whole way, click stand D2.',
+      tone: 'ready',
+      canSend: true,
+    });
+    expect(nextStep({ ...base, kind: 'arrival', draft: d, stand: null })).toEqual({
+      text: 'Ready to hold short of P2. For the whole way, click a stand.',
+      tone: 'ready',
+      canSend: true,
+    });
+  });
+
+  test('a departure without a goal names the advised hold when there is one', () => {
+    expect(nextStep({ ...base, kind: 'departure' })).toEqual({
+      text: 'Next: click a holding point (red line). For runway 02, use L.',
+      tone: 'todo',
+      canSend: false,
+    });
+    expect(nextStep({ ...base, kind: 'departure', advisedHold: null })).toEqual({
+      text: 'Next: click a holding point (red line).',
+      tone: 'todo',
+      canSend: false,
+    });
+  });
+
+  test('an arrival without a goal names its stand, or asks for one', () => {
+    expect(nextStep({ ...base, kind: 'arrival' })).toEqual({
+      text: 'Next: click stand D2.',
+      tone: 'todo',
+      canSend: false,
+    });
+    expect(nextStep({ ...base, kind: 'arrival', stand: null })).toEqual({
+      text: 'Next: click a stand.',
+      tone: 'todo',
+      canSend: false,
+    });
+  });
+});
+
+describe('routeGoals', () => {
+  const refusal = (id: string) => (id === 'U' ? 'unable, not enough runway for us from U' : null);
+
+  test('a departure in Beginner marks every runway hold: refused, advised or open', () => {
+    const goals = routeGoals({
+      kind: 'departure',
+      map,
+      stand: 'D2',
+      mode: 'beginner',
+      advisedHold: 'L',
+      goal: null,
+      refusal,
+    });
+    const holds = map.holds.filter((h) => h.kind === 'runway');
+    expect(goals.map((g) => g.id).sort()).toEqual(holds.map((h) => h.id).sort());
+    expect(goals.find((g) => g.id === 'U')?.state).toBe('refused');
+    expect(goals.find((g) => g.id === 'L')?.state).toBe('advised');
+    expect(goals.find((g) => g.id === 'B')?.state).toBe('open');
+  });
+
+  test('a departure in Professional marks all as open', () => {
+    const goals = routeGoals({
+      kind: 'departure',
+      map,
+      stand: 'D2',
+      mode: 'pro',
+      advisedHold: null,
+      goal: null,
+      refusal,
+    });
+    expect(goals.length).toBeGreaterThan(0);
+    expect(goals.every((g) => g.state === 'open')).toBe(true);
+  });
+
+  test('picking a goal clears the rings, but a refused goal keeps its cross', () => {
+    expect(
+      routeGoals({
+        kind: 'departure',
+        map,
+        stand: 'D2',
+        mode: 'beginner',
+        advisedHold: 'L',
+        goal: { kind: 'hold', id: 'L' },
+        refusal,
+      }),
+    ).toEqual([]);
+    expect(
+      routeGoals({
+        kind: 'departure',
+        map,
+        stand: 'D2',
+        mode: 'beginner',
+        advisedHold: 'L',
+        goal: { kind: 'hold', id: 'U' },
+        refusal,
+      }),
+    ).toEqual([{ id: 'U', pos: expect.any(Object), state: 'refused' }]);
+  });
+
+  test('an arrival marks only its assigned stand: advised in Beginner, open in Professional', () => {
+    const beginner = routeGoals({
+      kind: 'arrival',
+      map,
+      stand: 'D2',
+      mode: 'beginner',
+      advisedHold: null,
+      goal: null,
+      refusal,
+    });
+    expect(beginner).toEqual([
+      { id: 'D2', pos: map.stands.find((s) => s.id === 'D2')!.stop, state: 'advised' },
+    ]);
+    const pro = routeGoals({
+      kind: 'arrival',
+      map,
+      stand: 'D2',
+      mode: 'pro',
+      advisedHold: null,
+      goal: null,
+      refusal,
+    });
+    expect(pro).toEqual([{ id: 'D2', pos: map.stands.find((s) => s.id === 'D2')!.stop, state: 'open' }]);
+    expect(
+      routeGoals({
+        kind: 'arrival',
+        map,
+        stand: null,
+        mode: 'beginner',
+        advisedHold: null,
+        goal: null,
+        refusal,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe('usualRoute', () => {
+  test('a departure goes to the advised hold, an arrival to its stand', () => {
+    const dep = usualRoute({
+      callsign: 'BHA1',
+      kind: 'departure',
+      stand: 'D2',
+      advisedHold: 'L',
+      wayNames: (to) => (to.kind === 'hold' ? ['F', 'P'] : []),
+    });
+    expect(dep).toEqual({
+      callsign: 'BHA1',
+      via: ['F', 'P'],
+      goal: { kind: 'hold', id: 'L' },
+      holdShort: null,
+    });
+    const arr = usualRoute({
+      callsign: 'BHA2',
+      kind: 'arrival',
+      stand: 'D2',
+      advisedHold: null,
+      wayNames: (to) => (to.kind === 'stand' ? ['B', 'H'] : []),
+    });
+    expect(arr).toEqual({
+      callsign: 'BHA2',
+      via: ['B', 'H'],
+      goal: { kind: 'stand', id: 'D2' },
+      holdShort: null,
+    });
+    expect(
+      usualRoute({
+        callsign: 'BHA1',
+        kind: 'departure',
+        stand: 'D2',
+        advisedHold: null,
+        wayNames: () => [],
+      }),
+    ).toBeNull();
+  });
+
+  test('sameRoute compares the goal and the way there', () => {
+    const a = pick(pick(emptyDraft('BHA1'), taxiway('F')), runwayHold('L'), 'departure');
+    const b: RouteDraft = { ...a, holdShort: null };
+    expect(sameRoute(a, b)).toBe(true);
+    expect(sameRoute(pick(a, taxiway('P')), b)).toBe(false);
+    expect(sameRoute({ ...a, goal: null }, b)).toBe(false);
+  });
+});
+
+describe('touch reach for a holding point', () => {
+  test('picks a hold 22 px away at the touch reach', () => {
+    const h = map.holds.find((x) => x.id === 'L')!;
+    const mid = { x: (h.a.x + h.b.x) / 2, z: (h.a.z + h.b.z) / 2 };
+    const len = Math.hypot(h.b.x - h.a.x, h.b.z - h.a.z);
+    const n = { x: -(h.b.z - h.a.z) / len, z: (h.b.x - h.a.x) / len };
+    for (const px of [-21, 21]) {
+      const p = { x: mid.x + n.x * px * 2.5, z: mid.z + n.z * px * 2.5 };
+      expect(pickPlace(map, p, 2.5, 2.75)).toEqual({ kind: 'hold', id: 'L', hold: 'runway' });
+    }
   });
 });

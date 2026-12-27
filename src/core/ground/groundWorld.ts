@@ -106,6 +106,25 @@ interface LandingPlan {
   kt: number;
 }
 
+/** A hold with room for the take-off run from it, in the direction in use. */
+function canDepartFrom(map: GroundMap, rwy: Runway, rwyLenM: number, hold: GroundMap['holds'][number]) {
+  if (hold.kind !== 'runway' || OUT_OF_PLAY.has(hold.taxiway)) return false;
+  const mid = { x: (hold.a.x + hold.b.x) / 2, z: (hold.a.z + hold.b.z) / 2 };
+  if (rwyLenM - alongRunway(rwy, mid).along < TAKEOFF_ROOM) return false;
+  return lineUpPath(map, rwy, hold.id) !== null;
+}
+
+/**
+ * What a pilot says to a clearance to a runway holding point it could never depart from, or null when it is
+ * fine. An intermediate hold is only a stop on the way, so never refused here; runway 20 isn't checked.
+ */
+export function holdRefusal(map: GroundMap, rwy: Runway, rwyLenM: number, holdId: string): string | null {
+  if (rwy.id !== '02') return null;
+  const hold = map.holds.find((h) => h.id === holdId);
+  if (hold?.kind !== 'runway' || canDepartFrom(map, rwy, rwyLenM, hold)) return null;
+  return `unable, not enough runway for us from ${hold.id}`;
+}
+
 export class GroundWorld implements GroundSimApi {
   readonly sim: GroundSim;
   readonly final: GroundFinal[] = [];
@@ -197,20 +216,11 @@ export class GroundWorld implements GroundSimApi {
     return this.sim.command(callsign, cmd);
   }
 
-  /** A hold with room for the take-off run from it, in the direction in use. */
-  private canDepartFrom(hold: GroundMap['holds'][number]): boolean {
-    if (hold.kind !== 'runway' || OUT_OF_PLAY.has(hold.taxiway)) return false;
-    const mid = { x: (hold.a.x + hold.b.x) / 2, z: (hold.a.z + hold.b.z) / 2 };
-    if (this.rwyLenM - alongRunway(this.rwy, mid).along < TAKEOFF_ROOM) return false;
-    return lineUpPath(this.map, this.rwy, hold.id) !== null;
-  }
-
   /** What a pilot says to an instruction after which the aircraft could never depart. */
   private leadsNowhere(ac: Readonly<GroundAircraft>, cmd: GroundCommand): string | null {
     if (cmd.type === 'taxi' && cmd.to.kind === 'hold') {
-      const hold = this.map.holds.find((h) => h.id === cmd.to.id);
-      if (hold?.kind === 'runway' && !this.canDepartFrom(hold))
-        return `unable, not enough runway for us from ${hold.id}`;
+      const no = holdRefusal(this.map, this.rwy, this.rwyLenM, cmd.to.id);
+      if (no) return no;
     }
     // Along F there is no way to turn round: facing north, no usable hold can be reached.
     if (cmd.type === 'pushback' && cmd.facing === 'north' && ac.started) {
@@ -373,7 +383,7 @@ export class GroundWorld implements GroundSimApi {
     for (const ac of waiting) {
       const holdId = ac.goal!.id;
       const hold = this.map.holds.find((h) => h.id === holdId);
-      if (!hold || !this.canDepartFrom(hold)) continue;
+      if (!hold || !canDepartFrom(this.map, this.rwy, this.rwyLenM, hold)) continue;
       if (this.final.some((f) => f.eta - now < 100)) return;
       const lp = lineUpPath(this.map, this.rwy, holdId);
       if (!lp) continue;

@@ -138,3 +138,183 @@ export function draftText(d: RouteDraft): string {
   if (d.holdShort) parts.push(`hold short of ${d.holdShort}`);
   return parts.join(', ');
 }
+
+export type NextTone = 'todo' | 'ready' | 'stop';
+
+export interface NextStep {
+  text: string;
+  tone: NextTone;
+  canSend: boolean;
+}
+
+const TAKES_AN = /^[AE]/i;
+
+/** What to say about the route drawn so far. */
+export function nextStep(s: {
+  kind: 'arrival' | 'departure';
+  draft: RouteDraft;
+  stand: string | null;
+  runway: string;
+  advisedHold: string | null;
+  refusal: string | null;
+  error: string | null;
+  type: string;
+}): NextStep {
+  if (s.refusal && s.draft.goal) {
+    const an = TAKES_AN.test(s.type) ? 'an' : 'a';
+    const use = s.advisedHold ? ` Use ${s.advisedHold}.` : '';
+    return {
+      text: `${s.draft.goal.id}: not enough runway for ${an} ${s.type}.${use}`,
+      tone: 'stop',
+      canSend: false,
+    };
+  }
+  if (s.error) {
+    const reason = s.error.endsWith('.') ? s.error : `${s.error}.`;
+    return { text: `${reason} Undo the last taxiway or pick another.`, tone: 'stop', canSend: false };
+  }
+  if (s.draft.goal) {
+    return { text: 'Ready: press Send, or Enter.', tone: 'ready', canSend: true };
+  }
+  if (s.draft.holdShort) {
+    const whole =
+      s.kind === 'departure'
+        ? 'click a holding point (red line).'
+        : s.stand
+          ? `click stand ${s.stand}.`
+          : 'click a stand.';
+    return {
+      text: `Ready to hold short of ${s.draft.holdShort}. For the whole way, ${whole}`,
+      tone: 'ready',
+      canSend: true,
+    };
+  }
+  if (s.kind === 'departure') {
+    const use = s.advisedHold ? ` For runway ${s.runway}, use ${s.advisedHold}.` : '';
+    return { text: `Next: click a holding point (red line).${use}`, tone: 'todo', canSend: false };
+  }
+  return {
+    text: s.stand ? `Next: click stand ${s.stand}.` : 'Next: click a stand.',
+    tone: 'todo',
+    canSend: false,
+  };
+}
+
+export interface RouteGoal {
+  id: string;
+  pos: P2;
+  state: 'open' | 'advised' | 'refused';
+}
+
+const holdMid = (h: { a: P2; b: P2 }): P2 => ({ x: (h.a.x + h.b.x) / 2, z: (h.a.z + h.b.z) / 2 });
+
+/** The goals to mark on the map while a route is drawn, and the cross left on a refused one. */
+export function routeGoals(s: {
+  kind: 'arrival' | 'departure';
+  map: GroundMap;
+  stand: string | null;
+  mode: 'beginner' | 'pro';
+  advisedHold: string | null;
+  goal: TaxiGoal | null;
+  refusal: (holdId: string) => string | null;
+}): RouteGoal[] {
+  if (s.kind === 'arrival') {
+    if (s.goal || !s.stand) return [];
+    const stand = s.map.stands.find((x) => x.id === s.stand);
+    if (!stand) return [];
+    return [{ id: stand.id, pos: stand.stop, state: s.mode === 'beginner' ? 'advised' : 'open' }];
+  }
+  if (s.goal) {
+    const goal = s.goal;
+    if (s.mode !== 'beginner' || goal.kind !== 'hold' || !s.refusal(goal.id)) return [];
+    const hold = s.map.holds.find((h) => h.id === goal.id);
+    if (!hold || hold.kind !== 'runway') return [];
+    return [{ id: hold.id, pos: holdMid(hold), state: 'refused' }];
+  }
+  return s.map.holds
+    .filter((h) => h.kind === 'runway')
+    .map((h) => ({
+      id: h.id,
+      pos: holdMid(h),
+      state:
+        s.mode === 'beginner' && s.refusal(h.id)
+          ? ('refused' as const)
+          : s.mode === 'beginner' && h.id === s.advisedHold
+            ? ('advised' as const)
+            : ('open' as const),
+    }));
+}
+
+/** The route the beginner advice would give this aircraft now, or null when there is none. */
+export function usualRoute(s: {
+  callsign: string;
+  kind: 'arrival' | 'departure';
+  stand: string | null;
+  advisedHold: string | null;
+  wayNames: (to: TaxiGoal) => string[];
+}): RouteDraft | null {
+  const goal: TaxiGoal | null =
+    s.kind === 'departure'
+      ? s.advisedHold
+        ? { kind: 'hold', id: s.advisedHold }
+        : null
+      : s.stand
+        ? { kind: 'stand', id: s.stand }
+        : null;
+  if (!goal) return null;
+  return { callsign: s.callsign, via: [...s.wayNames(goal)], goal, holdShort: null };
+}
+
+/** Whether the draft already goes the way `usual` does. */
+export function sameRoute(d: RouteDraft, usual: RouteDraft): boolean {
+  return (
+    d.goal?.kind === usual.goal?.kind &&
+    d.goal?.id === usual.goal?.id &&
+    d.via.length === usual.via.length &&
+    d.via.every((name, i) => name === usual.via[i])
+  );
+}
+
+/** The next-step line and the goal marks for a draft, shared by the screen and the keyboard. */
+export interface RouteState {
+  step: NextStep;
+  goals: RouteGoal[];
+}
+
+export function routeState(s: {
+  kind: 'arrival' | 'departure';
+  draft: RouteDraft;
+  stand: string | null;
+  runway: string;
+  advisedHold: string | null;
+  error: string | null;
+  type: string;
+  map: GroundMap;
+  mode: 'beginner' | 'pro';
+  holdRefusal: (holdId: string) => string | null;
+}): RouteState {
+  const goal = s.draft.goal;
+  const hold = goal?.kind === 'hold' ? s.map.holds.find((h) => h.id === goal.id) : null;
+  const refusal = s.mode === 'beginner' && hold?.kind === 'runway' ? s.holdRefusal(hold.id) : null;
+  return {
+    step: nextStep({
+      kind: s.kind,
+      draft: s.draft,
+      stand: s.stand,
+      runway: s.runway,
+      advisedHold: s.advisedHold,
+      refusal,
+      error: s.error,
+      type: s.type,
+    }),
+    goals: routeGoals({
+      kind: s.kind,
+      map: s.map,
+      stand: s.stand,
+      mode: s.mode,
+      advisedHold: s.advisedHold,
+      goal,
+      refusal: s.holdRefusal,
+    }),
+  };
+}

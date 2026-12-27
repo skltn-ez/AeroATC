@@ -252,8 +252,18 @@
   border: 1px solid var(--line);
 }
 
-.gp-draft-err {
-  font-size: 12px;
+.gp-next {
+  flex: 1 0 100%;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text2);
+}
+
+.gp-next.ready {
+  color: var(--green);
+}
+
+.gp-next.stop {
   color: var(--red);
 }
 

@@ -2,6 +2,7 @@ import { Rng, TICK } from '../core';
 import type { Airport } from '../core';
 import type { P2 } from '../core/ground/graph';
 import type { GroundMap } from '../core/ground/map';
+import { holdRefusal } from '../core/ground/groundWorld';
 import { pointAt, taxiRoute } from '../core/ground/taxiRoute';
 import type {
   GroundAircraft,
@@ -722,6 +723,18 @@ export class GroundSession implements GroundSessionApi {
     const ac = this.sim.aircraft.find((a) => a.callsign === callsign);
     if (!ac) return null;
     return adviceWaitReason(this.map, ac, this.adviceOpts());
+  }
+
+  holdRefusal(callsign: string, holdId: string): string | null {
+    const ac = this.sim.aircraft.find((a) => a.callsign === callsign);
+    if (!ac || ac.kind !== 'departure') return null;
+    const rwy = this.airport.runways.find((r) => r.id === '02') ?? this.airport.runways[0];
+    if (!rwy) return null;
+    return holdRefusal(this.map, rwy, rwy.lengthFt * 0.3048, holdId);
+  }
+
+  advisedHold(): string | null {
+    return this.mode === 'pro' ? null : this.departureHold;
   }
 
   private onEvent(e: GroundEvent) {

@@ -60,6 +60,7 @@
 - **New radar screen, part A (2026-12-27, `docs/design/ui-refresh.md`)**: strips say `ANSWER` with the wait for whoever is calling; a priority aircraft is red, first in the list and on a banner until answered; top bar on one row; colour key behind a Key button; the lesson card stands above the strips; the confidence meter only shows for speech.
 - **New radar screen, part B (2026-12-27)**: a dock with command buttons below the radar (a tab on a phone): headings, levels, speeds, fixes, approach clearance, hold and handoff, put together into one ICAO phrase before it is sent. In Beginner it also has the advice that the floating help card had.
 - **New menu, part C (2026-12-27)**: Continue and Voice boxes on top, then cards for the airport, the position (radar, tower, ground) and how to play. A position another airport has is shown dimmed and switches to that airport. Ground games and lessons start straight from the menu. Lesson texts say Space only when voice is ready.
+- **Kathmandu Ground, drawing a route (part C2, 2026-12-27)**: a line beside the buttons says the next step and whether the route can be sent. On the map the possible goals get a ring, in Beginner the advised one with "use this" and the ones a pilot would refuse a cross. "Use the usual route" fills in the advised way. A departure on its stand is labelled "at D2".
 
 ## Next
 000. **Ground mode:** try it by voice and listen to the sounds; then runway 20.
