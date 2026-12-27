@@ -43,6 +43,23 @@ The lesson texts that say "Hold Space and speak" must fit the voice state: when 
 
 Replace `menuTabs` with a pure `src/ui/menuModel.ts` (positions per airport, ways to play per position, the Continue target) and move the tests in `tests/menu.test.ts` and `tests/groundmap.test.ts` over to it: they must check at least what they check today. Old saved progress and best scores keep working.
 
+## Part C2: Kathmandu Ground, drawing a route
+
+The owner got stuck here on 2026-12-27: a route via H and P to U was drawn, but nothing said that a holding point was still missing, which one to use, or that U would be refused. Small, built between parts C and D.
+
+1. **Map label** of a departure on its stand: `DEP AT72 at D2`, not `DEP AT72 → D2`. The arrow stays for where an aircraft is going.
+2. **While a route is drawn**, the line beside the buttons always says the next step in one sentence, and how the route stands:
+   - departure, no holding point yet: "Next: click a holding point (red line)." In Beginner it continues "For runway 02, use L.", taken from the game's own advice, not written into the text
+   - arrival, no stand yet: "Next: click stand D2." (its assigned stand)
+   - complete: "Ready: press Send, or Enter."
+   - no open way: the reason, and "Undo the last taxiway or pick another."
+3. **Send** without a goal is not just grey: beside it stands what is missing.
+4. **On the map**, the possible goals stand out while no goal is picked: a ring on the holding points this aircraft can use (Beginner: a stronger one on the advised hold, with the word "use this"). The drawn line ends in an open circle until a goal is picked, a filled one after.
+5. **A holding point the pilot would refuse** (not enough runway) is dimmed in Beginner, and picking it says why at once ("U: not enough runway for an AT72. Use L."), with Send disabled. Use the check the simulation uses, as an exported function, so the two can't disagree. In Professional the pilot refuses on the radio, as now.
+6. In Beginner a button "Use the usual route" fills in the advised route, which can still be changed.
+
+It must work by touch on a phone too. Tests: the next-step text for each state (pure function), the refusal check agrees with the simulation for every hold and aircraft type, the label text.
+
 ## Part D: themes and a normal reading font
 
 Asked for by the owner on 2026-12-27. Built last, over the finished radar and menu. To make it easy, parts A to C use only the CSS variables for colours and `var(--mono)` for data text, never a new fixed colour or font.
