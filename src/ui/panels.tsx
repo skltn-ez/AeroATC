@@ -63,12 +63,7 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
   return (
     <header class={`topbar ${session.role === 'tower' ? 'topbar-tower' : ''}`}>
       <div class="brand">
-        <svg
-          width="22"
-          height="22"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 3 L19.5 20 L12 15.5 L4.5 20 Z" fill="#FFC45C" />
         </svg>
         <span class="brand-name">{f.name}</span>

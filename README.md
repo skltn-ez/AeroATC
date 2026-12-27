@@ -1,8 +1,10 @@
-# Glideslope
+# AeroATC
 
 A free, open-source (GPL-3.0) air traffic control simulator that runs in your browser. You are **Schiphol Approach**, vectoring arrivals onto the ILS for runway 18R on a radar scope, or **Schiphol Tower**, clearing aircraft to land and take off from a 3D tower view. You can also pick **London Heathrow** in the menu and work its arrivals onto runway 27L, or **Kathmandu**, with a steep VOR approach between the mountains (both radar only). At Kathmandu you can also be **Kathmandu Ground**: give clearances, pushbacks and taxi routes on a map of the airport, where one taxiway carries traffic both ways. You talk to pilots with **push-to-talk** or by typing. Pilots answer over the radio, and the game tells you when your phraseology isn't standard ICAO.
 
-**Play:** https://omeiirr.github.io/glideslope/
+**Play:** https://skltn-ez.github.io/AeroATC/
+
+AeroATC is a changed version of [Glideslope](https://github.com/omeiirr/glideslope) by Omeir, which you can play at https://omeiirr.github.io/glideslope/. Changed since December 2026: London Heathrow, a headings overlay, Kathmandu approach, Kathmandu Ground, and a faster radio.
 
 ![Modern display: arrival strips, radar scope, radio log with phraseology feedback](docs/screenshots/modern.png)
 
@@ -96,8 +98,8 @@ Pushes to `main` deploy to GitHub Pages once lint, typecheck and tests pass.
 
 ## License
 
-Copyright (C) 2026 Omeir. Glideslope is free software under the [GNU General Public License v3.0](LICENSE): you may use, change and share it, and copies or changed versions you share must stay under the GPL with their source. Third-party data, models and voices keep their own licences, listed in [`THIRD_PARTY.md`](THIRD_PARTY.md).
+Glideslope: Copyright (C) 2026 Omeir. Changes in AeroATC: Copyright (C) 2026 skltn-ez. AeroATC is free software under the [GNU General Public License v3.0](LICENSE): you may use, change and share it, and copies or changed versions you share must stay under the GPL with their source. Third-party data, models and voices keep their own licences, listed in [`THIRD_PARTY.md`](THIRD_PARTY.md).
 
-The name "Glideslope" and its logo are not covered by the licence: forks must use a different name.
+The name "Glideslope" and its logo belong to the original project and are not covered by the licence, so AeroATC uses its own name and logo.
 
-Glideslope is a game, not a training tool for real-world air traffic control.
+AeroATC is a game, not a training tool for real-world air traffic control.

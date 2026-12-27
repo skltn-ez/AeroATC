@@ -1,6 +1,6 @@
-# Glideslope — browser ATC simulator with voice
+# AeroATC — browser ATC simulator with voice
 
-> Named "Glideslope" (2026-11-21; was "Vectors"). This file is the project spec. Read it fully at the start of every session, then read `PROGRESS.md` and `DECISIONS.md`.
+> Named "AeroATC" (2026-12-27). It is a fork of Omeir's Glideslope (https://github.com/omeiirr/glideslope), whose name and logo forks may not use; keep the credit and the copyright. This file is the project spec. Read it fully at the start of every session, then read `PROGRESS.md` and `DECISIONS.md`.
 
 ## 1. What we are building
 
