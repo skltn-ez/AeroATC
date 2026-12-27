@@ -20,6 +20,10 @@ const REPLACEMENTS: [from: string, to: string][] = [
     'Click an aircraft or a strip to see example phrases.',
     'Tap an aircraft or a strip to see example phrases.',
   ],
+  [
+    'Click an aircraft or a strip to give it an instruction.',
+    'Tap an aircraft or a strip to give it an instruction.',
+  ],
   ['Click an aircraft on the map to give way to', 'Tap an aircraft on the map to give way to'],
   ['Click stand, taxiways or hold on the map', 'Tap stand, taxiways or hold on the map'],
   ['Click taxiways, then a stand or a holding point.', 'Tap taxiways, then a stand or a holding point.'],

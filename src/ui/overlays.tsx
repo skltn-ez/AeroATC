@@ -888,7 +888,9 @@ export function Debrief({
     ],
     [
       'Phraseology',
-      `${phraseologyPct(s)} % over ${s.transmissions} transmissions`,
+      s.transmissions
+        ? `${phraseologyPct(s)} % over ${s.transmissions} transmissions`
+        : 'no spoken or typed transmissions',
       (s.phraseSum / 100) * w.phraseBonus,
     ],
   ];
@@ -939,7 +941,9 @@ export function Debrief({
         )}
         {session.lesson && (
           <p>
-            Phraseology: {phraseologyPct(s)} % over {s.transmissions} transmissions.
+            {s.transmissions
+              ? `Phraseology: ${phraseologyPct(s)} % over ${s.transmissions} transmissions.`
+              : 'Phraseology: no spoken or typed transmissions.'}
           </p>
         )}
         {rules.length > 0 && (

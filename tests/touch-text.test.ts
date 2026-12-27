@@ -18,6 +18,7 @@ describe('touch wording', () => {
       'Download the model on first use (41 to 206 MB, depending on the model and your browser), then works offline.',
       'Click, then press the key you want.',
       'Click an aircraft or a strip to see example phrases.',
+      'Click an aircraft or a strip to give it an instruction.',
       'Click an aircraft on the map to give way to',
       'Click taxiways, then a stand or a holding point.',
       'Click a letter to hear it.',
@@ -45,6 +46,9 @@ describe('touch wording', () => {
       'Type a transmission and tap Send.',
     );
     expect(touchText('Click a letter to hear it.', true)).toBe('Tap a letter to hear it.');
+    expect(touchText('Click an aircraft or a strip to give it an instruction.', true)).toBe(
+      'Tap an aircraft or a strip to give it an instruction.',
+    );
     expect(touchText('Click the mic to enable voice', true)).toBe('Tap the mic to enable voice');
     expect(touchText('click the mic to enable voice · press Enter to type', true)).toBe(
       'tap the mic to enable voice · tap the box to type',

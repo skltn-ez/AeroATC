@@ -15,6 +15,7 @@ import { Learn } from './learn';
 import { Debrief, HelpCard, Menu, SettingsDialog, TutorialCard, type Progress } from './overlays';
 import { PttBar, RadioPanel, Strips, TopBar } from './panels';
 import { PriorityBanner } from './PriorityBanner';
+import { CommandDock, type DockControl } from './DockPanel';
 import { RealisticChrome, RealisticDcb, RealisticLog } from './realistic';
 import { ScopeView } from './ScopeView';
 import { TowerView } from './TowerView';
@@ -66,6 +67,7 @@ export function App() {
   // a new session waits, paused, while the pilot voices download (no robotic browser voice first)
   const [voiceWait, setVoiceWait] = useState<Session | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dockControl = useRef<DockControl | null>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
@@ -155,8 +157,8 @@ export function App() {
       else session.hear('');
     });
   };
-  const live = useRef({ pttDown, pttUp, session, patch, showGround });
-  live.current = { pttDown, pttUp, session, patch, showGround };
+  const live = useRef({ pttDown, pttUp, session, patch, showGround, dock: dockControl });
+  live.current = { pttDown, pttUp, session, patch, showGround, dock: dockControl };
 
   // Keyboard: PTT key (hold), Enter to type, Escape to deselect, H for a halo, C for headings.
   useEffect(() => {
@@ -171,8 +173,9 @@ export function App() {
       } else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
         inputRef.current?.focus();
-      } else if (e.key === 'Escape') s.select(null);
-      else if ((e.key === 'h' || e.key === 'H') && s.selectedId !== null && s.scenario.view !== 'tower')
+      } else if (e.key === 'Escape') {
+        if (!live.current.dock.current?.escape()) s.select(null);
+      } else if ((e.key === 'h' || e.key === 'H') && s.selectedId !== null && s.scenario.view !== 'tower')
         s.toggleHalo(s.selectedId);
       else if (
         (e.key === 'c' || e.key === 'C') &&
@@ -321,6 +324,7 @@ export function App() {
       draft={draft}
       setDraft={setDraft}
       inputRef={inputRef}
+      dock={dockControl}
       range={range}
       recenter={recenter}
       dcb={dcb}
@@ -364,6 +368,7 @@ export interface GameProps {
   draft: string;
   setDraft: (s: string) => void;
   inputRef: { current: HTMLInputElement | null };
+  dock: { current: DockControl | null };
   range: number;
   recenter: number;
   dcb: typeof DEFAULT_DCB;
@@ -392,6 +397,7 @@ function Game(p: GameProps) {
   const phoneLayout = phone && !tower;
   const realistic = settings.display === 'realistic' && !tower;
   const realTower = settings.display === 'realistic' && tower;
+  const showDock = session.role === 'approach' && !realistic && wide && !session.finished;
   const lessonInLeft = !!session.lesson && !session.finished && !realistic && !tower && !phoneLayout && wide;
   // once per browser: Whisper base could not run, and how to turn on WebGPU
   const [gpuHintSeen, setGpuHintSeen] = useState(() => load('hints', { webgpu: false }).webgpu);
@@ -527,52 +533,55 @@ function Game(p: GameProps) {
             top={lessonInLeft ? <TutorialCard session={session} onInsert={p.insert} /> : undefined}
           />
         )}
-        <main class={`scope ${tower ? 'tower-mode' : ''}`}>
-          <h1 class="sr-only">
-            {APP_NAME} · {session.scenario.name}
-          </h1>
-          {tower ? (
-            <TowerView
-              session={session}
-              realistic={realTower}
-              dcb={{
-                onModern: () => p.patch({ display: 'modern' }),
-                onSettings: () => p.setShowSettings(true),
-                onLearn: p.onLearn,
-                onEnd: () => session.finish(),
-              }}
-              log={<RealisticLog session={session} settings={settings} voice={p.voice.state} />}
-            />
-          ) : (
-            <ScopeView
-              session={session}
-              realistic={realistic}
-              dcb={p.dcb}
-              range={p.range}
-              recenter={p.recenter}
-              onCycleRange={p.onCycleRange}
-              onToggleHeadings={() => p.patch({ showHeadings: !settings.showHeadings })}
-              onToggleKey={() => p.patch({ showKey: !settings.showKey })}
-            />
-          )}
-          {realistic && (
-            <RealisticChrome
-              session={session}
-              settings={settings}
-              voice={p.voice.state}
-              range={p.range}
-              dcb={p.dcb}
-            />
-          )}
-          {!realistic && !realTower && !session.finished && <PriorityBanner session={session} />}
-          {!lessonInLeft && session.lesson && !session.finished && (
-            <TutorialCard session={session} onInsert={p.insert} />
-          )}
-          {!realistic && !realTower && !session.lesson && session.mode === 'beginner' && (
-            <HelpCard session={session} onInsert={p.insert} />
-          )}
-          {scopeStatus}
-        </main>
+        <div class="center">
+          <main class={`scope ${tower ? 'tower-mode' : ''}`}>
+            <h1 class="sr-only">
+              {APP_NAME} · {session.scenario.name}
+            </h1>
+            {tower ? (
+              <TowerView
+                session={session}
+                realistic={realTower}
+                dcb={{
+                  onModern: () => p.patch({ display: 'modern' }),
+                  onSettings: () => p.setShowSettings(true),
+                  onLearn: p.onLearn,
+                  onEnd: () => session.finish(),
+                }}
+                log={<RealisticLog session={session} settings={settings} voice={p.voice.state} />}
+              />
+            ) : (
+              <ScopeView
+                session={session}
+                realistic={realistic}
+                dcb={p.dcb}
+                range={p.range}
+                recenter={p.recenter}
+                onCycleRange={p.onCycleRange}
+                onToggleHeadings={() => p.patch({ showHeadings: !settings.showHeadings })}
+                onToggleKey={() => p.patch({ showKey: !settings.showKey })}
+              />
+            )}
+            {realistic && (
+              <RealisticChrome
+                session={session}
+                settings={settings}
+                voice={p.voice.state}
+                range={p.range}
+                dcb={p.dcb}
+              />
+            )}
+            {!realistic && !realTower && !session.finished && <PriorityBanner session={session} />}
+            {!lessonInLeft && session.lesson && !session.finished && (
+              <TutorialCard session={session} onInsert={p.insert} />
+            )}
+            {!realistic && !realTower && !session.lesson && session.mode === 'beginner' && !showDock && (
+              <HelpCard session={session} onInsert={p.insert} />
+            )}
+            {scopeStatus}
+          </main>
+          {showDock && <CommandDock session={session} control={p.dock} />}
+        </div>
         {!realistic && !realTower && <RadioPanel session={session} settings={settings} onReplay={replay} />}
       </div>
       {ptt}

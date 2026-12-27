@@ -306,3 +306,5 @@ Measured on an RTX 3050 laptop, from letting go of push-to-talk to the pilot's f
 
 - **"Waiting" starts when a call is heard, not when it is queued**, and ends at any understood transmission to that aircraft. The red banner is only for an aircraft's first call with priority: a later request of the same aircraft gets the ordinary badge.
 - **A priority aircraft is only shown first, not moved**: the dragged order is kept underneath, so it goes back to its place once answered.
+- **Command buttons send text through the same parser as typing** (`transmit(text, 'button')`), so readbacks, readback errors and blocking are the same. They count for nothing in the phraseology score, because the player did not form the phrase; the log says "by button".
+- **"Shortest" always says left or right**, and the Hold row only lists fixes with a published hold, because the phrase is "as published".

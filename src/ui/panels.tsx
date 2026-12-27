@@ -399,7 +399,10 @@ function Entry({
   return (
     <div class="entry you">
       <div class="meta">
-        <span class="who">YOU</span>
+        <span>
+          <span class="who">YOU</span>
+          {e.source === 'button' && <span class="by-button">by button</span>}
+        </span>
         <span>{hhmmss(e.time)}</span>
       </div>
       <div style={e.understood ? undefined : { color: 'var(--dim)' }}>{e.text}</div>
@@ -419,7 +422,7 @@ function Entry({
             : `· Not understood, ignored: “${missed.said}”`}
         </div>
       )}
-      {e.understood && !e.issues.length && verbosity !== 'off' && (
+      {e.understood && !e.issues.length && e.source !== 'button' && verbosity !== 'off' && (
         <div class="ok">✓ Standard phraseology</div>
       )}
       {e.understood &&

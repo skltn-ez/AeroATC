@@ -104,7 +104,7 @@ export function bannerFor(list: BannerItem[]): BannerInfo | null {
 export function showConfidence(
   voice: VoiceState['status'],
   draft: string,
-  last: { source: 'voice' | 'typed'; time: number } | undefined,
+  last: { source: 'voice' | 'typed' | 'button'; time: number } | undefined,
   now: number,
 ): boolean {
   if (voice === 'recording' || voice === 'transcribing') return true;

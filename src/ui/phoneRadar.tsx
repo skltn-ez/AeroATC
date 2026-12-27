@@ -5,6 +5,7 @@ import { approachName, runwayById } from '../core';
 import { AIRPORT } from '../game/airport';
 import type { LogEntry } from '../game/session';
 import type { GameProps } from './App';
+import { CommandDock } from './DockPanel';
 import { HelpCard, TutorialCard } from './overlays';
 import { RadioPanel, Strips } from './panels';
 import { isTouch } from './phone';
@@ -70,7 +71,9 @@ export function PhoneRadar({
     badge: callingBadge(session.sim.aircraft, session.mine, (cs) => session.waitingSince(cs) === null),
   });
   tabs.push({ id: 'radio', label: 'Radio' });
-  if (!session.lesson && session.mode === 'beginner') tabs.push({ id: 'phrases', label: 'Phrases' });
+  if (realistic) {
+    if (!session.lesson && session.mode === 'beginner') tabs.push({ id: 'phrases', label: 'Phrases' });
+  } else tabs.push({ id: 'phrases', label: 'Instruct' });
   const chooseTab = (id: string) => {
     const target: PhonePanel = id === 'phrases' ? 'help' : id === 'aircraft' || id === 'radio' ? id : 'none';
     setPanel(panelAfterTab(panel, target, wide));
@@ -248,7 +251,7 @@ export function PhoneRadar({
         <span>QNH {session.sim.qnh}</span>
       </PhoneBar>
       <div class="body">
-        <Strips session={session} onPick={closeUpright} />
+        <Strips session={session} onPick={realistic ? closeUpright : () => setPanel('help')} />
         <main class="scope">
           <h1 class="sr-only">{title}</h1>
           <ScopeView
@@ -265,9 +268,19 @@ export function PhoneRadar({
           {status}
         </main>
         <RadioPanel session={session} settings={settings} onReplay={onReplay} />
-        {!session.lesson && session.mode === 'beginner' && (
+        {(!realistic || (!session.lesson && session.mode === 'beginner')) && (
           <div class="phone-help">
-            <HelpCard session={session} onInsert={insertPhrase} />
+            {realistic ? (
+              <HelpCard session={session} onInsert={insertPhrase} />
+            ) : (
+              <CommandDock
+                session={session}
+                phone
+                onSent={() => {
+                  if (!wide) setPanel('none');
+                }}
+              />
+            )}
           </div>
         )}
       </div>

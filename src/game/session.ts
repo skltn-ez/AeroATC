@@ -54,7 +54,7 @@ export type LogEntry =
       /** Canonical ICAO wording, shown when the phrasing was non-standard. */
       expected?: string;
       score: number;
-      source: 'voice' | 'typed';
+      source: 'voice' | 'typed' | 'button';
     }
   | {
       kind: 'pilot';
@@ -858,21 +858,21 @@ export class Session {
     return blocked;
   }
 
-  /** The player's complete transmission, from voice or keyboard. */
+  /** The player's complete transmission, from voice, keyboard or a command button. */
   transmit(
     text: string,
-    source: 'voice' | 'typed',
+    source: 'voice' | 'typed' | 'button',
     blocked = false,
     releasedAt?: number,
   ): ParseResult | null {
     if (this.finished || !text.trim()) return null;
     const released = releasedAt ?? performance.now();
-    if (source === 'typed') {
-      // Typing is an instant key-down / key-up on the frequency.
+    if (source !== 'voice') {
+      // Typing and buttons are an instant key-down / key-up on the frequency.
       this.radio.keyDown();
       blocked = this.radio.keyUp();
     }
-    const ctx = this.parseContext(source === 'typed');
+    const ctx = this.parseContext(source !== 'voice');
     const r = parse(text, ctx);
     this.heardId = null;
     this.early.reset();
@@ -899,11 +899,13 @@ export class Session {
     const understood = !!r.callsign && (r.commands.length > 0 || r.negative);
     if (understood && r.callsign) this.waiting.delete(r.callsign);
     const sc = phraseScore(r.issues);
-    s.transmissions++;
-    s.phraseSum += sc;
-    if (!understood) s.notUnderstood++;
-    for (const i of r.issues) if (i.rule !== 'unknown-words') s.rules[i.rule] = (s.rules[i.rule] ?? 0) + 1;
-    const nonStandard = understood && r.issues.some((i) => i.rule !== 'unknown-words');
+    if (source !== 'button') {
+      s.transmissions++;
+      s.phraseSum += sc;
+      if (!understood) s.notUnderstood++;
+      for (const i of r.issues) if (i.rule !== 'unknown-words') s.rules[i.rule] = (s.rules[i.rule] ?? 0) + 1;
+    }
+    const nonStandard = source !== 'button' && understood && r.issues.some((i) => i.rule !== 'unknown-words');
     this.add({
       kind: 'you',
       id: this.nextEntry++,
@@ -911,7 +913,7 @@ export class Session {
       text,
       callsign: r.callsign,
       chips: r.commands.map((c) => chip(c, approachName(this.sim.env.landing))),
-      issues: r.issues,
+      issues: source === 'button' ? [] : r.issues,
       understood,
       confidence: r.confidence,
       expected: nonStandard && r.callsign ? canonicalTransmission(r.callsign, r.commands, ctx) : undefined,

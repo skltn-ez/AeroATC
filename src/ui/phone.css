@@ -480,6 +480,35 @@ html.phone .app.phone-game .phone-help .help {
   background: transparent;
 }
 
+html.phone .app.phone-game .phone-help .dock {
+  height: auto;
+  max-height: none;
+  border-top: 0;
+  border-radius: 0;
+  padding: 8px 12px;
+  overflow: visible;
+}
+
+html.phone .app.phone-game .phone-help .dock-middle,
+html.phone .app.phone-game .phone-help .dock-buttons,
+html.phone .app.phone-game .phone-help .dock-row {
+  max-height: none;
+  overflow: visible;
+}
+
+html.phone .app.phone-game .phone-help .dock-status {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+html.phone .app.phone-game .phone-help .dock .btn,
+html.phone .app.phone-game .phone-help .dock .btn.small {
+  height: 44px;
+  min-height: 44px;
+  font-size: 13px;
+}
+
 html.phone .app.phone-game[data-panel='aircraft'] .left {
   display: flex;
 }
