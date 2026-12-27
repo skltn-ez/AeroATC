@@ -143,9 +143,10 @@ export function App() {
   };
   const pttUp = () => {
     if (!session || voice.state.status !== 'recording') return;
+    const releasedAt = performance.now();
     const blocked = session.keyUp();
     void voice.stop().then((text) => {
-      if (text) session.transmit(text, 'voice', blocked);
+      if (text) session.transmit(text, 'voice', blocked, releasedAt);
     });
   };
   const live = useRef({ pttDown, pttUp, session, patch, showGround });

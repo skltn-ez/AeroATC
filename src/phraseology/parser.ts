@@ -198,9 +198,18 @@ const handoff: Matcher = (c) => {
   const f = c.n(i);
   if (f) {
     i++;
+    let freq = f.s;
+    // Whisper splits "118.280" into "118" and "280" (comma/space artefact). Join only a real VHF MHz.
+    if (Number.isInteger(f.v) && f.v >= 118 && f.v <= 136 && !f.s.includes('.')) {
+      const dec = c.n(i);
+      if (dec && Number.isInteger(dec.v) && dec.s.length >= 1 && dec.s.length <= 3) {
+        freq = `${f.s}.${dec.s.padEnd(3, '0')}`;
+        i++;
+      }
+    }
     const want = c.ctx.airport.frequencies[to];
-    if (!want.placeholder && freqKey(f.s) !== freqKey(want.mhz))
-      issues.push(issue('warn', 'handoff-frequency-wrong', f.s));
+    if (!want.placeholder && freqKey(freq) !== freqKey(want.mhz))
+      issues.push(issue('warn', 'handoff-frequency-wrong', freq));
   } else issues.push(issue('warn', 'handoff-frequency-missing', c.said(c.i, i)));
   return { next: i, cmd: { type: 'handoff', to }, issues };
 };

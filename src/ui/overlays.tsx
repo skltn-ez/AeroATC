@@ -439,6 +439,11 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
           ['system', 'Browser voices (no download)'],
           ['off', 'Off (text only)'],
         ])}
+        {select('pilotPace', 'Pilots talk', [
+          ['normal', 'Normal'],
+          ['brisk', 'Brisk (as on a busy frequency)'],
+          ['fast', 'Fast'],
+        ])}
         <label class="form-row">
           <span>Volume</span>
           <input

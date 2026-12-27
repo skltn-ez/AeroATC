@@ -7,6 +7,8 @@ export interface Settings {
   asr: 'whisper-base' | 'whisper-tiny' | 'webspeech';
   tts: 'piper' | 'system' | 'off';
   ttsVolume: number;
+  /** How fast the pilot voices speak. */
+  pilotPace: 'normal' | 'brisk' | 'fast';
   radioFx: boolean;
   /** Sound effects (engines, cab and room, alerts), 0 = off. */
   sfxVolume: number;
@@ -36,6 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
   asr: 'whisper-base',
   tts: 'piper',
   ttsVolume: 0.8,
+  pilotPace: 'brisk',
   radioFx: true,
   sfxVolume: 0.6,
   feedback: 'all',
@@ -49,6 +52,8 @@ export const DEFAULT_SETTINGS: Settings = {
   menuSound: false,
   autoCab: false,
 };
+
+export const PILOT_PACE: Record<Settings['pilotPace'], number> = { normal: 1, brisk: 1.15, fast: 1.3 };
 
 /** localStorage wrapper: never throws (private mode, quota, disabled storage). */
 export function load<T>(key: string, fallback: T): T {

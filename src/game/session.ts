@@ -325,7 +325,7 @@ export class Session {
 
   /** Advance by real elapsed milliseconds. */
   update(realMs: number) {
-    this.radio.update();
+    if (!this.paused || this.finished) this.radio.update();
     if (this.paused || this.finished) return;
     this.acc += (Math.min(realMs, 250) / 1000) * this.speed;
     let steps = 0;
@@ -609,7 +609,6 @@ export class Session {
         // a go-around comes back later under the same callsign and calls in again
         this.contacted.delete(e.ac.callsign);
         this.lastSaid.delete(e.ac.callsign);
-        this.pendingErrors = this.pendingErrors.filter((p) => p.callsign !== e.ac.callsign);
         break;
       case 'incursion': {
         s.runwayIncursions++;
@@ -701,6 +700,18 @@ export class Session {
     this.radio.drop(ac.callsign);
     if (this.selectedId === ac.id) this.selectedId = null;
     if (this.heardId === ac.id) this.heardId = null;
+    // Pending readback errors can no longer be caught once the aircraft is gone.
+    const kept: PendingError[] = [];
+    for (const p of this.pendingErrors) {
+      if (p.callsign !== ac.callsign) {
+        kept.push(p);
+        continue;
+      }
+      this.stats.readbackErrors--;
+      const entry = this.log.find((e) => e.id === p.entryId);
+      if (entry?.kind === 'pilot' && entry.rb === 'hidden') entry.rb = undefined;
+    }
+    this.pendingErrors = kept;
   }
 
   /** Rough unimpeded flying time from spawn to touchdown, for the delay statistic. */
@@ -729,6 +740,7 @@ export class Session {
     extra: {
       rb?: 'ok' | 'hidden';
       detail?: string;
+      releasedAt?: number;
       onStart?: () => void;
       onLogged?: (id: number) => void;
     } = {},
@@ -757,7 +769,7 @@ export class Session {
         this.changed();
       },
     };
-    this.radio.enqueue(t, delayMs);
+    this.radio.enqueue(t, delayMs, extra.releasedAt);
   }
 
   parseContext(defaultToSelected: boolean): ParseContext {
@@ -805,8 +817,14 @@ export class Session {
   }
 
   /** The player's complete transmission, from voice or keyboard. */
-  transmit(text: string, source: 'voice' | 'typed', blocked = false): ParseResult | null {
+  transmit(
+    text: string,
+    source: 'voice' | 'typed',
+    blocked = false,
+    releasedAt?: number,
+  ): ParseResult | null {
     if (this.finished || !text.trim()) return null;
+    const released = releasedAt ?? performance.now();
     if (source === 'typed') {
       // Typing is an instant key-down / key-up on the frequency.
       this.radio.keyDown();
@@ -863,7 +881,8 @@ export class Session {
         this.pilotSays(
           anyone.callsign,
           { text: `Station calling ${station}, say again?`, speech: `Station calling ${station}, say again` },
-          700,
+          400,
+          { releasedAt: released },
         );
       }
       return r;
@@ -875,7 +894,9 @@ export class Session {
     const acCtx = ctx.aircraft.find((a) => a.callsign === cs);
 
     if (!r.commands.length && !r.negative) {
-      this.pilotSays(cs, { text: `Say again, ${cs}`, speech: `Say again, ${this.spoken(cs)}` }, 700);
+      this.pilotSays(cs, { text: `Say again, ${cs}`, speech: `Say again, ${this.spoken(cs)}` }, 400, {
+        releasedAt: released,
+      });
       return r;
     }
 
@@ -897,17 +918,26 @@ export class Session {
       // "unable" / "negative" to a request: refused, and that is an answer too
       this.requests.delete(cs);
       s.requestsAnswered++;
-      this.pilotSays(cs, { text: `Roger, ${cs}`, speech: `Roger, ${this.spoken(cs)}` }, 700);
+      this.pilotSays(cs, { text: `Roger, ${cs}`, speech: `Roger, ${this.spoken(cs)}` }, 400, {
+        releasedAt: released,
+      });
       return r;
     } else if (r.negative && !r.commands.length) {
-      this.pilotSays(cs, { text: `Say again, ${cs}`, speech: `Say again, ${this.spoken(cs)}` }, 700);
+      this.pilotSays(cs, { text: `Say again, ${cs}`, speech: `Say again, ${this.spoken(cs)}` }, 400, {
+        releasedAt: released,
+      });
       return r;
     }
 
     if (r.commands.some((c) => c.type === 'sayAgain')) {
       const last = this.lastSaid.get(cs);
       if (last)
-        this.pilotSays(cs, { text: `I say again: ${last.text}`, speech: `I say again, ${last.speech}` }, 700);
+        this.pilotSays(
+          cs,
+          { text: `I say again: ${last.text}`, speech: `I say again, ${last.speech}` },
+          400,
+          { releasedAt: released },
+        );
       r.commands = r.commands.filter((c) => c.type !== 'sayAgain');
       if (!r.commands.length) return r;
     }
@@ -965,10 +995,11 @@ export class Session {
       this.sim.command(cs, now);
       flown = flown.filter((c) => c.type !== 'land');
     }
-    this.pilotSays(cs, rb, 500 + this.rng.next() * 700, {
+    this.pilotSays(cs, rb, 300 + this.rng.next() * 400, {
       // In Pro nothing marks a readback as right or wrong: the player has to listen.
       rb: error ? 'hidden' : this.mode === 'beginner' && !drill && accepted.length ? 'ok' : undefined,
       detail: error?.detail,
+      releasedAt: released,
       onStart: () => {
         const ac = this.sim.byCallsign(cs);
         if (!ac) return;
