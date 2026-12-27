@@ -67,14 +67,9 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
           width="22"
           height="22"
           viewBox="0 0 24 24"
-          fill="none"
-          stroke="#5CC8FF"
-          stroke-width="1.8"
           aria-hidden="true"
         >
-          <circle cx="12" cy="12" r="9" />
-          <circle cx="12" cy="12" r="4.5" />
-          <path d="M12 12 L19 6" />
+          <path d="M12 3 L19.5 20 L12 15.5 L4.5 20 Z" fill="#FFC45C" />
         </svg>
         <span class="brand-name">{f.name}</span>
         <span class="mono dim">

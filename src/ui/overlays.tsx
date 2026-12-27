@@ -188,7 +188,7 @@ export function Menu({
         <div class="menu-head">
           <div>
             <h1 id="menu-title" class="menu-title">
-              Glideslope
+              AeroATC
             </h1>
             <div class="menu-sub">
               {AIRPORT.frequencies.approach.name}
@@ -299,6 +299,13 @@ export function Menu({
         <details class="credits">
           <summary>About and credits</summary>
           <p>Free and open source (GPL-3.0). A game, not for real-world training.</p>
+          <p>
+            AeroATC is a changed version of{' '}
+            <a href="https://github.com/omeiirr/glideslope" target="_blank" rel="noopener">
+              Glideslope
+            </a>
+            , © 2026 Omeir. Changes © 2026 skltn-ez. It comes with no warranty.
+          </p>
           <ul>
             <li>Airport and surroundings: © OpenStreetMap contributors (ODbL 1.0)</li>
             <li>
@@ -317,7 +324,7 @@ export function Menu({
           </ul>
           <p>
             Full list and licences: THIRD_PARTY.md in the{' '}
-            <a href="https://github.com/omeiirr/glideslope" target="_blank" rel="noopener">
+            <a href="https://github.com/skltn-ez/AeroATC" target="_blank" rel="noopener">
               source code
             </a>
             .

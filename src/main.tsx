@@ -5,7 +5,7 @@ import './ui/styles.css';
 import { AIRPORT } from './game/airport';
 import { App } from './ui/App';
 
-document.title = `Glideslope — ${AIRPORT.frequencies.approach.name}`;
+document.title = `AeroATC — ${AIRPORT.frequencies.approach.name}`;
 render(<App />, document.getElementById('app')!);
 
 // Development only: the Point button, for saying exactly what on the page is meant.
