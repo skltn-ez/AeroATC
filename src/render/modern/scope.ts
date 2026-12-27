@@ -372,7 +372,13 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
     };
     const byId = (ac.id % 2 === 0 ? 0 : 1) + (ac.id % 4 < 2 ? 0 : 2);
     const order = [lastQuad.get(ac.id) ?? byId, byId, 0, 1, 2, 3];
-    const q = order.find((i) => !taken.some((t) => hits(t, place(i).box))) ?? order[0]!;
+    const free = (i: number) => !taken.some((t) => hits(t, place(i).box));
+    const inside = (i: number) => {
+      const b = place(i).box;
+      return b.x >= 0 && b.x + b.w <= view.w && b.y >= 0 && b.y + b.h <= view.h;
+    };
+    const fits = scene.labelsInside ? order.filter(inside) : [];
+    const q = fits.find(free) ?? fits[0] ?? order.find(free) ?? order[0]!;
     lastQuad.set(ac.id, q);
     const { r: right, u: up, x: bx, y: by, box } = place(q);
     taken.push(box);

@@ -70,6 +70,8 @@ export interface Scene {
   guide?: { path: Vec[]; labels: { at: Vec; text: string; left?: boolean }[] };
   /** Aircraft with a separation ring (halo) drawn around them. */
   halos?: ReadonlySet<number>;
+  /** Small screens: data blocks turn to the side where they fit on the scope. */
+  labelsInside?: boolean;
 }
 
 /** Clickable areas produced by the last draw, for hit-testing. */

@@ -83,7 +83,7 @@ function ac(overrides: Partial<GroundAircraft> = {}): GroundAircraft {
     headingDeg: 0,
     speedKt: 0,
     stand: '5',
-    cleared: false,
+    cleared: true,
     started: false,
     goal: null,
     via: [],
@@ -106,6 +106,7 @@ test('the ground aircraft badge counts aircraft waiting for the player', () => {
   ];
   expect(waitingBadge(fleet)).toBe(3);
   expect(waitingBadge([ac({ waiting: 'traffic' })])).toBeNull();
+  expect(waitingBadge([ac({ phase: 'parked', kind: 'departure', cleared: false })])).toBe(1);
 });
 
 test('the runway badge shows a bang when the runway is busy or warns', () => {

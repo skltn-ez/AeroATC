@@ -344,8 +344,8 @@ export function GroundPlay(p: {
   const [saidStep, setSaidStep] = useState(-1);
 
   useEffect(() => {
-    if (routeDraft || pickingGiveWayFor) setPanel('none');
-  }, [routeDraft, pickingGiveWayFor]);
+    if ((routeDraft || pickingGiveWayFor) && !wide) setPanel('none');
+  }, [routeDraft !== null, pickingGiveWayFor, wide]);
 
   useEffect(() => {
     setSaidStep(-1);
@@ -796,9 +796,13 @@ export function GroundPlay(p: {
   phoneTabs.push({ id: 'radio', label: 'Radio' });
   const activeTab: string | null = panel === 'none' ? (lesson ? 'lesson' : null) : panel;
   const chooseTab = (id: string) => {
-    if (routeDraft || pickingGiveWayFor) return setPanel('none');
     const target: PhonePanel = id === 'aircraft' || id === 'runway' || id === 'radio' ? id : 'none';
     setPanel(panelAfterTab(panel, target, wide));
+  };
+  // upright the sheet lies over the map: out of the way once an aircraft is chosen
+  const pickStrip = (callsign: string) => {
+    session.select(callsign);
+    if (phone && !wide) setPanel('none');
   };
   const lessonCard = lesson && (
     <section
@@ -996,7 +1000,7 @@ export function GroundPlay(p: {
                 hasAdvice={
                   !lesson && session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null
                 }
-                onSelect={() => session.select(ac.callsign)}
+                onSelect={() => pickStrip(ac.callsign)}
               />
             ))}
             {!lists.arrivals.length && (
@@ -1021,7 +1025,7 @@ export function GroundPlay(p: {
                 hasAdvice={
                   !lesson && session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null
                 }
-                onSelect={() => session.select(ac.callsign)}
+                onSelect={() => pickStrip(ac.callsign)}
               />
             ))}
             {!lists.readyAtStand.length && (
@@ -1047,7 +1051,7 @@ export function GroundPlay(p: {
                 hasAdvice={
                   !lesson && session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null
                 }
-                onSelect={() => session.select(ac.callsign)}
+                onSelect={() => pickStrip(ac.callsign)}
               />
             ))}
             {!lists.departuresTaxiing.length && (
@@ -1227,7 +1231,7 @@ export function GroundPlay(p: {
         {phone ? (
           <button
             type="button"
-            class={`gp-ptt-btn phone-mic${voice.status === 'recording' ? ' live' : ''}`}
+            class={`gp-ptt-btn phone-mic${voice.status === 'recording' ? ' live' : voiceInactive ? ' off' : ''}`}
             aria-label={voiceInactive ? 'Turn on voice' : 'Hold to talk'}
             aria-pressed={voice.status === 'recording'}
             onPointerDown={(e) => {

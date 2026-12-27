@@ -174,7 +174,7 @@ export function drawRealistic(
 
   const { loss } = conflictIds(sim.conflicts);
   const size = o.charSize;
-  const lead = [
+  const leadSet = [
     [0, -1],
     [0.7, -0.7],
     [1, 0],
@@ -242,6 +242,9 @@ export function drawRealistic(
     const sym = ac.comms === 'app' ? 'A' : ac.comms === 'tower' ? 'T' : 'D';
     ctx.fillText(sym, p.x - size * 0.3, p.y + size * 0.35);
     const len = 24;
+    // no room on that side of a small screen: the other side
+    const flip = scene.labelsInside && (leadSet[0]! < 0 ? p.x < 100 : p.x > view.w - 100);
+    const lead = flip ? [-leadSet[0]!, leadSet[1]!] : leadSet;
     const lx = p.x + lead[0]! * len;
     const ly = p.y + lead[1]! * len;
     ctx.beginPath();

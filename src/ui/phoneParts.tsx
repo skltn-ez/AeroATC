@@ -1,7 +1,7 @@
 import type { ComponentChild } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { GroundAircraft } from '../core/ground/types';
-import { isWaitingForPlayer } from './groundStrips';
+import { isWaitingForPlayer, stripStateText } from './groundStrips';
 import { useDialog } from './overlays';
 
 /** Which lower panel the phone shows. `none` means no sheet (or the lesson tab in a lesson). */
@@ -24,7 +24,9 @@ export function latestCall(
   radio: { playerKeyed: boolean; current: { from: string } | null },
 ): { text: string; tx: PhoneCallTx } {
   if (radio.playerKeyed) return { text: 'YOU transmitting', tx: 'me' };
-  const last = log.findLast((e) => e.kind !== 'system');
+  let i = log.length - 1;
+  while (i >= 0 && log[i]!.kind === 'system') i--;
+  const last = log[i];
   const from = radio.current?.from;
   if (from && !(last?.kind === 'pilot' && last.callsign === from))
     return { text: `${from} transmitting`, tx: 'busy' };
@@ -67,9 +69,11 @@ export function callingBadge(
   return n > 0 ? n : null;
 }
 
-/** How many ground aircraft wait for the player. */
+/** How many ground aircraft wait for the player, at the stand too (their strips say so). */
 export function waitingBadge(aircraft: readonly Readonly<GroundAircraft>[]): number | null {
-  const n = aircraft.filter(isWaitingForPlayer).length;
+  const n = aircraft.filter(
+    (ac) => isWaitingForPlayer(ac) || (ac.comms === 'ground' && stripStateText(ac) === 'waiting for you'),
+  ).length;
   return n > 0 ? n : null;
 }
 

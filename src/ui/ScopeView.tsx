@@ -35,8 +35,9 @@ export function ScopeView({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const view = useRef<View>({ cx: 0, cy: 2, scale: 8, w: 800, h: 600 });
   const hit = useRef<HitMap>({ targets: [], labels: [] });
-  const live = useRef({ session, realistic, dcb });
-  live.current = { session, realistic, dcb };
+  const live = useRef({ session, realistic, dcb, phone: false });
+  const phone = usePhone();
+  live.current = { session, realistic, dcb, phone };
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -58,7 +59,7 @@ export function ScopeView({
     resize();
     let raf = 0;
     const frame = (now: number) => {
-      const { session: s, realistic: real, dcb: opts } = live.current;
+      const { session: s, realistic: real, dcb: opts, phone: small } = live.current;
       s.frame(now);
       const st = s.settings;
       const scene: Scene = {
@@ -73,6 +74,7 @@ export function ScopeView({
         isNew: (cs) => !s.wasContacted(cs),
         guide: s.finished ? undefined : s.lesson?.guide,
         halos: s.halos,
+        labelsInside: small,
       };
       // conflict alert: predicted conflicts chime only where the scope shows them
       sounds.room(
@@ -145,7 +147,6 @@ export function ScopeView({
   };
 
   const count = session.sim.aircraft.length;
-  const phone = usePhone();
   const touch = isTouch();
   return (
     <>

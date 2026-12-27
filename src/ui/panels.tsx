@@ -552,20 +552,23 @@ export function PttBar({
   const layoutPhone = usePhone();
   const phone = phoneProp ?? layoutPhone;
   const hasText = text.trim().length > 0;
+  const voiceState = (
+    <span
+      class="ptt-state"
+      style={
+        voice.status === 'error'
+          ? { color: 'var(--red)' }
+          : voice.status === 'off'
+            ? { color: 'var(--dim)' }
+            : undefined
+      }
+    >
+      {VOICE_LABEL[voice.status]}
+    </span>
+  );
   const voiceLine = (
     <>
-      <span
-        class="ptt-state"
-        style={
-          voice.status === 'error'
-            ? { color: 'var(--red)' }
-            : voice.status === 'off'
-              ? { color: 'var(--dim)' }
-              : undefined
-        }
-      >
-        {VOICE_LABEL[voice.status]}
-      </span>
+      {voiceState}
       {voice.status === 'loading' && (
         <span
           class="progress"
@@ -662,7 +665,14 @@ export function PttBar({
       <footer class="pttbar">
         <div class="ptt-mid">
           <div class="ptt-line" role="status" aria-live="polite">
-            {hasText ? <div class="phone-preview">{previewChips}</div> : voiceLine}
+            {hasText && voice.status !== 'loading' && voice.status !== 'error' ? (
+              <>
+                {voice.status !== 'off' && voiceState}
+                <div class="phone-preview">{previewChips}</div>
+              </>
+            ) : (
+              voiceLine
+            )}
           </div>
           {live ? (
             <div class="transcript">

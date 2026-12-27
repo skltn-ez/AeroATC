@@ -818,6 +818,11 @@ export function Debrief({
   onNext?: () => void;
 }) {
   const ref = useDialog();
+  const phone = usePhone();
+  // The focus goes to a button at the bottom, off a small screen: start reading at the top.
+  useEffect(() => {
+    if (phone) ref.current?.scrollTo(0, 0);
+  }, [ref, phone]);
   const s = session.stats;
   const w = weightsFor(session.mode, session.role);
   const missed = session.log.filter((e) => e.kind === 'pilot' && e.rb === 'missed');
