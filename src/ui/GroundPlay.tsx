@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AIRPORTS, GROUND_MAPS, type GroundMap } from '../core';
-import { nearestNode, routeNodes, type P2 } from '../core/ground/graph';
+import type { P2 } from '../core/ground/graph';
 import { taxiRoute } from '../core/ground/taxiRoute';
 import type { GroundAircraft, GroundCommand } from '../core/ground/types';
 import type { GroundLesson } from '../game/groundLessons';
@@ -251,29 +251,6 @@ function LogEntryView({ e, clockAt }: { e: GroundLogEntry; clockAt: (t: number) 
   );
 }
 
-function previewToTaxiway(pos: P2, taxiway: string): P2[] | null {
-  const start = nearestNode(MAP.graph, pos);
-  if (start < 0) return null;
-  let bestNode = -1;
-  let bestD = Infinity;
-  for (let i = 0; i < MAP.graph.nodes.length; i++) {
-    for (const e of MAP.graph.adj[i]!) {
-      if (e.ref === taxiway && !e.closed) {
-        const n = MAP.graph.nodes[i]!;
-        const d = Math.hypot(n.x - pos.x, n.z - pos.z);
-        if (d < bestD) {
-          bestD = d;
-          bestNode = i;
-        }
-        break;
-      }
-    }
-  }
-  if (bestNode < 0) return null;
-  const path = routeNodes(MAP.graph, start, bestNode);
-  return path && path.length >= 2 ? path.map((i) => MAP.graph.nodes[i]!) : null;
-}
-
 export function GroundPlay(p: {
   session: GroundSessionApi;
   voice: VoiceState;
@@ -413,12 +390,9 @@ export function GroundPlay(p: {
           ? { points: r.points, ok: true, error: null }
           : { points: null, ok: false, error: r.text };
       } else {
-        const lastTw = routeDraft.via[routeDraft.via.length - 1];
-        if (lastTw) {
-          result = { points: previewToTaxiway(selectedAc.pos, lastTw), ok: true, error: null };
-        } else {
-          result = { points: null, ok: true, error: null };
-        }
+        // The same way out of the stand as the aircraft takes, never a line it can't follow.
+        const points = session.sim.previewVia?.(selectedAc.callsign, routeDraft.via) ?? null;
+        result = { points, ok: true, error: null };
       }
       previewRef.current = { shape, posKey, at: now, result };
     }

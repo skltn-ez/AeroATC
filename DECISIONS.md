@@ -313,3 +313,11 @@ Measured on an RTX 3050 laptop, from letting go of push-to-talk to the pilot's f
 - **Themes (2026-12-27, owner's wish)**: all colours come from `src/ui/themes.ts`, which writes them as CSS variables. Tests check the contrast: 4.5:1 for text (7:1 in High contrast), 3:1 for edges that carry meaning. A test also refuses fixed colours in the page's CSS and components.
 - **The Realistic display and what lies over the 3D view stay dark in every theme**: the first copies a real radar screen, the second lies on a picture (class `on-view`).
 - **Font: Inter (2026-12-27, owner's wish)** replaces Atkinson Hyperlegible Next and Mono, which looked like a code terminal. Numbers are tabular (all digits equally wide), so columns don't jump. The Realistic display keeps Atkinson Hyperlegible Mono.
+
+## "Standby" and real voices (2026-12-27)
+
+- **"Standby" works on every position.** The pilot answers "Standing by", keeps the request open and does not call again for three minutes. It is never an approval: whatever start-up, pushback, taxi or runway clearance is said after it is dropped ("standby for pushback").
+- **Mishearings are mended from a real game's radio log** (`tests/real-voice.test.ts` replays it). Mended towards the harmless reading: "start by", "stand bay" and "stand before" mean standby; "start up" or "pushback" without "approved" counts only when nothing before it was garbled.
+- **Flight numbers**: "at", "and", "or" or "oh" between two digits is tried as "eight" and as a hesitation, and counts less than a number said cleanly. With the airline's name lost, an exact number that only one aircraft on the frequency has is enough. Another airline's name is never that aircraft.
+- **Wrong destination** (Kathmandu Ground): a clearance to somewhere that does not resemble the flight plan is not carried out; the pilot asks "Confirm clearance to Sharjah?", and "affirm" or the clearance again gives it.
+- **The Whisper prompt for Ground** names the destinations of aircraft at their stand, "standby" and "give way"; it stays under 210 tokens (measured: 180 to 193).

@@ -51,6 +51,8 @@ export const DESTINATIONS: Record<string, string[]> = {
   SIA: ['Singapore'],
 };
 
+export const ALL_DESTINATIONS: string[] = [...new Set(Object.values(DESTINATIONS).flat())];
+
 /** Whether a stand can take this aircraft type and airline. */
 export function standFits(stand: GroundStand, type: string, airline: string): boolean {
   if (stand.unused) return false;
