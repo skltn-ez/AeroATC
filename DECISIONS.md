@@ -301,3 +301,11 @@ Measured on an RTX 3050 laptop, from letting go of push-to-talk to the pilot's f
 - **Whisper tiny on phones** (41 MB, not 206 MB) as long as the player has not picked a model; a pick is remembered as `asrChosen`. Never the browser's cloud speech on its own.
 - **Data blocks turn to the side where they fit** on a phone's scope only; on a computer they are placed as before.
 - **In a lesson upright** the card may take the scope below half of the height on the smallest phones: the text has to be readable without scrolling.
+
+## "Standby" and real voices (2026-12-27)
+
+- **"Standby" works on every position.** The pilot answers "Standing by", keeps the request open and does not call again for three minutes. It is never an approval: whatever start-up, pushback, taxi or runway clearance is said after it is dropped ("standby for pushback").
+- **Mishearings are mended from a real game's radio log** (`tests/real-voice.test.ts` replays it). Mended towards the harmless reading: "start by", "stand bay" and "stand before" mean standby; "start up" or "pushback" without "approved" counts only when nothing before it was garbled.
+- **Flight numbers**: "at", "and", "or" or "oh" between two digits is tried as "eight" and as a hesitation, and counts less than a number said cleanly. With the airline's name lost, an exact number that only one aircraft on the frequency has is enough. Another airline's name is never that aircraft.
+- **Wrong destination** (Kathmandu Ground): a clearance to somewhere that does not resemble the flight plan is not carried out; the pilot asks "Confirm clearance to Sharjah?", and "affirm" or the clearance again gives it.
+- **The Whisper prompt for Ground** names the destinations of aircraft at their stand, "standby" and "give way"; it stays under 210 tokens (measured: 180 to 193).

@@ -11,7 +11,7 @@ import type {
   GroundSimApi,
 } from '../core/ground/types';
 import { EarlyCall, spokenCallsign } from '../phraseology/callsign';
-import { words } from '../phraseology/normalize';
+import { onceOnly, words } from '../phraseology/normalize';
 import {
   groundCall,
   groundChip,
@@ -176,6 +176,7 @@ export class GroundSession implements GroundSessionApi {
   private waits = new Map<string, WaitTrack>();
   private headOnSeen = new Map<string, number>();
   private pendingErrors: PendingGroundError[] = [];
+  private pendingDestinationConfirm = new Set<string>();
 
   constructor(opts: {
     mode: 'beginner' | 'pro';
@@ -367,8 +368,9 @@ export class GroundSession implements GroundSessionApi {
       }
       return;
     }
+    const t = onceOnly(text);
     const onFreq = this.onFreq().map((a) => a.callsign);
-    const cs = this.early.hear(words(text), onFreq, this.airport.airlines);
+    const cs = this.early.hear(words(t), onFreq, this.airport.airlines);
     if (cs !== this.heard) {
       this.heard = cs;
       this.changed();
@@ -392,6 +394,7 @@ export class GroundSession implements GroundSessionApi {
 
   transmit(text: string, source: 'typed' | 'voice', blocked = false): void {
     if (this.finished || !text.trim()) return;
+    text = onceOnly(text);
     if (source === 'typed') {
       this.radio.keyDown();
       blocked = this.radio.keyUp();
@@ -400,6 +403,27 @@ export class GroundSession implements GroundSessionApi {
     const r = parseGround(text, ctx);
     this.heard = null;
     this.early.reset();
+
+    const affirm = !r.negative && /\b(affirm|affirmative|correct|confirmed)\b/i.test(text);
+    const pendingConfirm = !!r.callsign && this.pendingDestinationConfirm.has(r.callsign);
+    let confirmAsk = r.confirmDestination === true;
+    let commands = r.commands;
+    if (pendingConfirm && r.callsign && !blocked) {
+      const hasProperClearance = r.commands.some((c) => c.type === 'clearance') && !r.confirmDestination;
+      if (affirm || hasProperClearance) {
+        this.pendingDestinationConfirm.delete(r.callsign);
+        confirmAsk = false;
+        if (affirm && !hasProperClearance) {
+          commands = [{ type: 'clearance' }, ...r.commands.filter((c) => c.type !== 'clearance')];
+        } else {
+          commands = r.commands;
+        }
+      } else if (confirmAsk) {
+        commands = [];
+      } else {
+        this.pendingDestinationConfirm.delete(r.callsign);
+      }
+    }
 
     if (blocked) {
       const entry: GroundLogYou = {
@@ -419,20 +443,20 @@ export class GroundSession implements GroundSessionApi {
     }
 
     const hasWarnOrError = r.issues.some((i) => i.severity === 'warn' || i.severity === 'error');
-    const understood = !!r.callsign && (r.commands.length > 0 || r.negative);
+    const understood = !!r.callsign && (commands.length > 0 || r.negative || confirmAsk);
     const expected =
-      hasWarnOrError && r.callsign && r.commands.length > 0
-        ? groundPhrase(r.callsign, r.commands, ctx).text
+      hasWarnOrError && r.callsign && commands.length > 0
+        ? groundPhrase(r.callsign, commands, ctx).text
         : undefined;
 
     // towBack: no radio, system line only
-    if (r.callsign && r.commands.length === 1 && r.commands[0]!.type === 'towBack') {
+    if (r.callsign && commands.length === 1 && commands[0]!.type === 'towBack') {
       this.stats.phraseSum += phraseScore(r.issues);
       this.stats.phraseCount += 1;
       this.selected = r.callsign;
       this.answered.add(r.callsign);
       this.pendingCalls.delete(r.callsign);
-      const res = this.sim.command(r.callsign, r.commands[0]!);
+      const res = this.sim.command(r.callsign, commands[0]!);
       if (res.ok) {
         this.stats.towBacks++;
         this.system(`A tug pulls ${r.callsign} back.`);
@@ -450,7 +474,7 @@ export class GroundSession implements GroundSessionApi {
       time: this.sim.time,
       text,
       callsign: r.callsign,
-      chips: r.commands.map((c) => groundChip(c)),
+      chips: commands.map((c) => groundChip(c)),
       issues: r.issues,
       understood,
       ...(expected ? { expected } : {}),
@@ -486,13 +510,30 @@ export class GroundSession implements GroundSessionApi {
     const cs = r.callsign;
     this.selected = cs;
 
-    const commands = this.catchReadback(cs, r.commands, r.negative, ctx);
-    if (!commands) {
+    if (confirmAsk) {
+      const ac = this.sim.aircraft.find((a) => a.callsign === cs);
+      const dest = ac?.destination ?? 'destination';
+      this.pendingDestinationConfirm.add(cs);
+      this.pilotSays(
+        cs,
+        BOTH(
+          `Confirm clearance to ${dest}, ${cs}?`,
+          `Confirm clearance to ${dest}, ${spokenCallsign(cs, this.airport.airlines)}`,
+        ),
+        700,
+      );
+      this.system('The destination was not clear. Say "affirm", or give the clearance again.');
       this.changed();
       return;
     }
 
-    if (!r.commands.length) {
+    const cmds = this.catchReadback(cs, commands, r.negative, ctx);
+    if (!cmds) {
+      this.changed();
+      return;
+    }
+
+    if (!commands.length) {
       // Nothing to do. Ask to say again and keep the unanswered call pending so its reminder still comes.
       this.pilotSays(
         cs,
@@ -503,7 +544,7 @@ export class GroundSession implements GroundSessionApi {
       return;
     }
 
-    const ok = this.applyCommands(cs, commands, ctx);
+    const ok = this.applyCommands(cs, cmds, ctx);
     if (ok) {
       this.answered.add(cs);
       this.pendingCalls.delete(cs);
