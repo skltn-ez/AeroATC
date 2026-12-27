@@ -2,6 +2,7 @@
 
 | Item | Use | License | Source |
 |---|---|---|---|
+| Inter (variable) | UI font | SIL OFL 1.1 | https://github.com/rsms/inter via `@fontsource-variable/inter` |
 | Atkinson Hyperlegible Next (variable) | UI font | SIL OFL 1.1 | https://github.com/googlefonts/atkinson-hyperlegible-next via `@fontsource-variable/atkinson-hyperlegible-next` |
 | Atkinson Hyperlegible Mono (variable) | Monospace font | SIL OFL 1.1 | https://github.com/googlefonts/atkinson-hyperlegible-next-mono via `@fontsource-variable/atkinson-hyperlegible-mono` |
 | Preact | UI library | MIT | https://preactjs.com |
