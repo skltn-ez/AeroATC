@@ -6,6 +6,7 @@ import { controllerPhrase } from '../phraseology/phrases';
 import { asrPrompt } from '../speech/prompt';
 import type { VoiceInput } from '../speech/voiceInput';
 import type { Say } from './learn';
+import { touchText } from './touchText';
 
 const VERDICT: Record<DrillResult['verdict'], { icon: string; text: string; color: string }> = {
   correct: { icon: '✓', text: 'Correct ICAO', color: '#7AD7A8' },
@@ -58,7 +59,7 @@ export function PhraseDrill({ say, voice }: { say: Say; voice?: VoiceInput }) {
       <p class="dim">
         Task {n + 1} · {score.correct} of {score.done} correct ICAO
       </p>
-      <p class="drill-task">{task.prompt}</p>
+      <p class="drill-task">{touchText(task.prompt)}</p>
       <form
         class="drill-input"
         onSubmit={(e) => {

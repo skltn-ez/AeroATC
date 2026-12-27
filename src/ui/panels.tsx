@@ -8,6 +8,9 @@ import type { ParseResult } from '../phraseology/parser';
 import type { VoiceState } from '../speech/voice';
 import { sounds } from '../sound/sounds';
 import { hhmmss } from './hooks';
+import { touchText } from './touchText';
+import { isTouch, usePhone } from './phone';
+import { MicIcon } from './phoneParts';
 
 const EXAMPLE_CS = AIRPORT.airlines.some((a) => a.icao === 'KLM')
   ? 'KLM1426'
@@ -134,7 +137,7 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
         <button
           type="button"
           class="btn mono"
-          aria-label={`Simulation speed ${session.speed} times. Click to change.`}
+          aria-label={touchText(`Simulation speed ${session.speed} times. Click to change.`)}
           onClick={() => session.setSpeed(speeds[(speeds.indexOf(session.speed) + 1) % speeds.length]!)}
         >
           {session.speed}×
@@ -161,7 +164,7 @@ function etaMin(ac: Readonly<Aircraft>, session: Session): number {
   return Math.max(0, Math.round((nm / Math.max(ac.gs, 120)) * 60));
 }
 
-export function Strips({ session }: { session: Session }) {
+export function Strips({ session, onPick }: { session: Session; onPick?: () => void }) {
   // Manual order (drag or Alt+arrows); aircraft the player has not placed follow in ETA order.
   const [order, setOrder] = useState<number[]>([]);
   const dragId = useRef<number | null>(null);
@@ -219,10 +222,13 @@ export function Strips({ session }: { session: Session }) {
         type="button"
         key={ac.id}
         class={cls}
-        draggable={n !== null}
+        draggable={n !== null && !isTouch()}
         aria-pressed={session.selectedId === ac.id}
         aria-label={`${ac.callsign}, ${ac.type}, ${where}, ${Math.round(ac.alt / 100) * 100} feet${status ? ', ' + status : ''}`}
-        onClick={() => session.select(ac.id)}
+        onClick={() => {
+          session.select(ac.id);
+          onPick?.();
+        }}
         onDragStart={() => (dragId.current = ac.id)}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
@@ -281,7 +287,7 @@ export function Strips({ session }: { session: Session }) {
         <span>ARRIVAL SEQUENCE</span>
         <span>RWY {AIRPORT.config.landing}</span>
       </div>
-      <div class="strips" title="Drag to reorder, or focus a strip and press Alt+Up / Alt+Down">
+      <div class="strips" title={touchText('Drag to reorder, or focus a strip and press Alt+Up / Alt+Down')}>
         {sorted.map((ac, i) => strip(ac, i + 1))}
         {!sorted.length && (
           <span class="dim" style="padding:4px 6px">
@@ -480,6 +486,8 @@ interface PttProps {
   onPttDown: () => void;
   onPttUp: () => void;
   onEnableVoice: () => void;
+  /** The game decides: the tower stays on its computer layout even on a phone. */
+  phone?: boolean;
 }
 
 const VOICE_LABEL: Record<VoiceState['status'], string> = {
@@ -500,6 +508,7 @@ export function PttBar({
   onPttDown,
   onPttUp,
   onEnableVoice,
+  phone: phoneProp,
 }: PttProps) {
   const [preview, setPreview] = useState<ParseResult | null>(null);
   const warning = preview ? session.warning(preview) : null;
@@ -540,75 +549,157 @@ export function PttBar({
     setDraft(i === -1 ? h.draft : h.list[h.list.length - 1 - i]!);
   };
   const micClass = `mic ${voice.status === 'recording' ? 'live' : voice.status === 'ready' || voice.status === 'transcribing' ? 'ready' : ''}`;
+  const layoutPhone = usePhone();
+  const phone = phoneProp ?? layoutPhone;
+  const hasText = text.trim().length > 0;
+  const voiceState = (
+    <span
+      class="ptt-state"
+      style={
+        voice.status === 'error'
+          ? { color: 'var(--red)' }
+          : voice.status === 'off'
+            ? { color: 'var(--dim)' }
+            : undefined
+      }
+    >
+      {VOICE_LABEL[voice.status]}
+    </span>
+  );
+  const voiceLine = (
+    <>
+      {voiceState}
+      {voice.status === 'loading' && (
+        <span
+          class="progress"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(voice.progress * 100)}
+        >
+          <div style={{ width: `${voice.progress * 100}%` }} />
+        </span>
+      )}
+      <span>
+        {touchText(
+          voice.message ??
+            (voice.status === 'off'
+              ? 'click the mic to enable voice · press Enter to type'
+              : voice.status === 'ready'
+                ? 'hold Space to talk · press Enter to type'
+                : ''),
+        )}
+      </span>
+    </>
+  );
+  const previewChips = (
+    <>
+      {preview?.callsign && <span class="chip cs">{preview.callsign} ✓</span>}
+      {preview?.ambiguous && <span class="chip hint">callsign unclear</span>}
+      {preview?.commands.map((c) => (
+        <span class="chip">{chip(c, AP_NAME)}</span>
+      ))}
+      {preview && preview.callsign && !preview.commands.length && (
+        <span class="chip hint">+ instruction?</span>
+      )}
+      <span role="status" aria-live="polite">
+        {warning && <span class="chip warn">⚠ {warning}</span>}
+      </span>
+    </>
+  );
+  const input = (
+    <input
+      ref={inputRef}
+      class="cmd-input"
+      type="text"
+      value={draft}
+      onInput={(e) => setDraft((e.target as HTMLInputElement).value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') (e.target as HTMLInputElement).blur();
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          recall(e.key === 'ArrowUp' ? 1 : -1);
+        }
+      }}
+      placeholder={`${session.selected?.callsign ?? EXAMPLE_CS}, ${
+        session.role !== 'tower'
+          ? 'turn left heading 270'
+          : session.selected?.kind === 'departure'
+            ? `runway ${AIRPORT.config.departure}, line up and wait`
+            : `runway ${AIRPORT.config.landing}, cleared to land`
+      }`}
+      aria-label={touchText('Type a transmission and press Enter to send. Up and Down recall earlier ones.')}
+      autocomplete="off"
+      spellcheck={false}
+      enterkeyhint={phone ? 'send' : undefined}
+    />
+  );
+  const mic = (
+    <button
+      type="button"
+      class={phone ? `${micClass} phone-mic` : micClass}
+      aria-label={touchText(voice.status === 'off' ? 'Enable voice input' : 'Push to talk (hold Space)')}
+      aria-pressed={voice.status === 'recording'}
+      onPointerDown={(e) => {
+        if (voice.status === 'off' || voice.status === 'error') return onEnableVoice();
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        onPttDown();
+      }}
+      onPointerUp={() => voice.status === 'recording' && onPttUp()}
+      onPointerCancel={() => voice.status === 'recording' && onPttUp()}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
+          e.preventDefault();
+          if (voice.status === 'off' || voice.status === 'error') onEnableVoice();
+          else onPttDown();
+        }
+      }}
+      onKeyUp={(e) => (e.key === 'Enter' || e.key === ' ') && voice.status === 'recording' && onPttUp()}
+      onContextMenu={phone ? (e) => e.preventDefault() : undefined}
+    >
+      <MicIcon size={22} />
+    </button>
+  );
+  if (phone) {
+    return (
+      <footer class="pttbar">
+        <div class="ptt-mid">
+          <div class="ptt-line" role="status" aria-live="polite">
+            {hasText && voice.status !== 'loading' && voice.status !== 'error' ? (
+              <>
+                {voice.status !== 'off' && voiceState}
+                <div class="phone-preview">{previewChips}</div>
+              </>
+            ) : (
+              voiceLine
+            )}
+          </div>
+          {live ? (
+            <div class="transcript">
+              {voice.partial || <span class="dim">…</span>}
+              <span style="color:var(--blue)">▍</span>
+            </div>
+          ) : (
+            <form onSubmit={submit}>
+              {input}
+              {draft.trim() && (
+                <button type="submit" class="btn primary phone-send">
+                  Send
+                </button>
+              )}
+            </form>
+          )}
+        </div>
+        {mic}
+      </footer>
+    );
+  }
   return (
     <footer class="pttbar">
-      <button
-        type="button"
-        class={micClass}
-        aria-label={voice.status === 'off' ? 'Enable voice input' : 'Push to talk (hold Space)'}
-        aria-pressed={voice.status === 'recording'}
-        onPointerDown={(e) => {
-          if (voice.status === 'off' || voice.status === 'error') return onEnableVoice();
-          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-          onPttDown();
-        }}
-        onPointerUp={() => voice.status === 'recording' && onPttUp()}
-        onPointerCancel={() => voice.status === 'recording' && onPttUp()}
-        onKeyDown={(e) => {
-          if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
-            e.preventDefault();
-            if (voice.status === 'off' || voice.status === 'error') onEnableVoice();
-            else onPttDown();
-          }
-        }}
-        onKeyUp={(e) => (e.key === 'Enter' || e.key === ' ') && voice.status === 'recording' && onPttUp()}
-      >
-        <svg
-          width="22"
-          height="22"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <rect x="9" y="3" width="6" height="11" rx="3" />
-          <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-        </svg>
-      </button>
+      {mic}
       <div class="ptt-mid">
         <div class="ptt-line" role="status" aria-live="polite">
-          <span
-            class="ptt-state"
-            style={
-              voice.status === 'error'
-                ? { color: 'var(--red)' }
-                : voice.status === 'off'
-                  ? { color: 'var(--dim)' }
-                  : undefined
-            }
-          >
-            {VOICE_LABEL[voice.status]}
-          </span>
-          {voice.status === 'loading' && (
-            <span
-              class="progress"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(voice.progress * 100)}
-            >
-              <div style={{ width: `${voice.progress * 100}%` }} />
-            </span>
-          )}
-          <span>
-            {voice.message ??
-              (voice.status === 'off'
-                ? 'click the mic to enable voice · press Enter to type'
-                : voice.status === 'ready'
-                  ? 'hold Space to talk · press Enter to type'
-                  : '')}
-          </span>
+          {voiceLine}
         </div>
         {live ? (
           <div class="transcript">
@@ -616,46 +707,11 @@ export function PttBar({
             <span style="color:var(--blue)">▍</span>
           </div>
         ) : (
-          <form onSubmit={submit}>
-            <input
-              ref={inputRef}
-              class="cmd-input"
-              type="text"
-              value={draft}
-              onInput={(e) => setDraft((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') (e.target as HTMLInputElement).blur();
-                else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  recall(e.key === 'ArrowUp' ? 1 : -1);
-                }
-              }}
-              placeholder={`${session.selected?.callsign ?? EXAMPLE_CS}, ${
-                session.role !== 'tower'
-                  ? 'turn left heading 270'
-                  : session.selected?.kind === 'departure'
-                    ? `runway ${AIRPORT.config.departure}, line up and wait`
-                    : `runway ${AIRPORT.config.landing}, cleared to land`
-              }`}
-              aria-label="Type a transmission and press Enter to send. Up and Down recall earlier ones."
-              autocomplete="off"
-              spellcheck={false}
-            />
-          </form>
+          <form onSubmit={submit}>{input}</form>
         )}
       </div>
       <div class="chips" style="font-size:12px;align-items:center;max-width:340px">
-        {preview?.callsign && <span class="chip cs">{preview.callsign} ✓</span>}
-        {preview?.ambiguous && <span class="chip hint">callsign unclear</span>}
-        {preview?.commands.map((c) => (
-          <span class="chip">{chip(c, AP_NAME)}</span>
-        ))}
-        {preview && preview.callsign && !preview.commands.length && (
-          <span class="chip hint">+ instruction?</span>
-        )}
-        <span role="status" aria-live="polite">
-          {warning && <span class="chip warn">⚠ {warning}</span>}
-        </span>
+        {previewChips}
       </div>
       <div class="conf" aria-label="Callsign confidence">
         <span>Confidence</span>

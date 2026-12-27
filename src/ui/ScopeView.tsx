@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { approachName, runwayById } from '../core';
 import { AIRPORT, stationPlace } from '../game/airport';
 import type { Session } from '../game/session';
-import { fitRange, hitTest, type HitMap, type Scene, type View } from '../render/common';
+import { fitRange, hitTest, zoomView, type HitMap, type Scene, type View } from '../render/common';
+import { MapGesture } from '../render/gesture';
 import { drawModern } from '../render/modern/scope';
 import { sounds } from '../sound/sounds';
 import { drawRealistic, type RealisticOptions } from '../render/realistic/scope';
+import { touchText } from './touchText';
+import { isTouch, usePhone } from './phone';
 
 interface Props {
   session: Session;
@@ -32,8 +35,9 @@ export function ScopeView({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const view = useRef<View>({ cx: 0, cy: 2, scale: 8, w: 800, h: 600 });
   const hit = useRef<HitMap>({ targets: [], labels: [] });
-  const live = useRef({ session, realistic, dcb });
-  live.current = { session, realistic, dcb };
+  const live = useRef({ session, realistic, dcb, phone: false });
+  const phone = usePhone();
+  live.current = { session, realistic, dcb, phone };
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -55,7 +59,7 @@ export function ScopeView({
     resize();
     let raf = 0;
     const frame = (now: number) => {
-      const { session: s, realistic: real, dcb: opts } = live.current;
+      const { session: s, realistic: real, dcb: opts, phone: small } = live.current;
       s.frame(now);
       const st = s.settings;
       const scene: Scene = {
@@ -70,6 +74,7 @@ export function ScopeView({
         isNew: (cs) => !s.wasContacted(cs),
         guide: s.finished ? undefined : s.lesson?.guide,
         halos: s.halos,
+        labelsInside: small,
       };
       // conflict alert: predicted conflicts chime only where the scope shows them
       sounds.room(
@@ -104,35 +109,36 @@ export function ScopeView({
     }
   }, [range, recenter, session]);
 
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const gesture = useRef(new MapGesture());
   const local = (e: MouseEvent) => {
     const r = canvasRef.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   const onDown = (e: PointerEvent) => {
-    drag.current = { x: e.clientX, y: e.clientY, moved: false };
+    gesture.current.down(e.pointerId, e.clientX, e.clientY, e.pointerType === 'touch');
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onMove = (e: PointerEvent) => {
-    const d = drag.current;
-    if (!d) return;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
-    if (!d.moved && Math.hypot(dx, dy) < 4) return;
-    d.moved = true;
-    view.current.cx -= dx / view.current.scale;
-    view.current.cy += dy / view.current.scale;
-    d.x = e.clientX;
-    d.y = e.clientY;
+    const m = gesture.current.move(e.pointerId, e.clientX, e.clientY);
+    if (!m) return;
+    const v = view.current;
+    v.cx -= m.dx / v.scale;
+    v.cy += m.dy / v.scale;
+    if (m.k !== 1) {
+      const r = canvasRef.current!.getBoundingClientRect();
+      zoomView(v, m.k, m.px - r.left, m.py - r.top, 2.5, 60);
+    }
   };
   const onUp = (e: PointerEvent) => {
-    const d = drag.current;
-    drag.current = null;
-    if (d && !d.moved) {
+    if (gesture.current.up(e.pointerId)) {
       const p = local(e);
-      session.select(hitTest(hit.current, p.x, p.y));
+      const reach = e.pointerType === 'touch' ? 30 : 16;
+      session.select(hitTest(hit.current, p.x, p.y, reach));
       setTick((t) => t + 1);
     }
+  };
+  const onCancel = (e: PointerEvent) => {
+    gesture.current.cancel(e.pointerId);
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
@@ -141,6 +147,7 @@ export function ScopeView({
   };
 
   const count = session.sim.aircraft.length;
+  const touch = isTouch();
   return (
     <>
       <canvas
@@ -150,58 +157,80 @@ export function ScopeView({
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
+        onPointerCancel={onCancel}
+        onLostPointerCapture={onCancel}
         onWheel={onWheel}
       />
-      {!realistic && (
-        <>
-          <div class="scope-legend" aria-hidden="true">
-            <span>
-              <i style="background:#5CC8FF" />
-              Selected / heard
-            </span>
-            <span>
-              <i style="background:#7AD7A8" />
-              Established {approachName(runwayById(AIRPORT, AIRPORT.config.landing))}
-            </span>
-            <span>
-              <i style="background:#F5B04C" />
-              Conflict
-            </span>
-            <span>
-              <i style="height:0;width:14px;border-top:1px dashed #8B97AB" />
-              Cleared route
-            </span>
-            <span>▼ Departure</span>
-          </div>
-          <div class="scope-tools">
-            <button type="button" class="chipbtn" onClick={onCycleRange} title="Change range and re-centre">
-              Range {range} NM
-            </button>
-            <button
-              type="button"
-              class="chipbtn"
-              disabled={session.selectedId === null}
-              aria-pressed={session.selectedId !== null && session.halos.has(session.selectedId)}
-              onClick={() => session.selectedId !== null && session.toggleHalo(session.selectedId)}
-              title={`${AIRPORT.separationNm ?? 3} NM separation ring around the selected aircraft (key H)`}
-            >
-              Halo <kbd>H</kbd>
-            </button>
-            <button
-              type="button"
-              class="chipbtn"
-              aria-pressed={session.settings.showHeadings}
-              onClick={onToggleHeadings}
-              title="Compass rose around the selected aircraft, or the airport, and headings in the data blocks (key C)"
-            >
-              Headings <kbd>C</kbd>
-            </button>
-            <span class="chipbtn">QNH {session.sim.qnh}</span>
-            <span class="chipbtn">
-              Wind {String(session.sim.env.wind.dir).padStart(3, '0')}/{session.sim.env.wind.speed}
-            </span>
-          </div>
-        </>
+      {!realistic && !phone && (
+        <div class="scope-legend" aria-hidden="true">
+          <span>
+            <i style="background:#5CC8FF" />
+            Selected / heard
+          </span>
+          <span>
+            <i style="background:#7AD7A8" />
+            Established {approachName(runwayById(AIRPORT, AIRPORT.config.landing))}
+          </span>
+          <span>
+            <i style="background:#F5B04C" />
+            Conflict
+          </span>
+          <span>
+            <i style="height:0;width:14px;border-top:1px dashed #8B97AB" />
+            Cleared route
+          </span>
+          <span>▼ Departure</span>
+        </div>
+      )}
+      {(!realistic || phone) && (
+        <div class="scope-tools">
+          <button type="button" class="chipbtn" onClick={onCycleRange} title="Change range and re-centre">
+            Range {range} NM
+          </button>
+          <button
+            type="button"
+            class="chipbtn"
+            disabled={session.selectedId === null}
+            aria-pressed={session.selectedId !== null && session.halos.has(session.selectedId)}
+            onClick={() => session.selectedId !== null && session.toggleHalo(session.selectedId)}
+            title={touchText(
+              `${AIRPORT.separationNm ?? 3} NM separation ring around the selected aircraft (key H)`,
+            )}
+          >
+            {touch ? (
+              'Halo'
+            ) : (
+              <>
+                Halo <kbd>H</kbd>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            class="chipbtn"
+            aria-pressed={session.settings.showHeadings}
+            onClick={onToggleHeadings}
+            title={touchText(
+              'Compass rose around the selected aircraft, or the airport, and headings in the data blocks (key C)',
+            )}
+          >
+            {touch ? (
+              'Headings'
+            ) : (
+              <>
+                Headings <kbd>C</kbd>
+              </>
+            )}
+          </button>
+          {!phone && (
+            <>
+              <span class="chipbtn">QNH {session.sim.qnh}</span>
+              <span class="chipbtn">
+                Wind {String(session.sim.env.wind.dir).padStart(3, '0')}/{session.sim.env.wind.speed}
+              </span>
+            </>
+          )}
+        </div>
       )}
     </>
   );

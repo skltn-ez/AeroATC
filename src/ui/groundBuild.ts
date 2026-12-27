@@ -52,8 +52,8 @@ function taxiWidths(map: GroundMap): Map<string, number> {
  * What is at a ground point `p`: a stand, else a hold, else a named taxiway.
  * `metresPerPx` keeps the reach about the same on screen at any zoom.
  */
-export function pickPlace(map: GroundMap, p: P2, metresPerPx: number): MapPick | null {
-  const px = (n: number) => n * metresPerPx;
+export function pickPlace(map: GroundMap, p: P2, metresPerPx: number, reach = 1): MapPick | null {
+  const px = (n: number) => n * metresPerPx * reach;
 
   let bestStand: { id: string; d: number } | null = null;
   const standLimit = Math.max(18, px(10));

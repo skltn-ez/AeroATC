@@ -2,9 +2,12 @@ import { render } from 'preact';
 import '@fontsource-variable/atkinson-hyperlegible-next';
 import '@fontsource-variable/atkinson-hyperlegible-mono';
 import './ui/styles.css';
+import './ui/phone.css';
 import { AIRPORT } from './game/airport';
 import { App } from './ui/App';
+import { watchPhone } from './ui/phone';
 
+watchPhone();
 document.title = `AeroATC — ${AIRPORT.frequencies.approach.name}`;
 render(<App />, document.getElementById('app')!);
 

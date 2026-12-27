@@ -1,5 +1,13 @@
 /** Where models come from. All are fetched by the browser on first use and cached; see THIRD_PARTY.md. */
 
+import type { Settings } from '../game/settings';
+
+/** Phones default to tiny; an explicit pick (or Web Speech) is kept. */
+export function asrFor(s: Pick<Settings, 'asr' | 'asrChosen'>, phone: boolean): Settings['asr'] {
+  if (phone && s.asr === 'whisper-base' && s.asrChosen !== true) return 'whisper-tiny';
+  return s.asr;
+}
+
 /** Piper multi-speaker English voice (VCTK corpus, CC BY 4.0): one download, many accents. */
 export const PIPER_MODEL =
   'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/vctk/medium/en_GB-vctk-medium.onnx';
@@ -26,9 +34,9 @@ export const WHISPER = {
     device: 'webgpu',
     dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' },
   },
-  /** ~41 MB: 8-bit, for machines without WebGPU. */
   /** ~77 MB, 8-bit, on the CPU: base without WebGPU, on machines that can give it 4 threads (DECISIONS.md). */
   baseCpu: { repo: 'Xenova/whisper-base.en', device: 'wasm', dtype: 'q8' },
+  /** ~41 MB: 8-bit, for machines without WebGPU. */
   tiny: { repo: 'Xenova/whisper-tiny.en', device: 'wasm', dtype: 'q8' },
 } as const;
 export type WhisperModel = keyof typeof WHISPER;

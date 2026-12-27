@@ -35,6 +35,17 @@ export function fitRange(v: View, rangeNm: number) {
   v.cy = 2;
 }
 
+/** Zoom by k around a screen point, keeping the world point under it in place. */
+export function zoomView(v: View, k: number, px: number, py: number, min: number, max: number): void {
+  const newScale = Math.max(min, Math.min(max, v.scale * k));
+  if (newScale === v.scale) return;
+  const wx = v.cx + (px - v.w / 2) / v.scale;
+  const wy = v.cy - (py - v.h / 2) / v.scale;
+  v.scale = newScale;
+  v.cx = wx - (px - v.w / 2) / v.scale;
+  v.cy = wy + (py - v.h / 2) / v.scale;
+}
+
 export interface Rect {
   x: number;
   y: number;
@@ -59,6 +70,8 @@ export interface Scene {
   guide?: { path: Vec[]; labels: { at: Vec; text: string; left?: boolean }[] };
   /** Aircraft with a separation ring (halo) drawn around them. */
   halos?: ReadonlySet<number>;
+  /** Small screens: data blocks turn to the side where they fit on the scope. */
+  labelsInside?: boolean;
 }
 
 /** Clickable areas produced by the last draw, for hit-testing. */
@@ -67,16 +80,29 @@ export interface HitMap {
   labels: { id: number; rect: Rect }[];
 }
 
-export function hitTest(hit: HitMap, x: number, y: number): number | null {
+function distToRect(x: number, y: number, r: Rect): number {
+  const dx = Math.max(r.x - x, 0, x - (r.x + r.w));
+  const dy = Math.max(r.y - y, 0, y - (r.y + r.h));
+  return Math.hypot(dx, dy);
+}
+
+export function hitTest(hit: HitMap, x: number, y: number, reach = 16): number | null {
   for (const l of hit.labels)
     if (x >= l.rect.x && x <= l.rect.x + l.rect.w && y >= l.rect.y && y <= l.rect.y + l.rect.h) return l.id;
   let best: number | null = null;
-  let bestD = 16;
+  let bestD = reach;
   for (const t of hit.targets) {
     const d = Math.hypot(t.x - x, t.y - y);
     if (d < bestD) [best, bestD] = [t.id, d];
   }
-  return best;
+  if (best !== null || reach <= 16) return best;
+  let bestLabel: number | null = null;
+  let bestLabelD = reach / 2;
+  for (const l of hit.labels) {
+    const d = distToRect(x, y, l.rect);
+    if (d < bestLabelD) [bestLabel, bestLabelD] = [l.id, d];
+  }
+  return bestLabel;
 }
 
 export const runwayEnd = (r: Runway): Vec => {
