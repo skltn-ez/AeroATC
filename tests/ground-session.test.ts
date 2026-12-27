@@ -122,6 +122,30 @@ describe('GroundSession', () => {
     expect(calls3.length).toBe(2);
   });
 
+  it('unanswered pilots leave room on the radio, also at 4x, and all get their turn', async () => {
+    const world = new FakeWorld();
+    const pilots = ['THY3HM', 'BHA960', 'IGO481', 'NYT538', 'SHA282', 'HIM101'].map((callsign, i) =>
+      mkAc({ id: i + 1, callsign, kind: 'departure', phase: 'parked', waiting: 'clearance' }),
+    );
+    world.aircraft = pilots;
+    for (const ac of pilots) world.pushEvent({ type: 'call', ac, what: 'clearance' });
+    const s = makeSession(world, { mode: 'pro' });
+    s.setSpeed(4);
+    let free = 0;
+    const steps = 4 * 240;
+    for (let i = 0; i < steps; i++) {
+      await vi.advanceTimersByTimeAsync(250);
+      s.update(250);
+      if (!s.radio.current) free++;
+    }
+    expect(free / steps).toBeGreaterThan(0.4);
+    for (const ac of pilots)
+      expect(
+        s.log.filter((e) => e.kind === 'pilot' && e.callsign === ac.callsign).length,
+        ac.callsign,
+      ).toBeGreaterThanOrEqual(3);
+  });
+
   it('typed text becomes the right command, a you entry with chips and a readback', async () => {
     const world = new FakeWorld();
     const pilot = mkAc({

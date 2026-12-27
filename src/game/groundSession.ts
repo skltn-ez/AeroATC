@@ -59,6 +59,9 @@ interface PendingGroundError {
   detail: string;
 }
 
+/** Real ms the radio has to be free before a pilot repeats a call: room for the player to talk. */
+const REPEAT_QUIET_MS = 6000;
+
 function d2(a: P2, b: P2): number {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
@@ -165,6 +168,8 @@ export class GroundSession implements GroundSessionApi {
   private listeners = new Set<() => void>();
   private eventListeners = new Set<(e: GroundEvent) => void>();
   private pendingCalls = new Map<string, CallState>();
+  /** Real time the radio has been free, in ms. */
+  private quietMs = 0;
   private answered = new Set<string>();
   private waits = new Map<string, WaitTrack>();
   private headOnSeen = new Map<string, number>();
@@ -261,6 +266,8 @@ export class GroundSession implements GroundSessionApi {
   update(realMs: number) {
     this.radio.update();
     if (this.paused || this.finished) return;
+    const free = !this.radio.current && !this.radio.playerKeyed && !this.radio.waiting;
+    this.quietMs = free ? this.quietMs + Math.min(realMs, 250) : 0;
     this.acc += (Math.min(realMs, 250) / 1000) * this.speed;
     let steps = 0;
     while (this.acc >= TICK && steps++ < 64) {
@@ -822,6 +829,7 @@ export class GroundSession implements GroundSessionApi {
   private housekeeping() {
     this.resolveReadbackErrors();
     // repeat unanswered calls
+    let due: { ac: Readonly<GroundAircraft>; call: CallState } | null = null;
     for (const [cs, call] of this.pendingCalls) {
       if (this.answered.has(cs)) {
         this.pendingCalls.delete(cs);
@@ -832,10 +840,13 @@ export class GroundSession implements GroundSessionApi {
         this.pendingCalls.delete(cs);
         continue;
       }
-      if (this.sim.time >= call.nextAt) {
-        call.nextAt = this.sim.time + 60;
-        this.emitCall(ac, call.what, call.hold);
-      }
+      if (this.sim.time >= call.nextAt && (!due || call.nextAt < due.call.nextAt)) due = { ac, call };
+    }
+    // One at a time, longest waiting first, and only on a quiet radio: else a few pilots fill it for good.
+    if (due && this.quietMs >= REPEAT_QUIET_MS) {
+      this.quietMs = 0;
+      due.call.nextAt = this.sim.time + 60;
+      this.emitCall(due.ac, due.call.what, due.call.hold);
     }
 
     // waiting time: beyond first 20 s of each wait, 0.5 s per tick

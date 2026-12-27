@@ -110,6 +110,8 @@ describe('an impatient player', () => {
             (!lesson.steps[next]!.say || lesson.steps[next]!.done(session))
           )
             next++;
+          // What the card asks now comes first.
+          if (lesson.steps[shown]?.say) next = shown;
           const say = lesson.steps[next]?.say;
           if (say && (next <= shown || lesson.id !== 'nose' || !early.has(next))) {
             if (next > shown && world.sim.aircraft.length) early.add(next);

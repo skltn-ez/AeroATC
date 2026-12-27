@@ -121,6 +121,13 @@ export const GROUND_LESSONS: GroundLesson[] = [
         say: 'HIM101 pushback approved facing south',
         done: (s) => {
           const a = ac(s, 'HIM101');
+          return !!a && a.phase !== 'parked';
+        },
+      },
+      {
+        text: 'The tug pushes it onto F. Wait until it stands there, ready to taxi.',
+        done: (s) => {
+          const a = ac(s, 'HIM101');
           return !!a && a.phase === 'taxi' && a.stand === null;
         },
       },
@@ -266,6 +273,10 @@ export const GROUND_LESSONS: GroundLesson[] = [
       {
         text: 'Now clear the departure again. Taxi it to holding point L via F and P.',
         say: 'HIM505 taxi to holding point Lima runway 02 via Foxtrot, Papa',
+        done: (s) => atRunway(s, 'HIM505') || ac(s, 'HIM505')?.goal?.id === 'L',
+      },
+      {
+        text: 'The lane is free now. Wait until it reaches holding point L.',
         done: (s) => atRunway(s, 'HIM505'),
       },
     ],
