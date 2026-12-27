@@ -49,13 +49,13 @@ export function RouteHelp(p: {
   const empty = draft.via.length === 0 && !draft.goal && !draft.holdShort;
 
   return (
-    <div class="gp-actions">
+    <div class="gp-actions gp-route">
       {!empty && <span class="gp-draft-text">{touchText(draftText(draft))}</span>}
       <span id={nextId} class={`gp-next ${step.tone}`} role="status">
         {touchText(step.text)}
       </span>
       {p.showGoal && (
-        <button type="button" class="btn small" onClick={p.showGoal.onShow}>
+        <button type="button" class="btn small gp-route-help" onClick={p.showGoal.onShow}>
           {p.showGoal.label}
         </button>
       )}
@@ -68,7 +68,7 @@ export function RouteHelp(p: {
       {usual && !sameRoute(draft, usual) && (
         <button
           type="button"
-          class="btn small"
+          class="btn small gp-route-help"
           onClick={() => setDraft({ ...draft, via: [...usual.via], goal: usual.goal })}
         >
           Use the usual route

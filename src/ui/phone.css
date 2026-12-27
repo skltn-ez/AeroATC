@@ -832,7 +832,22 @@ html.phone .gp-app.phone-game .gp-actions {
 }
 
 html.phone .gp-app.phone-game .gp-next {
+  order: -3;
+}
+
+/* upright: the route on its own line, the help buttons on the next, then Undo, Cancel and Send together */
+html.phone:not(.phone-wide) .gp-app.phone-game .gp-route .gp-draft-text {
+  order: -2;
+  flex: 1 0 100%;
+}
+
+html.phone:not(.phone-wide) .gp-app.phone-game .gp-route .gp-route-help {
   order: -1;
+  flex: 1 0 100%;
+}
+
+html.phone:not(.phone-wide) .gp-app.phone-game .gp-route .btn:not(.gp-route-help) {
+  flex: 1 1 0;
 }
 
 html.phone .gp-app.phone-game .gp-help-line .btn {
