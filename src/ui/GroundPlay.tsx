@@ -40,6 +40,7 @@ import {
   type StripAction,
 } from './groundStrips';
 import { RunwayPanel } from './groundRunwayPanel';
+import { touchText } from './touchText';
 import './groundplay.css';
 
 const AP = AIRPORTS.VNKT!;
@@ -902,7 +903,9 @@ export function GroundPlay(p: {
               ref={trafficCanvasRef}
               class={`gp-canvas gp-traffic-canvas${routeDraft || pickingGiveWayFor ? ' picking' : ''}`}
               role="img"
-              aria-label="Kathmandu ground control map. Click an aircraft to select it, drag to pan, scroll or use plus and minus to zoom, arrow keys to pan."
+              aria-label={touchText(
+                'Kathmandu ground control map. Click an aircraft to select it, drag to pan, scroll or use plus and minus to zoom, arrow keys to pan.',
+              )}
               tabIndex={0}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
@@ -945,7 +948,7 @@ export function GroundPlay(p: {
                           Step {lessonStep + 1} of {lesson.steps.length}
                         </span>
                       </div>
-                      <p class="gp-lesson-text">{lessonStepNow.text}</p>
+                      <p class="gp-lesson-text">{touchText(lessonStepNow.text)}</p>
                       {lessonStepNow.say && (
                         <>
                           <div class="gp-lesson-say">{lessonStepNow.say}</div>
@@ -999,7 +1002,8 @@ export function GroundPlay(p: {
               {routeDraft && routeDraft.callsign === selectedAc.callsign ? (
                 <div class="gp-actions">
                   <span class="gp-draft-text">
-                    {draftText(routeDraft) || 'Click stand, taxiways or hold on the map'}
+                    {touchText(draftText(routeDraft)) ||
+                      touchText('Click stand, taxiways or hold on the map')}
                   </span>
                   {draftPreview.error && (
                     <span class="gp-draft-err" role="status">
@@ -1032,7 +1036,7 @@ export function GroundPlay(p: {
                 </div>
               ) : pickingGiveWayFor === selectedAc.callsign ? (
                 <div class="gp-actions">
-                  <span class="dim">Click an aircraft on the map to give way to</span>
+                  <span class="dim">{touchText('Click an aircraft on the map to give way to')}</span>
                   <button type="button" class="btn small" onClick={() => setPickingGiveWayFor(null)}>
                     Cancel
                   </button>
@@ -1144,12 +1148,14 @@ export function GroundPlay(p: {
               </span>
             )}
             <span>
-              {voice.message ??
-                (voice.status === 'off'
-                  ? 'voice is off · type an instruction below'
-                  : voice.status === 'ready'
-                    ? 'hold Space to talk · type below'
-                    : '')}
+              {touchText(
+                voice.message ??
+                  (voice.status === 'off'
+                    ? 'voice is off · type an instruction below'
+                    : voice.status === 'ready'
+                      ? 'hold Space to talk · type below'
+                      : ''),
+              )}
             </span>
             {session.heard && <span class="chip cs">{session.heard}</span>}
           </div>
@@ -1175,7 +1181,7 @@ export function GroundPlay(p: {
                   }
                 }}
                 placeholder="Type an instruction, for example: taxi to stand 5 via foxtrot"
-                aria-label="Type an instruction and press Enter to send"
+                aria-label={touchText('Type an instruction and press Enter to send')}
                 autocomplete="off"
                 spellcheck={false}
               />

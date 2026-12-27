@@ -7,6 +7,8 @@ import { MapGesture } from '../render/gesture';
 import { drawModern } from '../render/modern/scope';
 import { sounds } from '../sound/sounds';
 import { drawRealistic, type RealisticOptions } from '../render/realistic/scope';
+import { isTouch } from './phone';
+import { touchText } from './touchText';
 
 interface Props {
   session: Session;
@@ -143,6 +145,7 @@ export function ScopeView({
   };
 
   const count = session.sim.aircraft.length;
+  const touch = isTouch();
   return (
     <>
       <canvas
@@ -187,18 +190,34 @@ export function ScopeView({
               disabled={session.selectedId === null}
               aria-pressed={session.selectedId !== null && session.halos.has(session.selectedId)}
               onClick={() => session.selectedId !== null && session.toggleHalo(session.selectedId)}
-              title={`${AIRPORT.separationNm ?? 3} NM separation ring around the selected aircraft (key H)`}
+              title={touchText(
+                `${AIRPORT.separationNm ?? 3} NM separation ring around the selected aircraft (key H)`,
+              )}
             >
-              Halo <kbd>H</kbd>
+              Halo
+              {!touch && (
+                <>
+                  {' '}
+                  <kbd>H</kbd>
+                </>
+              )}
             </button>
             <button
               type="button"
               class="chipbtn"
               aria-pressed={session.settings.showHeadings}
               onClick={onToggleHeadings}
-              title="Compass rose around the selected aircraft, or the airport, and headings in the data blocks (key C)"
+              title={touchText(
+                'Compass rose around the selected aircraft, or the airport, and headings in the data blocks (key C)',
+              )}
             >
-              Headings <kbd>C</kbd>
+              Headings
+              {!touch && (
+                <>
+                  {' '}
+                  <kbd>C</kbd>
+                </>
+              )}
             </button>
             <span class="chipbtn">QNH {session.sim.qnh}</span>
             <span class="chipbtn">

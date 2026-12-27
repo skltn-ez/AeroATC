@@ -18,7 +18,10 @@ import { phraseologyPct, weightsFor } from '../game/scoring';
 import type { ReplayFrame, Session } from '../game/session';
 import type { Settings } from '../game/settings';
 import { RULE_TEXT, canonicalTransmission } from '../phraseology/phrases';
+import { asrFor } from '../speech/models';
 import { SILENT_RMS, webGpuHint, type VoiceState } from '../speech/voice';
+import { isPhoneDevice } from './phone';
+import { touchText } from './touchText';
 
 /** Modal behaviour: focus moves into the dialog, Tab stays inside, Escape closes, focus returns afterwards. */
 export function useDialog(onClose?: () => void) {
@@ -209,7 +212,7 @@ export function Menu({
         <p class="menu-about">
           Guide aircraft through your airspace on the radar
           {hasTower(AIRPORT) ? ', or watch them land and take off from the tower' : ''}. Talk to pilots by
-          voice (hold Space) or type. Everything stays in your browser.
+          voice {touchText('(hold Space)')} or type. Everything stays in your browser.
         </p>
         <p class="menu-start">
           <button type="button" class="btn primary" onClick={() => onStart(start)}>
@@ -346,19 +349,22 @@ interface SettingsProps {
 
 export function SettingsDialog({ settings: s, voice, onChange, onClose }: SettingsProps) {
   const ref = useDialog(onClose);
+  const phone = isPhoneDevice();
+  const asr = asrFor(s, phone);
   const select = <K extends keyof Settings>(
     key: K,
     label: string,
     options: [Settings[K] & string, string][],
     hint?: string,
+    value?: string,
   ) => (
     <label class="form-row">
       <span>
         {label}
-        {hint && <small>{hint}</small>}
+        {hint && <small>{touchText(hint)}</small>}
       </span>
       <select
-        value={s[key] as string}
+        value={value ?? (s[key] as string)}
         onChange={(e) => onChange({ [key]: (e.target as HTMLSelectElement).value } as Partial<Settings>)}
       >
         {options.map(([v, l]) => (
@@ -375,7 +381,7 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
     <label class="form-row">
       <span>
         {label}
-        {hint && <small>{hint}</small>}
+        {hint && <small>{touchText(hint)}</small>}
       </span>
       <input
         type="checkbox"
@@ -400,7 +406,9 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
         {toggle(
           'voice',
           'Voice input (push-to-talk)',
-          'Downloads a speech model on first use (about 75–150 MB), then works offline.',
+          phone && asr === 'whisper-tiny'
+            ? 'Downloads a speech model on first use (about 41 MB), then works offline.'
+            : 'Downloads a speech model on first use (41 to 206 MB, depending on the model and your browser), then works offline.',
         )}
         {select(
           'asr',
@@ -410,28 +418,33 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
             ['whisper-tiny', 'Whisper tiny (works without WebGPU)'],
             ['webspeech', 'Browser speech API (may use a cloud service)'],
           ],
-          s.asr === 'webspeech'
+          asr === 'webspeech'
             ? 'Warning: in some browsers this sends your audio to a cloud service.'
-            : s.asr === 'whisper-base' && voice.fellBack
+            : asr === 'whisper-base' && voice.fellBack
               ? webGpuHint(voice.fellBack, navigator.userAgent, voice.model)
               : 'Runs entirely on your machine. Without WebGPU it runs on the processor (base on fast machines, else tiny).',
+          asr,
         )}
-        <div class="form-row">
-          <span>
-            Push-to-talk key<small>Click, then press the key you want.</small>
-          </span>
-          <input
-            type="text"
-            readOnly
-            value={s.pttKey}
-            aria-label="Push-to-talk key"
-            style="width:110px;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 8px"
-            onKeyDown={(e) => {
-              e.preventDefault();
-              if (e.code !== 'Tab' && e.code !== 'Enter' && e.code !== 'Escape') onChange({ pttKey: e.code });
-            }}
-          />
-        </div>
+        {!phone && (
+          <div class="form-row">
+            <span>
+              Push-to-talk key
+              <small>{touchText('Click, then press the key you want.')}</small>
+            </span>
+            <input
+              type="text"
+              readOnly
+              value={s.pttKey}
+              aria-label="Push-to-talk key"
+              style="width:110px;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 8px"
+              onKeyDown={(e) => {
+                e.preventDefault();
+                if (e.code !== 'Tab' && e.code !== 'Enter' && e.code !== 'Escape')
+                  onChange({ pttKey: e.code });
+              }}
+            />
+          </div>
+        )}
         <MicTest />
         {voice.status !== 'off' && (
           <p class="dim" style="font-size:12px">
@@ -442,7 +455,7 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
 
         <h2>Pilot voices</h2>
         {select('tts', 'Pilot speech', [
-          ['piper', 'Piper voices (downloads about 60 MB per voice)'],
+          ['piper', 'Piper voices (one download, about 77 MB)'],
           ['system', 'Browser voices (no download)'],
           ['off', 'Off (text only)'],
         ])}
@@ -510,7 +523,8 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
         ])}
         <label class="form-row">
           <span>
-            Readback error rate<small>Professional mode: how often a pilot reads back a wrong value.</small>
+            Readback error rate
+            <small>Professional mode: how often a pilot reads back a wrong value.</small>
           </span>
           <span>
             <input
@@ -532,7 +546,8 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
         </label>
         <label class="form-row">
           <span>
-            Free play traffic<small>Arrivals per hour (takes effect on the next start).</small>
+            Free play traffic
+            <small>Arrivals per hour (takes effect on the next start).</small>
           </span>
           <input
             type="number"
@@ -957,7 +972,7 @@ export function TutorialCard({ session, onInsert }: { session: Session; onInsert
           Step {session.lessonStep + 1} of {lesson.steps.length}
         </span>
       </div>
-      <div>{step.text}</div>
+      <div>{touchText(step.text)}</div>
       {step.say && (
         <>
           <div class="say">{step.say}</div>
@@ -972,8 +987,8 @@ export function TutorialCard({ session, onInsert }: { session: Session; onInsert
         </>
       )}
       <div class="dim" style="font-size:11.5px">
-        {step.say ? 'Send it (Enter), then watch the aircraft. ' : ''}The next step appears by itself once
-        it's done.
+        {touchText(step.say ? 'Send it (Enter), then watch the aircraft. ' : '')}The next step appears by
+        itself once it's done.
       </div>
     </div>
   );
@@ -1041,8 +1056,8 @@ export function HelpCard({ session, onInsert }: { session: Session; onInsert: (t
       <div class="help">
         <b>Command help</b>
         <span class="dim">
-          Click an aircraft or a strip to see example phrases. Aircraft marked “calling” are waiting for you
-          to answer.
+          {touchText('Click an aircraft or a strip to see example phrases.')} Aircraft marked “calling” are
+          waiting for you to answer.
         </span>
       </div>
     );

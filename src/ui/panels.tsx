@@ -8,6 +8,7 @@ import type { ParseResult } from '../phraseology/parser';
 import type { VoiceState } from '../speech/voice';
 import { sounds } from '../sound/sounds';
 import { hhmmss } from './hooks';
+import { touchText } from './touchText';
 
 const EXAMPLE_CS = AIRPORT.airlines.some((a) => a.icao === 'KLM')
   ? 'KLM1426'
@@ -134,7 +135,7 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
         <button
           type="button"
           class="btn mono"
-          aria-label={`Simulation speed ${session.speed} times. Click to change.`}
+          aria-label={touchText(`Simulation speed ${session.speed} times. Click to change.`)}
           onClick={() => session.setSpeed(speeds[(speeds.indexOf(session.speed) + 1) % speeds.length]!)}
         >
           {session.speed}×
@@ -281,7 +282,7 @@ export function Strips({ session }: { session: Session }) {
         <span>ARRIVAL SEQUENCE</span>
         <span>RWY {AIRPORT.config.landing}</span>
       </div>
-      <div class="strips" title="Drag to reorder, or focus a strip and press Alt+Up / Alt+Down">
+      <div class="strips" title={touchText('Drag to reorder, or focus a strip and press Alt+Up / Alt+Down')}>
         {sorted.map((ac, i) => strip(ac, i + 1))}
         {!sorted.length && (
           <span class="dim" style="padding:4px 6px">
@@ -545,7 +546,7 @@ export function PttBar({
       <button
         type="button"
         class={micClass}
-        aria-label={voice.status === 'off' ? 'Enable voice input' : 'Push to talk (hold Space)'}
+        aria-label={touchText(voice.status === 'off' ? 'Enable voice input' : 'Push to talk (hold Space)')}
         aria-pressed={voice.status === 'recording'}
         onPointerDown={(e) => {
           if (voice.status === 'off' || voice.status === 'error') return onEnableVoice();
@@ -602,12 +603,14 @@ export function PttBar({
             </span>
           )}
           <span>
-            {voice.message ??
-              (voice.status === 'off'
-                ? 'click the mic to enable voice · press Enter to type'
-                : voice.status === 'ready'
-                  ? 'hold Space to talk · press Enter to type'
-                  : '')}
+            {touchText(
+              voice.message ??
+                (voice.status === 'off'
+                  ? 'click the mic to enable voice · press Enter to type'
+                  : voice.status === 'ready'
+                    ? 'hold Space to talk · press Enter to type'
+                    : ''),
+            )}
           </span>
         </div>
         {live ? (
@@ -637,7 +640,9 @@ export function PttBar({
                     ? `runway ${AIRPORT.config.departure}, line up and wait`
                     : `runway ${AIRPORT.config.landing}, cleared to land`
               }`}
-              aria-label="Type a transmission and press Enter to send. Up and Down recall earlier ones."
+              aria-label={touchText(
+                'Type a transmission and press Enter to send. Up and Down recall earlier ones.',
+              )}
               autocomplete="off"
               spellcheck={false}
             />

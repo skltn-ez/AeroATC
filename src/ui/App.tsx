@@ -9,6 +9,7 @@ import { Tts } from '../speech/tts';
 import { webGpuHint } from '../speech/voice';
 import { sounds } from '../sound/sounds';
 import { VoiceInput } from '../speech/voiceInput';
+import { asrFor } from '../speech/models';
 import { useSession } from './hooks';
 import { Learn } from './learn';
 import { Debrief, HelpCard, Menu, SettingsDialog, TutorialCard, type Progress } from './overlays';
@@ -17,6 +18,7 @@ import { RealisticChrome, RealisticDcb, RealisticLog } from './realistic';
 import { ScopeView } from './ScopeView';
 import { TowerView } from './TowerView';
 import { asrPrompt } from '../speech/prompt';
+import { isPhoneDevice } from './phone';
 
 export const APP_NAME = 'AeroATC';
 const RANGES = [40, 60, 20];
@@ -73,6 +75,7 @@ export function App() {
 
   const patch = (p: Partial<Settings>) => {
     const next = { ...settingsRef.current, ...p };
+    if (p.asr !== undefined) next.asrChosen = true;
     setSettings(next);
     save('settings', next);
     if (session) session.settings = next;
@@ -386,7 +389,7 @@ function Game(p: GameProps) {
   const realTower = settings.display === 'realistic' && tower;
   // once per browser: Whisper base could not run, and how to turn on WebGPU
   const [gpuHintSeen, setGpuHintSeen] = useState(() => load('hints', { webgpu: false }).webgpu);
-  const fellBack = settings.asr === 'whisper-base' ? p.voice.state.fellBack : undefined;
+  const fellBack = asrFor(settings, isPhoneDevice()) === 'whisper-base' ? p.voice.state.fellBack : undefined;
   const replay =
     settings.tts === 'off'
       ? undefined

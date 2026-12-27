@@ -21,6 +21,7 @@ import type { VoiceInput } from '../speech/voiceInput';
 import { GroundGame } from './GroundGame';
 import { groundInfoAt, type GroundInfo } from './groundInfo';
 import { examplePlanes, formatRoute, routeInfo } from './groundRoute';
+import { touchText } from './touchText';
 import contextData from '../../data/ground/VNKT-context.json';
 import './groundmappage.css';
 
@@ -493,7 +494,9 @@ function MapViewer({
           <section class="ground-start">
             <h2>Play Kathmandu Ground</h2>
             <p class="dim ground-note">
-              Guide arrivals to their stands and departures to the runway hold, by voice or clicks.
+              {touchText(
+                'Guide arrivals to their stands and departures to the runway hold, by voice or clicks.',
+              )}
             </p>
             <div class="ground-mode-cards">
               <button type="button" class="ground-mode-btn" onClick={() => onPlay('beginner')}>
