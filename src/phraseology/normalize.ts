@@ -137,6 +137,8 @@ const WORD_FIX: Record<string, string> = {
 
 /** Multi-word fixes applied to the cleaned string before tokenising. */
 const PHRASE_FIX: [RegExp, string][] = [
+  // Whisper on "cleared ILS approach", heard in tests with several voices
+  [/\bclear(?:ed)? (?:dials|day ils|ils)\b/g, 'cleared ils'],
   [/\bskip\s+hol\b/g, 'schiphol'],
   [/\bskiphol\b/g, 'schiphol'],
   [/\bx[- ]ray\b/g, 'xray'],

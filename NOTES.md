@@ -2,7 +2,9 @@
 
 Findings kept for later: tried and measured, not built.
 
-## Faster Whisper base: a shorter audio window (2026-11-20, parked)
+## Faster Whisper base: a shorter audio window (2026-11-20; built 2026-12-27)
+
+Built without hosting a model: the game edits the encoder in memory after downloading it (`src/speech/encoderWindow.ts`). What follows is the original note.
 
 Whisper pads every recording to 30 s. On a laptop CPU (8 cores, 4 threads) about 1.05 s of Whisper base's 1.6 s per command goes into the encoder reading that mostly empty window; the words themselves take about 0.6 s.
 

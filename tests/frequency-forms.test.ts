@@ -41,6 +41,14 @@ describe('frequency forms (Whisper artefacts)', () => {
     expectHandoff('KLM1234, contact skip hol tower 118.280');
   });
 
+  test.each(['Clear dials approach', 'Clear ILS approach', 'cleared ILS approach'])(
+    '%s is the ILS clearance',
+    (said) => {
+      const r = parse(`KLM1234, turn right heading 155. ${said} runway 18R.`, EHAM_CTX);
+      expect(r.commands.map((c) => c.type)).toEqual(['heading', 'ils']);
+    },
+  );
+
   test('numbers that are not a frequency are left alone', () => {
     const r = parse('KLM1234, fly heading 120, reduce speed 180', EHAM_CTX);
     expect(r.commands.map((c) => c.type)).toEqual(['heading', 'speed']);
