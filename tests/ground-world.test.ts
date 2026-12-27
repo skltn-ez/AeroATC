@@ -511,3 +511,55 @@ test('every runway hold that can depart also has a line-up path', () => {
     }
   }
 });
+
+interface Plan {
+  path: P2[];
+  exitId: string;
+}
+const planFor = (world: GroundWorld, type: string, stand: string): Plan =>
+  (world as unknown as { landingPlan(type: string, stand: string): Plan }).landingPlan(type, stand);
+
+test('Domestic arrivals exit at B, with a way over B and H to every stand', () => {
+  const world = freshWorld(1);
+  for (const id of ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7']) {
+    const { path, exitId } = planFor(world, 'AT72', id);
+    expect(exitId, id).toBe('B');
+    const end = path[path.length - 1]!;
+    const before = path[path.length - 2]!;
+    const headingDeg = ((Math.atan2(end.x - before.x, before.z - end.z) * 180) / Math.PI + 360) % 360;
+    const way = taxiRoute(
+      map,
+      { pos: end, headingDeg },
+      { to: { kind: 'stand', id }, via: [] },
+      VNKT.runways,
+    );
+    expect(way.ok && way.names, id).toEqual(['B', 'H']);
+  }
+});
+
+test('International arrivals keep their exits', () => {
+  const world = freshWorld(1);
+  for (let n = 1; n <= 11; n++) {
+    expect(planFor(world, 'AT72', String(n)).exitId, `AT72 ${n}`).toBe('D');
+    expect(planFor(world, 'A320', String(n)).exitId, `A320 ${n}`).toBe(n === 5 ? 'B' : 'C');
+  }
+});
+
+test('an ATR for D2 waits at B, then taxis in and frees the runway', () => {
+  const world = freshWorld(2);
+  world.final.push({ callsign: 'BHA555', type: 'AT72', eta: 100, stand: 'D2' });
+  const find = () => world.sim.aircraft.find((a) => a.callsign === 'BHA555');
+  runUntilWorld(world, () => find()?.waiting === 'clearance', 6000);
+  expect(find()!.waiting).toBe('clearance');
+  expect(distToRef(find()!.pos, 'B')).toBeLessThan(5);
+  expect(distToRef(find()!.pos, 'F')).toBeGreaterThan(30);
+  expect(world.command('BHA555', { type: 'taxi', to: { kind: 'stand', id: 'D2' }, via: ['B', 'H'] })).toEqual(
+    {
+      ok: true,
+    },
+  );
+  const events = runUntilWorld(world, (ev) => ev.some((e) => e.type === 'parked'), 8000);
+  expect(events.some((e) => e.type === 'runwayVacated')).toBe(true);
+  expect(find()!.stand).toBe('D2');
+  expect(find()!.phase).toBe('parked');
+});

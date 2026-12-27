@@ -31,7 +31,7 @@ Playable from the menu (Ground, Kathmandu Ground), Beginner without a time limit
 The puzzle is that F, P and H are one lane used both ways. Things worth knowing before changing the simulation:
 
 - A landed aircraft stops 34 m before F's centreline, so others can pass while its tail is still over the hold line. It leaves
-  by the first exit from which its stand can be reached.
+  by the first exit from which its stand can be reached; for a Domestic stand that is always B, by its northern branch onto H.
 - An aircraft pushing back owns its path until it is done and never counts as head-on.
 - `findWay` is the one place that knows how an aircraft leaves its stand; hints and the drawn route use it too.
 
