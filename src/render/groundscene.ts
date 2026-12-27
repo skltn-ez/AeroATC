@@ -9,6 +9,8 @@ import type { P2, LatLon } from '../core/ground/graph';
 import { detailAt, paintedHold, toRunway, type MapFrame } from './groundmap';
 import { junctionFillets } from './fillets';
 import { at, runwayFrame, runwayMarkings } from './tower3d/ground';
+import { UI_FONT } from './font';
+import type { GroundMapPalette } from './groundPalette';
 
 /** Surrounding land and buildings (data/ground/VNKT-context.json), half-metre steps on the ground plane. */
 export interface GroundContext {
@@ -211,7 +213,7 @@ interface ClosedCross {
   p: Rxy;
 }
 
-const FONT = '"Atkinson Hyperlegible Mono Variable", ui-monospace, monospace';
+// font comes from the caller's palette use: UI_FONT
 
 function headingDirRad(headingDeg: number): { x: number; z: number } {
   const h = (headingDeg * Math.PI) / 180;
@@ -460,7 +462,7 @@ export class GroundScenery {
     for (const h of map.holds) this.holds.push({ ...paintedHold(ap, map, h), kind: h.kind });
   }
 
-  draw(g: CanvasRenderingContext2D, f: MapFrame, dpr: number): void {
+  draw(g: CanvasRenderingContext2D, f: MapFrame, dpr: number, pal: GroundMapPalette): void {
     const w = f.w;
     const h = f.h;
     const scale = f.scale * dpr;
@@ -471,19 +473,19 @@ export class GroundScenery {
 
     g.save();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = '#070b12';
+    g.fillStyle = pal.bg;
     g.fillRect(0, 0, w, h);
 
     g.setTransform(scale, 0, 0, scale, tx, ty);
 
     // 2. green, trees, water, rivers
-    g.fillStyle = '#0b1615';
+    g.fillStyle = pal.grass;
     g.fill(this.green);
-    g.fillStyle = '#0c1b17';
+    g.fillStyle = pal.tree;
     g.fill(this.trees);
-    g.fillStyle = '#0c2036';
+    g.fillStyle = pal.water;
     g.fill(this.water);
-    g.strokeStyle = '#0c2036';
+    g.strokeStyle = pal.river;
     g.lineWidth = 8;
     g.lineCap = 'round';
     g.lineJoin = 'round';
@@ -491,7 +493,7 @@ export class GroundScenery {
 
     // 3. roads
     // from far the city is only a texture: keep it quiet
-    g.strokeStyle = detail === 'far' ? '#10161f' : '#151d29';
+    g.strokeStyle = detail === 'far' ? pal.roadFar : pal.road;
     g.lineCap = 'round';
     g.lineJoin = 'round';
     for (const road of this.roads) {
@@ -501,8 +503,8 @@ export class GroundScenery {
 
     // 4. city buildings, only the tiles in view
     const [hw, hh] = [w / 2 / f.scale, h / 2 / f.scale];
-    g.fillStyle = detail === 'far' ? '#0d131c' : '#131a26';
-    g.strokeStyle = '#1d2736';
+    g.fillStyle = detail === 'far' ? pal.cityBuildingFar : pal.cityBuilding;
+    g.strokeStyle = pal.cityEdge;
     g.lineWidth = px(0.7);
     for (const t of this.city) {
       if (t.x1 < f.cx - hw || t.x0 > f.cx + hw || t.y1 < f.cy - hh || t.y0 > f.cy + hh) continue;
@@ -512,18 +514,18 @@ export class GroundScenery {
 
     // 5. airport ground inside boundary
     g.save();
-    g.fillStyle = '#101a16';
+    g.fillStyle = pal.airportGround;
     g.fill(this.boundary);
     g.clip(this.boundary);
-    g.fillStyle = '#14221c';
+    g.fillStyle = pal.grassAirport;
     g.fill(this.green);
     g.restore();
-    g.strokeStyle = '#2c3a4c';
+    g.strokeStyle = pal.boundary;
     g.lineWidth = px(1.2);
     g.lineCap = 'round';
     g.lineJoin = 'round';
     g.stroke(this.boundary);
-    g.strokeStyle = '#243041';
+    g.strokeStyle = pal.fence;
     g.lineWidth = px(0.8);
     if (f.scale >= 0.6) g.setLineDash([4, 3]);
     else g.setLineDash([]);
@@ -531,7 +533,7 @@ export class GroundScenery {
     g.setLineDash([]);
 
     // 6. shoulders
-    g.strokeStyle = '#161f27';
+    g.strokeStyle = pal.shoulder;
     g.lineCap = 'round';
     g.lineJoin = 'round';
     for (const t of this.openTaxi) {
@@ -546,9 +548,9 @@ export class GroundScenery {
     g.lineCap = 'round';
 
     // 7. pavement: first every edge, then every surface, so that no edge shows where two surfaces meet
-    const [taxiGrey, apronGrey] = ['#3b4754', '#2d3845'];
+    const [taxiGrey, apronGrey] = [pal.taxiFill, pal.apronFill];
     g.setLineDash([]);
-    g.strokeStyle = '#566473';
+    g.strokeStyle = pal.taxiEdge;
     g.lineWidth = 6 + px(2);
     g.stroke(this.aprons);
     for (const t of this.openTaxi) {
@@ -580,7 +582,7 @@ export class GroundScenery {
     if (f.scale >= 0.9) {
       g.save();
       g.clip(this.aprons);
-      g.strokeStyle = '#36424f';
+      g.strokeStyle = pal.apronGrid;
       g.lineWidth = px(0.5);
       g.stroke(this.apronGrid);
       g.restore();
@@ -590,12 +592,12 @@ export class GroundScenery {
     for (const t of this.worksTaxi) {
       g.setLineDash([]);
       g.lineCap = 'butt';
-      g.strokeStyle = '#e0a03a';
+      g.strokeStyle = pal.worksEdge;
       g.lineWidth = t.w + px(3);
       g.setLineDash([px(6), px(4)]);
       g.stroke(t.path);
       g.setLineDash([]);
-      g.strokeStyle = '#2a2618';
+      g.strokeStyle = pal.worksFill;
       g.lineWidth = t.w;
       g.stroke(t.path);
       g.lineCap = 'round';
@@ -603,7 +605,7 @@ export class GroundScenery {
     // closed taxiways
     for (const t of this.closedTaxi) {
       g.setLineDash([]);
-      g.strokeStyle = '#1d2128';
+      g.strokeStyle = pal.closedFill;
       g.lineWidth = t.w;
       g.stroke(t.path);
     }
@@ -611,7 +613,7 @@ export class GroundScenery {
 
     // closed crosses (scaled)
     if (this.closedCrosses.length > 0) {
-      g.strokeStyle = '#ff8a80';
+      g.strokeStyle = pal.closedCross;
       g.lineWidth = Math.max(px(1.5), 0.3);
       const s = Math.max(px(3), 2.5);
       g.beginPath();
@@ -626,18 +628,18 @@ export class GroundScenery {
 
     // runway
     g.lineCap = 'butt';
-    g.strokeStyle = taxiGrey;
+    g.strokeStyle = pal.runwayFill;
     g.lineWidth = this.runwayPavementW;
     g.stroke(this.runwayLine);
     g.lineCap = 'round';
-    g.fillStyle = '#cfd8e3';
+    g.fillStyle = pal.runwayMarking;
     g.globalAlpha = 0.85;
     g.fill(this.markings);
     g.fill(this.runwayLines);
     g.globalAlpha = 1;
 
     // runway numbers
-    g.fillStyle = '#cfd8e3';
+    g.fillStyle = pal.runwayMarking;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     const landingHdg = this.ap.runways.find((r) => r.id === this.ap.config.landing)?.heading ?? 0;
@@ -649,7 +651,7 @@ export class GroundScenery {
         g.translate(at.x, at.y);
         g.rotate(angle);
         g.scale(0.65, 1);
-        g.font = `700 9px ${FONT}`;
+        g.font = `700 9px ${UI_FONT}`;
         g.fillText(text, 0, 0);
         g.restore();
       };
@@ -658,18 +660,18 @@ export class GroundScenery {
     }
 
     // 9. airport buildings shadow + buildings
-    g.fillStyle = '#05080d';
+    g.fillStyle = pal.buildingShadow;
     g.globalAlpha = 0.6;
     g.fill(this.airportBuildingsShadow);
     g.globalAlpha = 1;
-    g.fillStyle = '#263145';
+    g.fillStyle = pal.airportBuilding;
     g.fill(this.airportBuildings);
-    g.strokeStyle = '#3a4a63';
+    g.strokeStyle = pal.airportBuildingEdge;
     g.lineWidth = px(1);
     g.stroke(this.airportBuildings);
-    g.fillStyle = '#33425c';
+    g.fillStyle = pal.terminal;
     g.fill(this.terminals);
-    g.strokeStyle = '#56688a';
+    g.strokeStyle = pal.terminalEdge;
     g.lineWidth = px(1.2);
     g.stroke(this.terminals);
 
@@ -678,10 +680,10 @@ export class GroundScenery {
       g.lineCap = 'round';
       g.lineJoin = 'round';
       g.setLineDash([]);
-      g.strokeStyle = '#4b5668';
+      g.strokeStyle = pal.standLineUnused;
       g.lineWidth = Math.max(px(0.9), 0.3);
       g.stroke(this.standLinesUnused);
-      g.strokeStyle = '#b8962e';
+      g.strokeStyle = pal.standLine;
       g.lineWidth = Math.max(px(0.9), 0.3);
       g.stroke(this.standLines);
       // taxi centrelines for open taxiways
@@ -694,17 +696,17 @@ export class GroundScenery {
 
     // 11. stands
     if (detail === 'near') {
-      this.drawStands(g, px);
+      this.drawStands(g, px, pal);
     }
 
     // 12. holds
-    this.drawHolds(g, f, px);
+    this.drawHolds(g, f, px, pal);
 
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.restore();
   }
 
-  private drawStands(g: CanvasRenderingContext2D, px: (n: number) => number): void {
+  private drawStands(g: CanvasRenderingContext2D, px: (n: number) => number, pal: GroundMapPalette): void {
     for (const s of this.stands) {
       if (s.unused) continue;
       const stopR = rw(this.ap, s.stop);
@@ -720,7 +722,7 @@ export class GroundScenery {
       const ny = ux;
 
       // stop bar 5m wide across lead-in line
-      g.strokeStyle = '#d6c46a';
+      g.strokeStyle = pal.standStop;
       g.lineWidth = Math.max(px(1), 0.4);
       g.beginPath();
       g.moveTo(stopR.x + nx * 2.5, stopR.y + ny * 2.5);
@@ -767,7 +769,7 @@ export class GroundScenery {
           y: cur.y + ((next.y - cur.y) * t2) / (d2 || 1),
         });
       }
-      g.strokeStyle = '#7a4a4a';
+      g.strokeStyle = pal.standBox;
       g.lineWidth = px(1);
       g.beginPath();
       chamfered.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
@@ -776,7 +778,12 @@ export class GroundScenery {
     }
   }
 
-  private drawHolds(g: CanvasRenderingContext2D, f: MapFrame, px: (n: number) => number): void {
+  private drawHolds(
+    g: CanvasRenderingContext2D,
+    f: MapFrame,
+    px: (n: number) => number,
+    pal: GroundMapPalette,
+  ): void {
     for (const h of this.holds) {
       if (h.kind === 'intermediate' && detailAt(f.scale) === 'far') continue;
       const a = rw(this.ap, h.a);
@@ -788,11 +795,11 @@ export class GroundScenery {
         g.moveTo(a.x, a.y);
         g.lineTo(b.x, b.y);
         if (h.kind === 'runway') {
-          g.strokeStyle = '#ff6b6b';
+          g.strokeStyle = pal.holdRunway;
           g.lineWidth = px(3);
           g.setLineDash([]);
         } else {
-          g.strokeStyle = '#f2c94c';
+          g.strokeStyle = pal.holdIntermediate;
           g.lineWidth = px(2);
           g.setLineDash([px(5), px(4)]);
         }
@@ -829,7 +836,7 @@ export class GroundScenery {
         const x2 = b.x + nx * off;
         const y2 = b.y + ny * off;
         g.save();
-        g.strokeStyle = '#f2c94c';
+        g.strokeStyle = pal.holdIntermediate;
         g.lineWidth = 0.3;
         if (isRunwaySide) g.setLineDash([0.9, 0.9]);
         else g.setLineDash([]);
@@ -842,7 +849,7 @@ export class GroundScenery {
       // red bar 0.8m wide beside them on the taxiway side
       const barCentre = -1.05 - 0.4; // 0.8m wide bar, its inner edge at -1.05
       g.save();
-      g.strokeStyle = '#ff6b6b';
+      g.strokeStyle = pal.holdRunway;
       g.lineWidth = 0.8;
       g.setLineDash([]);
       g.beginPath();

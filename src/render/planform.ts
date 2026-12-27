@@ -45,6 +45,8 @@ export function drawPlane(
   headingPxRad: number,
   type: string,
   colour: string,
+  outlineColour: string,
+  detailColour: string,
 ): void {
   const { len } = sizeFor(type);
   const { outline, detail } = pathsFor(type);
@@ -57,14 +59,14 @@ export function drawPlane(
   g.translate(-len / 2, 0);
   g.lineJoin = 'round';
   g.fillStyle = colour;
-  g.strokeStyle = '#07090d';
+  g.strokeStyle = outlineColour;
   g.lineWidth = 1.2 / scale;
   // the dark edge first, so that it doesn't eat into thin wings
   g.stroke(outline);
   g.fill(outline);
   if (len * scale >= 45) {
     g.lineWidth = Math.min(0.8, len * scale * 0.008) / scale;
-    g.strokeStyle = 'rgba(7,9,13,0.75)';
+    g.strokeStyle = detailColour;
     g.stroke(detail);
   }
   g.restore();

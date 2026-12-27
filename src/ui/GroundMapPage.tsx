@@ -18,6 +18,8 @@ import {
 } from '../render/groundmap';
 import { MapGesture } from '../render/gesture';
 import { GroundScenery, type GroundContext } from '../render/groundscene';
+import { GROUND } from '../render/groundPalette';
+import { activeTheme, onThemeChange } from './themes';
 import type { Tts } from '../speech/tts';
 import type { VoiceInput } from '../speech/voiceInput';
 import { GroundGame } from './GroundGame';
@@ -165,6 +167,15 @@ function MapViewer({
   /** What the pointer is on, and where to write it. */
   const [info, setInfo] = useState<{ x: number; y: number; what: GroundInfo } | null>(null);
   const [frameTick, bump] = useState(0);
+  const [theme, setTheme] = useState(activeTheme());
+  useEffect(
+    () =>
+      onThemeChange(() => {
+        setTheme(activeTheme());
+        bump((n) => n + 1);
+      }),
+    [],
+  );
 
   const route = useMemo(() => routeInfo(MAP, from, to, toStand), [from, to, toStand]);
   const routeText = formatRoute(route);
@@ -219,6 +230,7 @@ function MapViewer({
     const frame = frameRef.current;
     if (!canvas || !frame) return;
     if (!viewRef.current) viewRef.current = new GroundMapView(canvas);
+    const pal = GROUND[theme].map;
     viewRef.current.draw({
       ap: AP,
       map: MAP,
@@ -229,14 +241,15 @@ function MapViewer({
       highlight,
       scenery: SCENERY,
       planes: showPlanes ? EXAMPLE_PLANES : undefined,
+      palette: pal,
+      theme,
     });
-  }, [frameTick, from, to, route, highlight, showPlanes]);
+  }, [frameTick, from, to, route, highlight, showPlanes, theme]);
 
-  // next task: the map canvas still uses Atkinson until the next task
   // The map font may arrive after the first drawing: draw once more then.
   useEffect(() => {
     let live = true;
-    void document.fonts.load('11px "Atkinson Hyperlegible Mono Variable"').finally(() => {
+    void document.fonts.load('11px "Inter Variable"').finally(() => {
       viewRef.current = null;
       if (live) bump((n) => n + 1);
     });
@@ -244,7 +257,6 @@ function MapViewer({
       live = false;
     };
   }, []);
-  // end next task
 
   // Resize observer.
   useEffect(() => {
@@ -632,43 +644,60 @@ function MapViewer({
 
           <section>
             <h2>Key</h2>
-            {/* next task: these swatches show the map canvas colours */}
             <ul class="ground-key">
               <li>
                 <span
                   class="key-swatch"
                   aria-hidden="true"
-                  style="background:#3a4450;border:1px solid #55616e"
+                  style={`background:${GROUND[theme].map.taxiFill};border:1px solid ${GROUND[theme].map.taxiEdge}`}
                 ></span>
                 Runway and taxiways
-              </li>
-              <li>
-                <span class="key-swatch key-runway-hold" aria-hidden="true"></span>Runway hold (red bar)
               </li>
               <li>
                 <span
                   class="key-swatch"
                   aria-hidden="true"
-                  style="background:repeating-linear-gradient(90deg,#f2c94c 0,#f2c94c 3px,#3a4450 3px,#3a4450 6px);border:1px solid #8a7a3a"
+                  style={`border-top:3px solid ${GROUND[theme].map.holdRunway}`}
+                ></span>
+                Runway hold (red bar)
+              </li>
+              <li>
+                <span
+                  class="key-swatch"
+                  aria-hidden="true"
+                  style={`background:repeating-linear-gradient(90deg,${GROUND[theme].map.holdIntermediate} 0,${GROUND[theme].map.holdIntermediate} 3px,${GROUND[theme].map.taxiFill} 3px,${GROUND[theme].map.taxiFill} 6px);border:1px solid ${GROUND[theme].map.holdIntermediate}`}
                 ></span>
                 Painted hold line, seen when zoomed in
               </li>
               <li>
-                <span class="key-swatch key-intermediate-hold" aria-hidden="true"></span>Intermediate hold
-                (dashed yellow): a waiting place, not the runway
+                <span
+                  class="key-swatch"
+                  aria-hidden="true"
+                  style={`border-top:2px dashed ${GROUND[theme].map.holdIntermediate}`}
+                ></span>
+                Intermediate hold (dashed yellow): a waiting place, not the runway
               </li>
               {MAP.json.taxiways.some((t) => t.status === 'closed') && (
                 <li>
-                  <span class="key-swatch key-closed" aria-hidden="true"></span>Closed (red crosses)
+                  <span
+                    class="key-swatch"
+                    aria-hidden="true"
+                    style={`border-top:2px solid ${GROUND[theme].map.closedCross}`}
+                  ></span>
+                  Closed (red crosses)
                 </li>
               )}
               {MAP.json.taxiways.some((t) => t.status === 'works') && (
                 <li>
-                  <span class="key-swatch key-works" aria-hidden="true"></span>Under construction
+                  <span
+                    class="key-swatch"
+                    aria-hidden="true"
+                    style={`border-top:2px dashed ${GROUND[theme].map.worksEdge}`}
+                  ></span>
+                  Under construction
                 </li>
               )}
             </ul>
-            {/* end next task */}
           </section>
 
           <section>

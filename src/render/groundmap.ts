@@ -7,6 +7,8 @@ import { standSize, type GroundMap } from '../core/ground/map';
 import type { P2, LatLon } from '../core/ground/graph';
 import type { GroundScenery } from './groundscene';
 import { drawPlane } from './planform';
+import { UI_FONT } from './font';
+import type { GroundMapPalette } from './groundPalette';
 
 export interface MapFrame {
   w: number;
@@ -31,6 +33,10 @@ export interface GroundMapScene {
   scenery?: GroundScenery;
   /** Example aircraft, drawn at true scale (nose position). */
   planes?: { p: P2 /* nose */; headingDeg: number; type: string }[];
+  /** Colours for the active theme. */
+  palette: GroundMapPalette;
+  /** Theme name, so the cache redraws when it changes. */
+  theme: string;
 }
 
 function landing(ap: Pick<Airport, 'config' | 'runways'>) {
@@ -397,7 +403,7 @@ function drawArrowHead(g: CanvasRenderingContext2D, x: number, y: number, angle:
   g.fill();
 }
 
-const FONT = '"Atkinson Hyperlegible Mono Variable", ui-monospace, monospace';
+// font is UI_FONT from ./font
 
 /** Draws the ground map into a canvas; cached and redrawn only when the scene changes. */
 export class GroundMapView {
@@ -431,14 +437,16 @@ export class GroundMapView {
       ap: scene.ap.icao,
       planes: scene.planes?.map((p) => [p.p.x, p.p.z, p.headingDeg, p.type]) ?? null,
       scenery: !!scene.scenery,
+      theme: scene.theme,
     });
     if (key === this.lastKey) return;
     this.lastKey = key;
 
+    const pal = scene.palette;
     const g = c.getContext('2d')!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
-    g.fillStyle = '#070b12';
+    g.fillStyle = pal.bg;
     g.fillRect(0, 0, w, h);
 
     const ap = scene.ap;
@@ -447,7 +455,7 @@ export class GroundMapView {
     const p2 = (p: P2) => toPx(ap, f, p);
 
     if (scene.scenery) {
-      scene.scenery.draw(g, f, dpr);
+      scene.scenery.draw(g, f, dpr, pal);
     }
 
     // runway end labels "02" and "20" just outside its two ends
@@ -459,8 +467,8 @@ export class GroundMapView {
         const a = pts[0]!;
         const b = pts[pts.length - 1]!;
         const ang = Math.atan2(b.y - a.y, b.x - a.x);
-        g.fillStyle = '#c7d0de';
-        g.font = `bold 12px ${FONT}`;
+        g.fillStyle = pal.labelText;
+        g.font = `bold 12px ${UI_FONT}`;
         g.textAlign = 'center';
         g.textBaseline = 'middle';
         const off = 18;
@@ -474,7 +482,7 @@ export class GroundMapView {
     if (scene.highlight) {
       g.save();
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.strokeStyle = 'rgba(92, 200, 255, 0.4)';
+      g.strokeStyle = pal.highlight;
       g.lineWidth = Math.max(4, 10 * f.scale);
       g.lineCap = 'round';
       g.lineJoin = 'round';
@@ -496,7 +504,7 @@ export class GroundMapView {
         const hrad = (pl.headingDeg * Math.PI) / 180;
         const d = toRunway(ap, { x: pl.p.x + Math.sin(hrad) * 10, z: pl.p.z - Math.cos(hrad) * 10 });
         const ang = Math.atan2(d.y - r.y, d.x - r.x);
-        drawPlane(g, f, at, ang, pl.type, '#e8b93c');
+        drawPlane(g, f, at, ang, pl.type, pal.planeExample, pal.planeOutline, pal.planeDetail);
       }
       g.restore();
     }
@@ -506,7 +514,7 @@ export class GroundMapView {
       g.save();
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const pts = scene.route.map(p2);
-      g.strokeStyle = '#5cc8ff';
+      g.strokeStyle = pal.route;
       g.lineWidth = 4;
       g.lineCap = 'round';
       g.lineJoin = 'round';
@@ -516,7 +524,7 @@ export class GroundMapView {
       const a = pts[pts.length - 2]!;
       const b = pts[pts.length - 1]!;
       const ang = Math.atan2(b.y - a.y, b.x - a.x);
-      g.fillStyle = '#5cc8ff';
+      g.fillStyle = pal.routeArrow;
       drawArrowHead(g, b.x, b.y, ang, 10);
       g.restore();
     }
@@ -537,6 +545,7 @@ export class GroundMapView {
     const f = scene.frame;
     const p2 = (p: P2) => toPx(ap, f, p);
     const ll = (pt: LatLon) => toPx(ap, f, llToGround(ap, pt));
+    const pal = scene.palette;
     const labels: Label[] = [];
     const detail = detailAt(f.scale);
     // hold names stand beside the right-hand end of the painted line, not on it
@@ -546,9 +555,9 @@ export class GroundMapView {
       return a.x > b.x ? a : b;
     };
 
-    g.font = `11px ${FONT}`;
+    g.font = `11px ${UI_FONT}`;
     const measure = (text: string, font?: string) => {
-      g.font = font ?? `11px ${FONT}`;
+      g.font = font ?? `11px ${UI_FONT}`;
       return g.measureText(text).width;
     };
 
@@ -567,9 +576,9 @@ export class GroundMapView {
           y: pos.y + dir.y - 7,
           w,
           h: 14,
-          color: '#ffe08a',
-          bg: 'rgba(10,15,24,0.82)',
-          border: '#8a7240',
+          color: pal.labelSelectedText,
+          bg: pal.labelSelectedBg,
+          border: pal.labelSelectedBorder,
           radius: 3,
           priority: 0,
         });
@@ -580,7 +589,7 @@ export class GroundMapView {
       if (h) {
         const end = holdEnd(h);
         const text = `Hold ${h.id}`;
-        const w = measure(text, `bold 11px ${FONT}`) + 8;
+        const w = measure(text, `bold 11px ${UI_FONT}`) + 8;
         labels.push({
           id: `hold:${h.id}`,
           text,
@@ -588,9 +597,9 @@ export class GroundMapView {
           y: end.y - 7,
           w,
           h: 14,
-          color: '#000',
-          bg: '#f2c94c',
-          font: `bold 11px ${FONT}`,
+          color: pal.labelHoldText,
+          bg: pal.labelHoldBg,
+          font: `bold 11px ${UI_FONT}`,
           priority: 0,
         });
       }
@@ -616,7 +625,7 @@ export class GroundMapView {
       if (detail === 'far' && list[0]!.name.length > 1) continue;
       list.sort((a, b) => b.lenM - a.lenM);
       const open = list[0]!.status === 'open';
-      const color = open ? '#d5deea' : '#8f9bad';
+      const color = open ? pal.labelTaxiOpen : pal.labelTaxiClosed;
       const drawOne = (tg: { name: string; status: string; pts: LatLon[]; lenM: number }, suffix: string) => {
         const pts = polyPoints(ap, f, tg.pts);
         // as near the middle as it can be without covering a hold
@@ -626,7 +635,7 @@ export class GroundMapView {
         };
         const mid = pointAlong(pts, [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].find(clear) ?? 0.5);
         const text = tg.name;
-        const w = measure(text, `bold 11px ${FONT}`) + 10;
+        const w = measure(text, `bold 11px ${UI_FONT}`) + 10;
         labels.push({
           id: `tw:${key}:${suffix}`,
           text,
@@ -635,9 +644,9 @@ export class GroundMapView {
           w,
           h: 16,
           color,
-          bg: 'rgba(10,15,24,0.82)',
+          bg: pal.labelBg,
           radius: 3,
-          font: `bold 11px ${FONT}`,
+          font: `bold 11px ${UI_FONT}`,
           priority: 1,
         });
       };
@@ -655,7 +664,7 @@ export class GroundMapView {
             const pts = polyPoints(ap, f, tg.pts);
             const mid = pointAlong(pts, t);
             const text = tg.name;
-            const w = measure(text, `bold 11px ${FONT}`) + 10;
+            const w = measure(text, `bold 11px ${UI_FONT}`) + 10;
             labels.push({
               id: `tw:${key}:${i}:${k}`,
               text,
@@ -664,9 +673,9 @@ export class GroundMapView {
               w,
               h: 16,
               color,
-              bg: 'rgba(10,15,24,0.82)',
+              bg: pal.labelBg,
               radius: 3,
-              font: `bold 11px ${FONT}`,
+              font: `bold 11px ${UI_FONT}`,
               priority: 1,
             });
           }
@@ -688,8 +697,8 @@ export class GroundMapView {
         y: end.y - 7,
         w,
         h: 14,
-        color: '#ffb3b3',
-        bg: 'rgba(10,15,24,0.82)',
+        color: pal.labelHoldRunway,
+        bg: pal.labelBg,
         radius: 3,
         priority: 2,
       });
@@ -708,8 +717,8 @@ export class GroundMapView {
         y: end.y - 7,
         w,
         h: 14,
-        color: '#f2e3a0',
-        bg: 'rgba(10,15,24,0.82)',
+        color: pal.labelHoldIntermediate,
+        bg: pal.labelBg,
         radius: 3,
         priority: 3,
       });
@@ -727,7 +736,7 @@ export class GroundMapView {
           y: pos.y - 2,
           w,
           h: 13,
-          color: '#e8d28a',
+          color: pal.labelStand,
           priority: 4,
         });
       }
@@ -744,7 +753,7 @@ export class GroundMapView {
         y: pos.y + dir.y - 7,
         w,
         h: 14,
-        color: s.unused ? '#8c97a8' : '#e8d28a',
+        color: s.unused ? pal.labelStandUnused : pal.labelStand,
         priority: 4,
       });
     }
@@ -754,7 +763,7 @@ export class GroundMapView {
       if (detail !== 'near' && a.minor) continue;
       const pos = ll(a.p);
       const text = a.name;
-      const w = Math.max(measure(text), a.note ? measure(a.note, `11px ${FONT}`) : 0) + 4;
+      const w = Math.max(measure(text), a.note ? measure(a.note, `11px ${UI_FONT}`) : 0) + 4;
       labels.push({
         id: `area:${a.name}`,
         text,
@@ -762,10 +771,10 @@ export class GroundMapView {
         y: pos.y - 6,
         w,
         h: a.note && f.scale >= 0.35 ? 26 : 13,
-        color: '#8b97ab',
+        color: pal.labelArea,
         priority: 5,
         sub: a.note && f.scale >= 0.35 ? a.note : undefined,
-        subColor: '#8b97ab',
+        subColor: pal.labelArea,
       });
     }
 
@@ -790,7 +799,7 @@ export class GroundMapView {
         y: cy - 6,
         w,
         h: 13,
-        color: '#aebbd0',
+        color: pal.labelBuilding,
         priority: 6,
       });
     }
@@ -818,12 +827,12 @@ export class GroundMapView {
         }
       }
       g.fillStyle = l.color;
-      g.font = l.font ?? `11px ${FONT}`;
+      g.font = l.font ?? `11px ${UI_FONT}`;
       g.textAlign = 'left';
       g.textBaseline = 'top';
       if (!l.bg) {
         // a dark edge keeps it readable on any ground
-        g.strokeStyle = 'rgba(7,11,18,0.85)';
+        g.strokeStyle = pal.labelOutline;
         g.lineWidth = 3;
         g.lineJoin = 'round';
         g.strokeText(l.text, l.x, l.y + 1);
@@ -832,7 +841,7 @@ export class GroundMapView {
       if (l.sub) {
         if (!l.bg) g.strokeText(l.sub, l.x, l.y + 13);
         g.fillStyle = l.subColor ?? l.color;
-        g.font = `11px ${FONT}`;
+        g.font = `11px ${UI_FONT}`;
         g.fillText(l.sub, l.x, l.y + 13);
       }
     }
@@ -847,16 +856,17 @@ export class GroundMapView {
     const oy = 34;
     const nx = Math.cos(hdg) * len;
     const ny = -Math.sin(hdg) * len;
+    const pal = scene.palette;
     g.save();
-    g.strokeStyle = '#8b97ab';
-    g.fillStyle = '#8b97ab';
+    g.strokeStyle = pal.north;
+    g.fillStyle = pal.north;
     g.lineWidth = 1.5;
     g.beginPath();
     g.moveTo(ox, oy);
     g.lineTo(ox + nx, oy + ny);
     g.stroke();
     drawArrowHead(g, ox + nx, oy + ny, Math.atan2(ny, nx), 7);
-    g.font = `bold 11px ${FONT}`;
+    g.font = `bold 11px ${UI_FONT}`;
     g.textAlign = 'center';
     g.textBaseline = 'bottom';
     g.fillText('N', ox + nx, oy + ny - 6);
@@ -887,9 +897,10 @@ export class GroundMapView {
     const pxLen = m * f.scale;
     const x = 16;
     const y = f.h - 18;
+    const pal = scene.palette;
     g.save();
-    g.strokeStyle = '#8b97ab';
-    g.fillStyle = '#8b97ab';
+    g.strokeStyle = pal.scale;
+    g.fillStyle = pal.scale;
     g.lineWidth = 1.5;
     g.beginPath();
     g.moveTo(x, y);
@@ -899,7 +910,7 @@ export class GroundMapView {
     g.moveTo(x + pxLen, y - 4);
     g.lineTo(x + pxLen, y + 4);
     g.stroke();
-    g.font = `10px ${FONT}`;
+    g.font = `11px ${UI_FONT}`;
     g.textAlign = 'center';
     g.textBaseline = 'bottom';
     g.fillText(`${m} m`, x + pxLen / 2, y - 4);

@@ -9,6 +9,8 @@ import type { GroundAircraft, WaitReason } from '../core/ground/types';
 import { detailAt, toPx, toRunway, type Detail, type MapFrame } from './groundmap';
 import { edgeLabel, inView, type Insets } from './groundview';
 import { drawPlane } from './planform';
+import { UI_FONT } from './font';
+import type { GroundTrafficPalette } from './groundPalette';
 
 export interface SceneGoal {
   id: string;
@@ -33,6 +35,8 @@ export interface TrafficScene {
   /** Pixels of the canvas covered by buttons and panels. */
   insets?: Insets;
   time: number;
+  /** Colours for the active theme. */
+  palette: GroundTrafficPalette;
 }
 
 export interface EdgeBox {
@@ -73,7 +77,6 @@ export interface LabelBox {
   h: number;
 }
 
-const FONT = '"Atkinson Hyperlegible Mono Variable", ui-monospace, monospace';
 const FONT_PX = 11;
 const LINE_H = 13;
 const PAD_X = 6;
@@ -84,22 +87,6 @@ const MAX_TETHER_PX = 110;
 /** Minimum gap between an aircraft anchor and a shifted label; closer means the label would hide it. */
 const MIN_ANCHOR_GAP_PX = 8;
 const PICK_RADIUS_PX = 14;
-
-/** Colours of the traffic overlay, in one table for the themes to come. */
-const COLOUR = {
-  blue: 'rgba(92,200,255,0.8)',
-  white: '#ffffff',
-  arrival: '#8fd3ff',
-  departure: '#f2c94c',
-  amber: '#ffd54a',
-  warn: '#f2b84b',
-  alert: '#ff7b72',
-  edge: '#33425c',
-  text: '#e6edf7',
-  panel: 'rgba(13,20,34,0.88)',
-  shade: 'rgba(13,20,34,0.9)',
-  grey: 'rgba(230,237,247,0.45)',
-} as const;
 
 function waitText(reason: WaitReason, waitingFor: string | null): string {
   switch (reason) {
@@ -387,15 +374,15 @@ function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number,
   g.closePath();
 }
 
-function borderColour(tone: LabelTone): string {
-  if (tone === 'alert') return COLOUR.alert;
-  if (tone === 'warn') return COLOUR.warn;
-  return COLOUR.edge;
+function borderColour(tone: LabelTone, pal: GroundTrafficPalette): string {
+  if (tone === 'alert') return pal.labelAlert;
+  if (tone === 'warn') return pal.labelWarn;
+  return pal.labelEdge;
 }
 
-function aircraftColour(ac: Readonly<GroundAircraft>, selected: boolean): string {
-  if (selected) return COLOUR.white;
-  return ac.kind === 'arrival' ? COLOUR.arrival : COLOUR.departure;
+function aircraftColour(ac: Readonly<GroundAircraft>, selected: boolean, pal: GroundTrafficPalette): string {
+  if (selected) return pal.aircraftSelected;
+  return ac.kind === 'arrival' ? pal.aircraftArrival : pal.aircraftDeparture;
 }
 
 /** Transparent overlay canvas for live ground aircraft, routes and data blocks. */
@@ -435,6 +422,7 @@ export class GroundTrafficView {
     g.clearRect(0, 0, w, h);
 
     const { ap, frame } = scene;
+    const pal = scene.palette;
     const p2 = (p: P2) => toPx(ap, frame, p);
 
     // Selected aircraft's way ahead
@@ -442,7 +430,7 @@ export class GroundTrafficView {
     if (selAc && selAc.ahead.length >= 2) {
       const pts = selAc.ahead.map(p2);
       g.save();
-      g.strokeStyle = COLOUR.blue;
+      g.strokeStyle = pal.route;
       g.lineWidth = 3;
       g.lineCap = 'round';
       g.lineJoin = 'round';
@@ -462,7 +450,7 @@ export class GroundTrafficView {
     // Draft route being built by the player
     if (scene.draft && scene.draft.length >= 1) {
       const pts = scene.draft.map(p2);
-      const colour = scene.draftOk ? COLOUR.white : COLOUR.alert;
+      const colour = scene.draftOk ? pal.draftOk : pal.draftBad;
       g.save();
       if (pts.length >= 2) {
         g.strokeStyle = colour;
@@ -498,7 +486,7 @@ export class GroundTrafficView {
       const at = p2(goal.pos);
       g.save();
       if (goal.state === 'refused') {
-        g.strokeStyle = COLOUR.grey;
+        g.strokeStyle = pal.goalRefused;
         g.lineWidth = 1;
         g.setLineDash([3, 3]);
         g.beginPath();
@@ -513,7 +501,7 @@ export class GroundTrafficView {
         g.lineTo(at.x + 4, at.y - 4);
         g.stroke();
       } else if (goal.state === 'advised') {
-        g.strokeStyle = COLOUR.amber;
+        g.strokeStyle = pal.goalAdvised;
         g.lineWidth = 2.5;
         g.beginPath();
         g.arc(at.x, at.y, 10, 0, Math.PI * 2);
@@ -523,7 +511,7 @@ export class GroundTrafficView {
         g.arc(at.x, at.y, 5, 0, Math.PI * 2);
         g.stroke();
         // The words beside the ring, inside the canvas
-        g.font = `12px ${FONT}`;
+        g.font = `12px ${UI_FONT}`;
         const words = 'use this';
         const bw = Math.ceil(g.measureText(words).width) + 8;
         const bh = 16;
@@ -531,15 +519,15 @@ export class GroundTrafficView {
         if (bx + bw > w - CANVAS_PAD) bx = at.x - 14 - bw;
         bx = Math.max(CANVAS_PAD, Math.min(w - bw - CANVAS_PAD, bx));
         const by = Math.max(CANVAS_PAD, Math.min(h - bh - CANVAS_PAD, at.y - bh / 2));
-        g.fillStyle = COLOUR.panel;
+        g.fillStyle = pal.labelBg;
         roundRect(g, bx, by, bw, bh, 3);
         g.fill();
-        g.fillStyle = COLOUR.text;
+        g.fillStyle = pal.goalAdvisedText;
         g.textAlign = 'left';
         g.textBaseline = 'middle';
         g.fillText(words, bx + 4, by + bh / 2 + 0.5);
       } else {
-        g.strokeStyle = COLOUR.blue;
+        g.strokeStyle = pal.goalOpen;
         g.lineWidth = 2;
         g.beginPath();
         g.arc(at.x, at.y, 7, 0, Math.PI * 2);
@@ -563,17 +551,26 @@ export class GroundTrafficView {
       const lenPx = len * Math.max(frame.scale, 9 / len);
       g.save();
       if (ac.phase === 'parked' && !isSelected && !isHeard) g.globalAlpha = 0.55;
-      drawPlane(g, frame, at, ang, ac.type, aircraftColour(ac, isSelected));
+      drawPlane(
+        g,
+        frame,
+        at,
+        ang,
+        ac.type,
+        aircraftColour(ac, isSelected, pal),
+        pal.planeOutline,
+        pal.planeDetail,
+      );
       if (isHeard) {
         const midX = at.x - (Math.cos(ang) * lenPx) / 2;
         const midY = at.y - (Math.sin(ang) * lenPx) / 2;
         const radius = Math.max(18, lenPx / 2 + 8);
         g.beginPath();
         g.arc(midX, midY, radius, 0, Math.PI * 2);
-        g.strokeStyle = COLOUR.shade;
+        g.strokeStyle = pal.heardShadow;
         g.lineWidth = 6;
         g.stroke();
-        g.strokeStyle = COLOUR.amber;
+        g.strokeStyle = pal.heardRing;
         g.lineWidth = 3;
         g.stroke();
       }
@@ -582,7 +579,7 @@ export class GroundTrafficView {
 
     // Labels for non-parked aircraft and always for the selected or heard one
     const detail = detailAt(frame.scale);
-    g.font = `${FONT_PX}px ${FONT}`;
+    g.font = `${FONT_PX}px ${UI_FONT}`;
     const labelSpecs: {
       item: LabelItem;
       label: TrafficLabel;
@@ -641,7 +638,7 @@ export class GroundTrafficView {
       const rx = Math.round(pos.x * dpr) / dpr;
       const ry = Math.round(pos.y * dpr) / dpr;
       boxes.set(spec.item.id, { x: rx, y: ry, w: bw, h: bh });
-      const border = spec.isHeard ? COLOUR.amber : borderColour(spec.label.tone);
+      const border = spec.isHeard ? pal.heardRing : borderColour(spec.label.tone, pal);
 
       // Leader line from nearest point on label box to aircraft nose
       const lx = Math.max(rx, Math.min(rx + bw, ax));
@@ -655,7 +652,7 @@ export class GroundTrafficView {
       g.stroke();
 
       // Label box
-      g.fillStyle = COLOUR.panel;
+      g.fillStyle = pal.labelBg;
       roundRect(g, rx, ry, bw, bh, 3);
       g.fill();
       g.strokeStyle = border;
@@ -664,8 +661,8 @@ export class GroundTrafficView {
       g.stroke();
 
       // Label text
-      g.fillStyle = COLOUR.text;
-      g.font = `${FONT_PX}px ${FONT}`;
+      g.fillStyle = pal.labelText;
+      g.font = `${FONT_PX}px ${UI_FONT}`;
       g.textAlign = 'left';
       g.textBaseline = 'top';
       spec.label.lines.forEach((line, i) => {
@@ -680,7 +677,7 @@ export class GroundTrafficView {
     for (const goal of edgeGoals) {
       if (edge) break;
       const measure = (dir: string) => {
-        g.font = `bold 12px ${FONT}`;
+        g.font = `bold 12px ${UI_FONT}`;
         const text = `${dir} ${goal.id}, use this`;
         return { text, w: Math.ceil(g.measureText(text).width) + 12, h: 18 };
       };
@@ -690,14 +687,14 @@ export class GroundTrafficView {
       spec = measure(at.dir);
       at = edgeLabel(ap, frame, goal.pos, insets, { w: spec.w, h: spec.h }) ?? at;
       g.save();
-      g.fillStyle = COLOUR.panel;
+      g.fillStyle = pal.edgeLabelBg;
       roundRect(g, at.x, at.y, spec.w, spec.h, 3);
       g.fill();
-      g.strokeStyle = COLOUR.amber;
+      g.strokeStyle = pal.edgeLabelBorder;
       g.lineWidth = 1.5;
       roundRect(g, at.x, at.y, spec.w, spec.h, 3);
       g.stroke();
-      g.fillStyle = COLOUR.text;
+      g.fillStyle = pal.edgeLabelText;
       g.textAlign = 'left';
       g.textBaseline = 'middle';
       g.fillText(spec.text, at.x + 6, at.y + spec.h / 2 + 0.5);
@@ -725,14 +722,14 @@ export class GroundTrafficView {
             g.closePath();
           };
           drawArrow();
-          g.strokeStyle = COLOUR.shade;
+          g.strokeStyle = pal.heardShadow;
           g.lineWidth = 6;
           g.lineJoin = 'round';
           g.stroke();
           drawArrow();
-          g.fillStyle = COLOUR.amber;
+          g.fillStyle = pal.heardRing;
           g.fill();
-          g.strokeStyle = COLOUR.amber;
+          g.strokeStyle = pal.heardRing;
           g.lineWidth = 1.5;
           g.stroke();
           g.restore();

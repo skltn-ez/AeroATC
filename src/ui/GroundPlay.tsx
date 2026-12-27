@@ -19,6 +19,8 @@ import {
 import { MapGesture } from '../render/gesture';
 import { GroundScenery, type GroundContext } from '../render/groundscene';
 import { GroundTrafficView, inEdgeBox, pickAircraft } from '../render/groundtraffic';
+import { GROUND } from '../render/groundPalette';
+import { activeTheme, onThemeChange } from './themes';
 import type { VoiceState } from '../speech/voice';
 import contextData from '../../data/ground/VNKT-context.json';
 import { addPick, draftCommand, emptyDraft, pickPlace, undoPick, type RouteDraft } from './groundBuild';
@@ -479,6 +481,7 @@ export function GroundPlay(p: {
     const frame = frameRef.current;
     if (!canvas || !frame) return;
     if (!mapViewRef.current) mapViewRef.current = new GroundMapView(canvas);
+    const theme = activeTheme();
     mapViewRef.current.draw({
       ap: AP,
       map: MAP,
@@ -488,13 +491,15 @@ export function GroundPlay(p: {
       route: null,
       highlight: null,
       scenery: SCENERY,
+      palette: GROUND[theme].map,
+      theme,
     });
   }, [frameTick]);
 
   // Reload map once font is ready.
   useEffect(() => {
     let live = true;
-    void document.fonts.load('11px "Atkinson Hyperlegible Mono Variable"').finally(() => {
+    void document.fonts.load('11px "Inter Variable"').finally(() => {
       mapViewRef.current = null;
       if (live) bumpFrame((n) => n + 1);
     });
@@ -502,6 +507,9 @@ export function GroundPlay(p: {
       live = false;
     };
   }, []);
+
+  // Redraw the static map when the colour theme changes.
+  useEffect(() => onThemeChange(() => bumpFrame((n) => n + 1)), []);
 
   // Resize observer for the map container.
   useEffect(() => {
@@ -570,6 +578,7 @@ export function GroundPlay(p: {
             goals: routeStateRef.current?.goals,
             insets: insetsRef.current,
             time: session.sim.time,
+            palette: GROUND[activeTheme()].traffic,
           });
         }
         onFrameRef.current?.(frame, dtS);

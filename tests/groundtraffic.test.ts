@@ -12,6 +12,7 @@ import {
   type LabelItem,
   type TrafficScene,
 } from '../src/render/groundtraffic';
+import { GROUND } from '../src/render/groundPalette';
 
 const ap = VNKT;
 const map = GROUND_MAPS.VNKT!;
@@ -416,6 +417,7 @@ describe('GroundTrafficView advised goal', () => {
       draftOk: true,
       goals: [{ id: 'L', pos, state: 'advised' }],
       time: 0,
+      palette: GROUND.midnight.traffic,
     });
     return { view, base, scene, rings, texts };
   }
@@ -505,6 +507,7 @@ describe('GroundTrafficView label follow', () => {
       draft: null,
       draftOk: true,
       time: 0,
+      palette: GROUND.midnight.traffic,
     });
     return { view, frame, scene, rings };
   }
