@@ -24,6 +24,8 @@ Playable from the menu (Ground, Kathmandu Ground), Beginner without a time limit
   `groundTraffic.ts` plans the traffic; `groundWorld.ts` adds the automatic Tower, landings, take-offs and go-arounds.
 - `src/game/groundSession.ts`: radio, log and score. `groundAdvice.ts`: the Beginner hints. `src/phraseology/ground.ts`: parser,
   readbacks and calls.
+- `groundLessons.ts`: five guided lessons. `groundScore.ts`: the one score formula. `src/phraseology/groundReadbackError.ts`:
+  readback errors in Professional; only the words are wrong, the aircraft still does the right thing.
 - `src/ui/GroundGame.tsx` (voice, keys, sound, debrief) and `GroundPlay.tsx` (the screen); `src/sound/groundSounds.ts`.
 - `tests/ground-world.test.ts` plays two hours with a simple player on three seeds; `tests/ground-advice.test.ts` does the same
   with the Beginner hints. Both fail on overlaps, jams or too many go-arounds.
@@ -32,13 +34,15 @@ The puzzle is that F, P and H are one lane used both ways. Things worth knowing 
 
 - A landed aircraft stops 34 m before F's centreline, so others can pass while its tail is still over the hold line. It leaves
   by the first exit from which its stand can be reached; for a Domestic stand that is always B, by its northern branch onto H.
+- `GroundWorld.final[].eta` is the sim time of touchdown, known four minutes ahead; subtract `time` for seconds to go.
+- Two rules make aircraft wait for each other, following and crossing. They must agree on who goes first, or both stand still
+  for good: `goesFirst` and the `following` set see to that. After a change there, run many seeds, not only the five in the tests.
 - An aircraft pushing back owns its path until it is done and never counts as head-on.
 - `findWay` is the one place that knows how an aircraft leaves its stand; hints and the drawn route use it too.
 
 ## Next
 
 - Runway 20, crossing traffic, the hangar areas and stands R1 to R4 and D15 to D17.
-- Guided lessons. Readback errors in Professional, as in the radar game.
 
 ## Open question for the owner
 

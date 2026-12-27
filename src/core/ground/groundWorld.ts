@@ -101,6 +101,8 @@ interface LandingPlan {
   path: P2[];
   exitId: string;
   holdS: number;
+  /** Trail-free distance along the path to the turn-off (where it leaves the centreline). */
+  turnOffS: number;
   kt: number;
 }
 
@@ -340,7 +342,14 @@ export class GroundWorld implements GroundSimApi {
       plan.kt,
       'rollout',
       {
-        drive: { kind: 'rollout', a: -1.7, holdS: lenM + plan.holdS, vmin: 15 * KT } satisfies GroundDrive,
+        drive: {
+          kind: 'rollout',
+          a: -1.7,
+          coast: 45 * KT,
+          slowS: lenM + plan.turnOffS,
+          holdS: lenM + plan.holdS,
+          vmin: 15 * KT,
+        } satisfies GroundDrive,
         holdCheck: { mid, away: this.awayFromRunway(mid) },
         vacating: true,
       },
@@ -449,6 +458,7 @@ export class GroundWorld implements GroundSimApi {
     for (let a = 390; a < exit.along; a += 40)
       pts.push({ x: this.thr.x + this.axis.x * a, z: this.thr.z + this.axis.z * a });
     pts.push({ ...turn });
+    const turnOffS = polyLength(pts);
     for (let i = turnIdx; i < ep.length; i++) {
       const p = ep[i]!;
       const last = pts[pts.length - 1]!;
@@ -462,7 +472,7 @@ export class GroundWorld implements GroundSimApi {
       const last = pts[pts.length - 1]!;
       if (dist(last, p) > 0.5) pts.push({ ...p });
     }
-    return { path: pts, exitId: exit.id, holdS, kt };
+    return { path: pts, exitId: exit.id, holdS, turnOffS, kt };
   }
 
   /**

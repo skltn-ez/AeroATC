@@ -26,27 +26,38 @@ describe('Kathmandu Ground lessons', () => {
           const step = lesson.steps[i]!;
           expect(step.done(session), `step ${i + 1} is done before it is shown`).toBe(false);
 
-          if (step.say) {
-            const before = session.log.length;
-            session.transmit(step.say, 'typed');
-            const entry = session.log.slice(before).find((e) => e.kind === 'you');
-            expect(entry, `step ${i + 1} did not reach the parser`).toBeDefined();
-            if (entry?.kind === 'you') {
-              expect(entry.understood, `step ${i + 1}: ${step.say}`).toBe(true);
-              expect(
-                entry.issues.filter((x) => x.severity === 'warn' || x.severity === 'error'),
-                `step ${i + 1}: ${step.say}`,
-              ).toEqual([]);
+          // Answer 15 s after the step appears.
+          const appear = world.time;
+          while (!step.done(session) && world.time - appear < 15) session.update(250);
+
+          if (!step.done(session)) {
+            if (step.say) {
+              const before = session.log.length;
+              session.transmit(step.say, 'typed');
+              const entry = session.log.slice(before).find((e) => e.kind === 'you');
+              expect(entry, `step ${i + 1} did not reach the parser`).toBeDefined();
+              if (entry?.kind === 'you') {
+                expect(entry.understood, `step ${i + 1}: ${step.say}`).toBe(true);
+                expect(
+                  entry.issues.filter((x) => x.severity === 'warn' || x.severity === 'error'),
+                  `step ${i + 1}: ${step.say}`,
+                ).toEqual([]);
+              }
+            } else if (step.callsign) {
+              // Tow back is a map action, not a radio phrase.
+              session.send(step.callsign, [{ type: 'towBack' }]);
             }
-          } else if (step.callsign) {
-            // Tow back is a map action, not a radio phrase.
-            session.send(step.callsign, [{ type: 'towBack' }]);
           }
 
           const start = world.time;
           while (!step.done(session) && world.time - start < LIMIT_S) session.update(250);
           expect(step.done(session), `stuck at step ${i + 1}: ${step.text}`).toBe(true);
           expect(world.time - start).toBeLessThanOrEqual(LIMIT_S);
+        }
+
+        if (lesson.id !== 'nose') {
+          const bad = session.log.filter((e) => e.kind === 'system' && e.tone === 'bad');
+          expect(bad, bad.map((e) => (e.kind === 'system' ? e.text : '')).join(' | ')).toEqual([]);
         }
       } finally {
         session.finish();

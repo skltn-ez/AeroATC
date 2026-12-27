@@ -312,6 +312,17 @@ export function GroundPlay(p: {
   const [, bumpWait] = useState(0);
   const [routeDraft, setRouteDraft] = useState<RouteDraft | null>(null);
   const [pickingGiveWayFor, setPickingGiveWayFor] = useState<string | null>(null);
+  const [saidStep, setSaidStep] = useState(-1);
+
+  useEffect(() => {
+    setSaidStep(-1);
+  }, [lessonStep]);
+
+  useEffect(() => {
+    if (saidStep < 0) return;
+    const t = setTimeout(() => setSaidStep(-1), 10000);
+    return () => clearTimeout(t);
+  }, [saidStep]);
 
   const lists = useMemo(() => categorizeStrips(session.sim.aircraft), [session, session.version]);
   const selectedAc = useMemo(
@@ -941,11 +952,18 @@ export function GroundPlay(p: {
                           <button
                             type="button"
                             class="btn small primary"
-                            onClick={() => onLessonSay?.(lessonStepNow.say!)}
+                            disabled={saidStep === lessonStep}
+                            onClick={() => {
+                              onLessonSay?.(lessonStepNow.say!);
+                              setSaidStep(lessonStep);
+                            }}
                           >
-                            Say it
+                            {saidStep === lessonStep ? 'Said' : 'Say it'}
                           </button>
                         </>
+                      )}
+                      {!lessonStepNow.say && !lessonStepNow.callsign && (
+                        <div class="gp-lesson-wait">Nothing to say now. Use 4× to speed up.</div>
                       )}
                     </>
                   )

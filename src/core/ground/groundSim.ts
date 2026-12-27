@@ -57,6 +57,10 @@ export interface GroundDrive {
   holdS?: number;
   /** Rollout: never slower than this (m/s) until the hold line. */
   vmin?: number;
+  /** Rollout: cruising speed held after the first braking (m/s). */
+  coast?: number;
+  /** Rollout: trail distance where the aircraft must be down to `vmin` (the turn-off). */
+  slowS?: number;
 }
 
 type StopMode = 'runway' | 'told' | 'clearance' | 'stand';
@@ -1174,12 +1178,33 @@ export class GroundSim implements GroundSimApi {
         if (along > maxDist) return null;
         if (along < 2) continue;
         const near = nearestOnSegment(p, bodyA, bodyB);
-        if (near.d >= clear) continue;
+        // The same past the nose of one that stands waiting: its wings are well behind it.
+        const past = anyAngle && angle > 50 && near.t > 0.99 ? Math.min(clear, snapA.span / 2 + 6) : clear;
+        if (near.d >= past) continue;
         if (dot(sub(near.q, snapA.nose), alongDir) <= 0) continue;
         return along;
       }
     }
     return null;
+  }
+
+  /**
+   * Two leaving neighbouring stands can each be in the other's way: the one that passes the other with
+   * more room goes, if its wing clears. False when only `a` is in trouble: then it follows.
+   */
+  private goesFirst(a: Snap, b: Snap, tol: number, look: number): boolean {
+    if (b.rec.goal === null || b.ac.phase === 'tow' || b.ahead.length < 2) return false;
+    if (this.firstNearBody(b, a, tol, look) === null) return false;
+    const room = (x: Snap, y: Snap) => {
+      let m = Infinity;
+      for (let s = 0; s <= Math.min(look, x.dists[x.dists.length - 1] ?? 0); s += 2)
+        m = Math.min(m, nearestOnSegment(pointAt(x.ahead, s), y.tail, y.nose).d);
+      return m;
+    };
+    const mine = room(a, b);
+    const theirs = room(b, a);
+    if (mine < a.span / 2 + 1.5) return false;
+    return mine > theirs + 0.5 || (mine >= theirs - 0.5 && a.ac.id < b.ac.id) || theirs < b.span / 2 + 1.5;
   }
 
   /**
@@ -1452,6 +1477,8 @@ export class GroundSim implements GroundSimApi {
 
     this.pushbacks(snapped, cons);
 
+    /** Who follows whom, as "follower:leader" ids. */
+    const following = new Set<string>();
     // Following: keep 25 m behind the body of anyone ahead, unless the two are head-on.
     for (const a of snapped) {
       if (a.ac.phase === 'parked' || a.ac.phase === 'tow' || a.rec.drive || a.ahead.length < 2) continue;
@@ -1459,11 +1486,15 @@ export class GroundSim implements GroundSimApi {
       const look = this.stoppingDistance(a.speed) + 25 + a.len + 10;
       for (const b of snapped) {
         if (b.ac.id === a.ac.id || b.ac.phase === 'parked' || b.rec.drive) continue;
+        // Told to push back but still on its stand, waiting for this one to pass.
+        if (b.rec.backing && !b.rec.pushing) continue;
         if (a.rec.headOnWith === b.ac.id) continue;
         if (b.rec.giveWay?.to === a.ac.id) continue;
         const tol = (a.span + b.span) / 2 + 3;
         const d = this.firstNearBody(a, b, tol, look, b.rec.goal === null || b.ac.phase === 'tow');
-        if (d !== null) this.applyCap(c, d - 25, 'traffic', b.ac.id);
+        if (d === null || this.goesFirst(a, b, tol, look)) continue;
+        following.add(`${a.ac.id}:${b.ac.id}`);
+        this.applyCap(c, d - 25, 'traffic', b.ac.id);
       }
     }
 
@@ -1498,6 +1529,12 @@ export class GroundSim implements GroundSimApi {
           const tA = meet.da / Math.max(a.speed, 0.5) + (a.speed < 0.1 ? 1e6 : 0);
           const tB = meet.db / Math.max(b.speed, 0.5) + (b.speed < 0.1 ? 1e6 : 0);
           winner = tA < tB - 1e-6 ? a.ac.id : tB < tA - 1e-6 ? b.ac.id : Math.min(a.ac.id, b.ac.id);
+          this.pairClaims.set(key, winner);
+        }
+        // The first to go can't be one that already waits behind the other: both would stand still.
+        const loser = winner === a.ac.id ? b.ac.id : a.ac.id;
+        if (following.has(`${winner}:${loser}`) && !following.has(`${loser}:${winner}`)) {
+          winner = loser;
           this.pairClaims.set(key, winner);
         }
         const margin = (a.span + b.span) / 2 + 5;
@@ -1743,8 +1780,18 @@ export class GroundSim implements GroundSimApi {
       this.refresh(rec);
       return;
     }
-    // Rollout: braking down the runway and the exit, never below vmin until the hold line.
-    const v = Math.max(d.vmin ?? 0, rec.speed + d.a * DT);
+    // Rollout: brake to coast, hold, then brake to vmin at the turn-off; never below vmin before the hold line.
+    const vMin = d.vmin ?? 0;
+    let target = vMin;
+    if (d.coast !== undefined && d.slowS !== undefined) {
+      const brakeMag = -d.a;
+      const dToSlow = d.slowS - rec.s;
+      const vCapSlow = dToSlow > 0 ? Math.sqrt(vMin * vMin + 2 * brakeMag * dToSlow) : vMin;
+      target = Math.max(vMin, Math.min(d.coast, vCapSlow));
+    }
+    let v: number;
+    if (rec.speed > target) v = Math.max(target, rec.speed + d.a * DT);
+    else v = Math.max(target, rec.speed);
     const cap = Math.max(0, trailEnd - rec.s);
     const move = Math.min(v * DT, cap);
     rec.s += move;

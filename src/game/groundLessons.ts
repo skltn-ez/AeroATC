@@ -1,6 +1,6 @@
-import { GROUND_MAPS } from '../core';
+import { GROUND_MAPS, VNKT } from '../core';
 import type { P2 } from '../core/ground/graph';
-import type { GroundWorld } from '../core/ground/groundWorld';
+import { GroundWorld } from '../core/ground/groundWorld';
 import type { GroundSessionApi } from './groundSessionApi';
 
 export interface GroundLessonStep {
@@ -162,26 +162,56 @@ export const GROUND_LESSONS: GroundLesson[] = [
     title: 'Two aircraft, one lane',
     about: 'Keep a departure and an arrival apart at the junction of F.',
     setup(world) {
-      world.sim.add({
-        callsign: 'HIM404',
-        type: 'A320',
-        kind: 'departure',
-        at: { pos: { x: 57.5, z: -827.8 }, headingDeg: 202 },
+      // Arrival: where a real AT72 for D2 stops after landing on 02 and leaving at B.
+      const probe = new GroundWorld(MAP, VNKT, {
+        seed: 1,
+        arrivalsPerHour: 0,
+        departuresPerHour: 0,
+        startParked: 0,
+        landing: '02',
       });
+      probe.final.push({ callsign: 'PROBE', type: 'AT72', eta: 1, stand: 'D2' });
+      let landed: { pos: P2; headingDeg: number } | null = null;
+      for (let i = 0; i < 4000; i++) {
+        probe.step();
+        const a = probe.sim.aircraft.find((x) => x.callsign === 'PROBE');
+        if (a?.waiting === 'clearance') {
+          landed = { pos: { ...a.pos }, headingDeg: a.headingDeg };
+          break;
+        }
+      }
       world.sim.add({
         callsign: 'BHA404',
         type: 'AT72',
         kind: 'arrival',
         stand: 'D2',
-        at: { pos: { x: 23, z: -677 }, headingDeg: 351 },
+        at: landed ?? { pos: { x: 23, z: -677 }, headingDeg: 351 },
+      });
+
+      // Departure further north on F, going south. It reaches the junction around the same time as the arrival.
+      const depStart = onTaxiway('F', 'south', 0.05);
+      world.sim.add({
+        callsign: 'HIM404',
+        type: 'A320',
+        kind: 'departure',
+        at: { pos: depStart.pos, headingDeg: depStart.headingDeg },
       });
       world.command('HIM404', { type: 'taxi', to: { kind: 'hold', id: 'L' }, via: ['F', 'P'] });
-      world.command('BHA404', { type: 'taxi', to: { kind: 'stand', id: 'D2' }, via: ['B', 'H'] });
     },
     steps: [
       {
-        text: 'The arrival is coming north on F to stand D2 and the departure is coming south to L. Make the departure give way to the arrival.',
+        text: 'The ATR 72 is waiting on B for stand D2. The A320 is coming south on F to holding point L. Clear the arrival to stand D2 via B and H.',
+        say: 'BHA404 taxi to stand D2 via Bravo, Hotel',
+        callsign: 'BHA404',
+        done: (s) => {
+          const a = ac(s, 'BHA404');
+          return a?.goal?.kind === 'stand' && a.goal.id === 'D2';
+        },
+      },
+      {
+        text: 'They will meet at the junction. Make the departure give way to the arrival.',
         say: 'HIM404 give way to BHA404',
+        callsign: 'HIM404',
         done: (s) => lastSaid(s, 'HIM404', 'GIVE WAY BHA404'),
       },
       {

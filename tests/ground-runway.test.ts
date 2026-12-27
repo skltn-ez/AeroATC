@@ -116,7 +116,7 @@ test('a real landing reads landing, then vacating, then free once taxied in', ()
   let vacating = false;
   for (let i = 0; i < 6000 && !vacating; i++) {
     world.step();
-    if (world.runwayState().why === 'vacating') vacating = true;
+    if (world.runwayState().why === 'vacating' && find()!.waiting) vacating = true;
   }
   expect(vacating).toBe(true);
   expect(world.runwayState().by).toBe('BHA555');

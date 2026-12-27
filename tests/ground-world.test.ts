@@ -409,7 +409,7 @@ test('an arrival left on the runway blocks the next one, which goes around', () 
   expect(f2!.eta).toBeGreaterThan(200);
 });
 
-test.each([42, 7, 3])(
+test.each([42, 7, 3, 23, 105])(
   'soak: two hours at 10 + 10 an hour stays safe and keeps moving (seed %i)',
   (seed) => {
     const world = freshWorld(seed, 10, 10);
@@ -562,4 +562,87 @@ test('an ATR for D2 waits at B, then taxis in and frees the runway', () => {
   expect(events.some((e) => e.type === 'runwayVacated')).toBe(true);
   expect(find()!.stand).toBe('D2');
   expect(find()!.phase).toBe('parked');
+});
+
+function distAlongPath(path: readonly P2[], pos: P2): number {
+  let best = 0;
+  let bestD = Infinity;
+  let cum = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!;
+    const b = path[i]!;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const seg = Math.hypot(dx, dz);
+    const l2 = dx * dx + dz * dz;
+    const t = l2 ? Math.max(0, Math.min(1, ((pos.x - a.x) * dx + (pos.z - a.z) * dz) / l2)) : 0;
+    const d = Math.hypot(pos.x - (a.x + dx * t), pos.z - (a.z + dz * t));
+    const s = cum + seg * t;
+    if (d < bestD) {
+      bestD = d;
+      best = s;
+    }
+    cum += seg;
+  }
+  return best;
+}
+
+test('an ATR for D2 slows at the turn-off and vacates quickly', () => {
+  const world = freshWorld(2);
+  world.final.push({ callsign: 'BHA555', type: 'AT72', eta: 100, stand: 'D2' });
+  const find = () => world.sim.aircraft.find((a) => a.callsign === 'BHA555');
+
+  runUntilWorld(world, () => find()?.phase === 'rollout', 6000);
+  const touchdownAt = world.sim.time;
+  expect(find()?.phase).toBe('rollout');
+
+  const plan = (
+    world as unknown as {
+      landingPlan(
+        type: string,
+        stand: string,
+      ): { path: P2[]; exitId: string; holdS: number; turnOffS: number };
+    }
+  ).landingPlan('AT72', 'D2');
+  const lenM = sizeFor('AT72').len;
+  const turnOffTrailS = lenM + plan.turnOffS;
+  const holdTrailS = lenM + plan.holdS;
+
+  let speedAtTurnOff = -1;
+  let minBeforeHold = Infinity;
+  let vacatingAt = -1;
+  for (let i = 0; i < 4000; i++) {
+    world.step();
+    const ac = find();
+    if (!ac) break;
+    const trailS = lenM + distAlongPath(plan.path, ac.pos);
+    if (speedAtTurnOff < 0 && trailS >= turnOffTrailS) speedAtTurnOff = ac.speedKt;
+    if (trailS < holdTrailS && (ac.phase === 'rollout' || ac.phase === 'vacating')) {
+      minBeforeHold = Math.min(minBeforeHold, ac.speedKt);
+    }
+    if (ac.phase === 'vacating' && vacatingAt < 0) {
+      vacatingAt = world.sim.time;
+      break;
+    }
+  }
+
+  expect(vacatingAt).toBeGreaterThan(0);
+  expect(vacatingAt - touchdownAt).toBeLessThan(85);
+  expect(speedAtTurnOff).toBeGreaterThan(14);
+  expect(speedAtTurnOff).toBeLessThan(17); // one tick of braking is 1.7 kt
+  expect(minBeforeHold).toBeGreaterThanOrEqual(14);
+});
+
+test('an A320 for stand 6 still lands and parks', () => {
+  const world = freshWorld(2);
+  world.final.push({ callsign: 'DLH101', type: 'A320', eta: 100, stand: '6' });
+  const find = () => world.sim.aircraft.find((a) => a.callsign === 'DLH101');
+  runUntilWorld(world, () => find()?.waiting === 'clearance', 8000);
+  expect(find()).toBeDefined();
+  expect(world.command('DLH101', { type: 'taxi', to: { kind: 'stand', id: '6' }, via: [] })).toEqual({
+    ok: true,
+  });
+  runUntilWorld(world, (ev) => ev.some((e) => e.type === 'parked' && e.ac.callsign === 'DLH101'), 12000);
+  expect(find()?.phase).toBe('parked');
+  expect(find()?.stand).toBe('6');
 });
