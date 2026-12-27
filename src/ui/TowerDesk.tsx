@@ -6,6 +6,7 @@ import type { Session } from '../game/session';
 import { sounds } from '../sound/sounds';
 import { smoothPos } from '../render/common';
 import { RADAR_RANGE_NM, type RadarTarget } from '../render/groundradar';
+import { answerBadge } from './attention';
 
 type Ac = Readonly<Aircraft>;
 
@@ -66,7 +67,8 @@ function stripState(ac: Ac, session: Session): string {
   if (m === 'takeoff') return 'rolling';
   if (ac.takeoffClear) return 'cleared take-off';
   if (ac.landClear) return 'cleared land';
-  if (!session.wasContacted(ac.callsign)) return 'calling';
+  // the Realistic desk keeps the plain word; the Modern one shows a badge instead
+  if (session.settings.display === 'realistic' && !session.wasContacted(ac.callsign)) return 'calling';
   if (m === 'rollout') return 'rollout';
   if (m === 'taxi' && ac.nav.then === 'vacate')
     return `vacating${ac.vacate?.exit ? ' ' + ac.vacate.exit : ''}`;
@@ -154,20 +156,32 @@ export function TowerDesk({
     // the exit and the Ground handoff already given, before the aircraft starts to vacate
     const vacating = ac.nav.mode === 'taxi' && ac.nav.then === 'vacate';
     const exit = ac.kind === 'arrival' && !vacating && (ac.vacate?.exit ?? ac.vacate?.side?.toUpperCase());
+    const modern = session.settings.display === 'modern';
+    const waiting = modern ? session.waitingSince(ac.callsign) : null;
+    const answer = answerBadge(waiting, session.sim.time);
+    const waitSeconds = waiting === null ? 0 : Math.max(0, session.sim.time - waiting);
     const cls = [
       'strip',
       session.selectedId === ac.id ? 'selected' : ac.landClear || ac.takeoffClear ? 'est' : '',
       ac.comms === 'none' ? 'pending' : '',
       ac.kind === 'arrival' ? 'arr' : 'dep',
       noClr ? 'noclr' : '',
-    ].join(' ');
+      answer ? 'wait' : '',
+      modern && ac.priority ? 'priority' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const waitingLabel =
+      waiting !== null
+        ? `, needs an answer${waitSeconds > 30 ? `, ${Math.floor(waitSeconds / 60)}:${String(Math.floor(waitSeconds % 60)).padStart(2, '0')}` : ''}`
+        : '';
     return (
       <button
         type="button"
         key={ac.id}
         class={cls}
         aria-pressed={session.selectedId === ac.id}
-        aria-label={`${ac.callsign}, ${ac.type}, ${where}${state ? ', ' + state : ''}${noClr ? ', no landing clearance' : ''}${exit ? ', vacate ' + exit : ''}${ac.groundPending ? ', Ground given' : ''}`}
+        aria-label={`${ac.callsign}, ${ac.type}, ${where}${answer ? waitingLabel : state ? ', ' + state : ''}${noClr ? ', no landing clearance' : ''}${exit ? ', vacate ' + exit : ''}${ac.groundPending ? ', Ground given' : ''}`}
         title="Double-click to look at it"
         onClick={() => session.select(ac.id)}
         onDblClick={() => onLook(ac.id)}
@@ -177,7 +191,11 @@ export function TowerDesk({
             <span class="cs">{ac.callsign}</span>
             {ac.priority && <span class="prio">{priorityTag(ac.priority)}</span>}
             {noClr && <span class="badge-noclr">NO CLR</span>}
-            <span class={`dim ${stateClass(state)}`}>{state}</span>
+            {answer ? (
+              <span class="answer">{answer}</span>
+            ) : (
+              <span class={`dim ${stateClass(state)}`}>{state}</span>
+            )}
           </span>
           <span class="row sub">
             <span>

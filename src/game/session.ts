@@ -54,6 +54,7 @@ export type LogEntry =
       /** Canonical ICAO wording, shown when the phrasing was non-standard. */
       expected?: string;
       score: number;
+      source: 'voice' | 'typed';
     }
   | {
       kind: 'pilot';
@@ -65,6 +66,8 @@ export type LogEntry =
       /** Readback state. 'hidden' errors look like a normal readback until caught or revealed in the debrief. */
       rb?: 'ok' | 'hidden' | 'caught' | 'missed';
       detail?: string;
+      /** First check-in from a priority aircraft, flagged in the log. */
+      priority?: boolean;
     }
   | { kind: 'system'; id: number; time: number; text: string; tone: 'info' | 'good' | 'warn' | 'bad' };
 
@@ -152,9 +155,23 @@ export class Session {
   private pendingErrors: PendingError[] = [];
   private lastSaid = new Map<string, Phrase>();
   private contacted = new Set<string>();
+  /** The first unanswered check-in or request (only while on the player's frequency): when, and which. */
+  private waiting = new Map<string, { at: number; call: 'checkIn' | 'request' }>();
   private spawnsLeft: NonNullable<Scenario['spawns']>;
   private requested = new Set<number>();
   private listeners = new Set<() => void>();
+
+  /** Sim time of the first unanswered check-in or request, or null if none is waiting. */
+  waitingSince(callsign: string): number | null {
+    const ac = this.sim.byCallsign(callsign);
+    if (!ac || ac.comms !== this.mine) return null;
+    return this.waiting.get(callsign)?.at ?? null;
+  }
+  /** The same, but only for the first call of an aircraft with priority, not for a later request of it. */
+  prioritySince(callsign: string): number | null {
+    const first = this.waiting.get(callsign)?.call === 'checkIn' && this.sim.byCallsign(callsign)?.priority;
+    return first ? this.waitingSince(callsign) : null;
+  }
 
   constructor(
     readonly scenario: Scenario,
@@ -398,7 +415,9 @@ export class Session {
     const said = fix ? what.replace(fix, fix[0] + fix.slice(1).toLowerCase()) : what;
     this.requests.set(cs, { kind, fix, at: sim.time });
     this.stats.pilotRequests++;
-    this.pilotSays(cs, { text: `${cs}, ${what}`, speech: `${this.spoken(cs)}, ${said}` }, 0);
+    this.pilotSays(cs, { text: `${cs}, ${what}`, speech: `${this.spoken(cs)}, ${said}` }, 0, {
+      needsAnswer: 'request',
+    });
   }
 
   /** A new ATIS: the QNH moves by 1–2 hPa (7 times in 10), the wind veers or backs up to 25° and changes speed. */
@@ -442,6 +461,10 @@ export class Session {
       this.requests.delete(cs);
       // handed off or gone: the request no longer matters
       if (ac?.comms === 'app') this.stats.requestsIgnored++;
+    }
+    for (const cs of [...this.waiting.keys()]) {
+      const ac = sim.byCallsign(cs);
+      if (!ac || ac.comms !== this.mine) this.waiting.delete(cs);
     }
     // Uncaught readback errors
     for (const p of this.pendingErrors.filter((x) => sim.time > x.deadline)) {
@@ -576,6 +599,7 @@ export class Session {
           e.ac.callsign,
           this.role === 'tower' ? towerCheckIn(e.ac, this.sim) : checkIn(e.ac, this.sim),
           0,
+          { needsAnswer: 'checkIn', priority: !!e.ac.priority },
         );
         break;
       case 'established':
@@ -700,6 +724,7 @@ export class Session {
 
   private gone(ac: Aircraft) {
     this.radio.drop(ac.callsign);
+    this.waiting.delete(ac.callsign);
     if (this.selectedId === ac.id) this.selectedId = null;
     if (this.heardId === ac.id) this.heardId = null;
     // Pending readback errors can no longer be caught once the aircraft is gone.
@@ -745,6 +770,8 @@ export class Session {
       releasedAt?: number;
       onStart?: () => void;
       onLogged?: (id: number) => void;
+      needsAnswer?: 'checkIn' | 'request';
+      priority?: boolean;
     } = {},
   ) {
     const t: Transmission = {
@@ -754,6 +781,11 @@ export class Session {
       onStart: () => {
         extra.onStart?.();
         this.lastSaid.set(callsign, p);
+        if (extra.needsAnswer) {
+          const skip = extra.needsAnswer === 'checkIn' && this.contacted.has(callsign);
+          if (!skip && !this.waiting.has(callsign))
+            this.waiting.set(callsign, { at: this.sim.time, call: extra.needsAnswer });
+        }
         const entry = this.add({
           kind: 'pilot',
           id: this.nextEntry++,
@@ -763,6 +795,7 @@ export class Session {
           speech: p.speech,
           rb: extra.rb,
           detail: extra.detail,
+          priority: extra.priority,
         });
         extra.onLogged?.(entry.id);
       },
@@ -857,12 +890,14 @@ export class Session {
         understood: false,
         confidence: r.confidence,
         score: 0,
+        source,
       });
       this.system('Blocked: you transmitted while a pilot was talking. Say again.', 'warn');
       return r;
     }
 
     const understood = !!r.callsign && (r.commands.length > 0 || r.negative);
+    if (understood && r.callsign) this.waiting.delete(r.callsign);
     const sc = phraseScore(r.issues);
     s.transmissions++;
     s.phraseSum += sc;
@@ -881,6 +916,7 @@ export class Session {
       confidence: r.confidence,
       expected: nonStandard && r.callsign ? canonicalTransmission(r.callsign, r.commands, ctx) : undefined,
       score: sc,
+      source,
     });
 
     if (!r.callsign) {

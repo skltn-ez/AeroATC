@@ -18,6 +18,8 @@
   --amber-line: #5c4419;
   --amber-text: #f5d59a;
   --red: #ff6b6b;
+  --red-bg: #2a1216;
+  --red-line: #6b2a2f;
   --mono: 'Atkinson Hyperlegible Mono Variable', 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
   /* tower desk height (strip bays and ground radar) */
   --desk-h: clamp(200px, 28vh, 260px);
@@ -144,6 +146,50 @@ button {
 @media (max-width: 1500px) {
   .topbar.topbar-tower .brand .mono {
     display: none;
+  }
+}
+.topbar-actions {
+  display: flex;
+  gap: 6px;
+}
+@media (min-width: 901px) {
+  .topbar.topbar-radar {
+    gap: 12px;
+    padding: 8px 14px;
+  }
+  .topbar.topbar-radar .stats {
+    gap: 14px;
+  }
+}
+@media (min-width: 901px) and (max-width: 1599px) {
+  .topbar.topbar-radar .brand .mono {
+    display: none;
+  }
+}
+@media (min-width: 1280px) {
+  .topbar.topbar-radar .brand,
+  .topbar.topbar-radar .stats {
+    white-space: nowrap;
+  }
+}
+/* everything on one row from 1280 px; it still wraps rather than being cut off */
+@media (min-width: 1280px) and (max-width: 1599px) {
+  .topbar.topbar-radar {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .topbar.topbar-radar .seg button {
+    padding: 6px 8px;
+  }
+  .topbar.topbar-radar .stats {
+    gap: 8px;
+    font-size: 12.5px;
+  }
+  .topbar.topbar-radar .topbar-actions {
+    gap: 4px;
+  }
+  .topbar.topbar-radar .btn {
+    padding: 0 8px;
   }
 }
 .btn {
@@ -321,6 +367,42 @@ button {
   background: var(--amber-bg);
   border-color: var(--red);
 }
+.strip.priority {
+  border: 2px solid var(--red);
+  background: var(--red-bg);
+}
+.strip.selected.priority {
+  background: var(--blue-bg);
+  border-color: var(--red);
+}
+.strip.wait,
+.strip.selected.priority.wait {
+  border-left: 4px solid var(--amber);
+  padding-left: 7px;
+}
+.strip.priority .n {
+  color: var(--red);
+}
+.strip.priority .row {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.bay .strip.wait {
+  padding-left: 5px;
+}
+.strip.priority .prio {
+  margin-left: 0;
+}
+.answer {
+  color: var(--amber);
+  font-weight: 700;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  border: 1px solid var(--amber);
+  border-radius: 3px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
 .badge-noclr {
   border-radius: 3px;
   background: var(--red);
@@ -474,6 +556,12 @@ button {
   padding-left: 12px;
   border-left: 2px solid #26354d;
   color: var(--text2);
+}
+.entry.prio-call {
+  border-left: 4px solid var(--red);
+  background: var(--red-bg);
+  padding: 6px 8px;
+  border-radius: 6px;
 }
 .entry.system {
   color: var(--dim);
@@ -761,6 +849,12 @@ table.score td:last-child {
 .scope.tower-mode .tutorial {
   top: calc(var(--tools-bottom, 46px) + 12px);
 }
+.left .tutorial {
+  position: static;
+  width: auto;
+  margin: 12px 10px 4px;
+  flex: none;
+}
 .tutorial .say {
   font-family: var(--mono);
   color: var(--blue-text);
@@ -836,6 +930,39 @@ table.score td:last-child {
     width: 260px;
     flex-basis: 260px;
   }
+}
+.priority-banner {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--red);
+  border-radius: 8px;
+  background: var(--red-bg);
+  color: var(--text);
+  font-size: 14px;
+}
+.scope.tower-mode .priority-banner {
+  top: calc(var(--tools-bottom, 46px) + 12px);
+}
+.priority-banner .pb-tag {
+  color: var(--red);
+  font-weight: 700;
+}
+.priority-banner .pb-cs {
+  font-family: var(--mono);
+  font-weight: 700;
+}
+.priority-banner .pb-more {
+  color: var(--dim);
+  font-size: 12.5px;
 }
 .paused {
   position: absolute;

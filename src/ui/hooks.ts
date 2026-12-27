@@ -27,3 +27,18 @@ export const hhmmss = (simTime: number): string => {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${p(Math.floor(t / 3600) % 24)}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}`;
 };
+
+/** Wide windows have the strips column; follows the window. */
+export function useWide(): boolean {
+  const get = () => (typeof matchMedia === 'function' ? matchMedia('(min-width: 901px)').matches : true);
+  const [wide, setWide] = useState(get);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const mq = matchMedia('(min-width: 901px)');
+    const onChange = (e: MediaQueryListEvent) => setWide(e.matches);
+    setWide(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return wide;
+}

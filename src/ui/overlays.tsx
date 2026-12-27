@@ -1041,8 +1041,7 @@ export function HelpCard({ session, onInsert }: { session: Session; onInsert: (t
       <div class="help">
         <b>Command help</b>
         <span class="dim">
-          Click an aircraft or a strip to see example phrases. Aircraft marked “calling” are waiting for you
-          to answer.
+          Click an aircraft or a strip to see example phrases. Aircraft marked “ANSWER” are waiting for you.
         </span>
       </div>
     );

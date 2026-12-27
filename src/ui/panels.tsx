@@ -1,3 +1,4 @@
+import type { ComponentChild } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { approachName, dist, isOnGround, priorityTag, runwayById, runwayFrame, type Aircraft } from '../core';
 import { AIRPORT } from '../game/airport';
@@ -7,6 +8,7 @@ import { RULE_TEXT, chip } from '../phraseology/phrases';
 import type { ParseResult } from '../phraseology/parser';
 import type { VoiceState } from '../speech/voice';
 import { sounds } from '../sound/sounds';
+import { answerBadge, arrivalOrder, moveStrip, showConfidence } from './attention';
 import { hhmmss } from './hooks';
 
 const EXAMPLE_CS = AIRPORT.airlines.some((a) => a.icao === 'KLM')
@@ -61,7 +63,7 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
   const left = session.remainingSec;
   const speeds = [1, 2, 4, 8];
   return (
-    <header class={`topbar ${session.role === 'tower' ? 'topbar-tower' : ''}`}>
+    <header class={`topbar ${session.role === 'tower' ? 'topbar-tower' : 'topbar-radar'}`}>
       <div class="brand">
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 3 L19.5 20 L12 15.5 L4.5 20 Z" fill="#FFC45C" />
@@ -121,7 +123,7 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
           </span>
         </div>
       </div>
-      <div style="display:flex;gap:6px">
+      <div class="topbar-actions">
         <button
           type="button"
           class="btn"
@@ -161,7 +163,7 @@ function etaMin(ac: Readonly<Aircraft>, session: Session): number {
   return Math.max(0, Math.round((nm / Math.max(ac.gs, 120)) * 60));
 }
 
-export function Strips({ session }: { session: Session }) {
+export function Strips({ session, top }: { session: Session; top?: ComponentChild }) {
   // Manual order (drag or Alt+arrows); aircraft the player has not placed follow in ETA order.
   const [order, setOrder] = useState<number[]>([]);
   const dragId = useRef<number | null>(null);
@@ -169,27 +171,35 @@ export function Strips({ session }: { session: Session }) {
   // Tower keeps a landed arrival's strip until it has vacated
   const arrivals = all.filter((a) => a.kind === 'arrival' && (session.role === 'tower' || !isOnGround(a)));
   const departures = all.filter((a) => a.kind === 'departure');
-  const rank = (a: Readonly<Aircraft>) => {
-    const i = order.indexOf(a.id);
-    return i >= 0 ? i : 1000 + etaMin(a, session);
-  };
-  const sorted = [...arrivals].sort((a, b) => rank(a) - rank(b));
+  const items = arrivals.map((a) => {
+    const since = session.prioritySince(a.callsign);
+    return { id: a.id, eta: etaMin(a, session), pinned: since };
+  });
+  const { normal, shown } = arrivalOrder(items, order);
+  const byId = new Map(arrivals.map((a) => [a.id, a]));
+  const sorted = shown.map((id) => byId.get(id)).filter((a): a is Readonly<Aircraft> => a !== undefined);
+  const pinnedSet = new Set(items.filter((it) => it.pinned !== null).map((it) => it.id));
   const alerts = new Set(session.sim.conflicts.flatMap((c) => [c.a, c.b]));
 
   const move = (id: number, toIndex: number) => {
-    const ids = sorted.map((a) => a.id).filter((x) => x !== id);
-    ids.splice(Math.max(0, Math.min(ids.length, toIndex)), 0, id);
-    setOrder(ids);
+    setOrder(moveStrip(normal, shown, id, toIndex, pinnedSet));
     sounds.click();
   };
 
   const strip = (ac: Readonly<Aircraft>, n: number | null) => {
     const est = ac.nav.mode === 'loc';
+    const waiting = session.waitingSince(ac.callsign);
+    const answer = answerBadge(waiting, session.sim.time);
+    const pinned = n !== null && pinnedSet.has(ac.id);
     const cls = [
       'strip',
       session.selectedId === ac.id ? 'selected' : est ? 'est' : alerts.has(ac.id) ? 'alert' : '',
       ac.comms === 'none' ? 'pending' : '',
-    ].join(' ');
+      answer ? 'wait' : '',
+      ac.priority ? 'priority' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
     const where =
       session.role === 'tower' && GROUND_WHERE[ac.nav.mode]
         ? GROUND_WHERE[ac.nav.mode]
@@ -211,17 +221,20 @@ export function Strips({ session }: { session: Session }) {
           ? COMMS_LABEL[ac.comms]
           : ac.landClear || ac.takeoffClear
             ? 'CLR'
-            : !session.wasContacted(ac.callsign)
-              ? 'calling'
-              : null;
+            : null;
+    const waitSeconds = waiting === null ? 0 : Math.max(0, session.sim.time - waiting);
+    const waitingLabel =
+      waiting !== null
+        ? `, needs an answer${waitSeconds > 30 ? `, ${Math.floor(waitSeconds / 60)}:${String(Math.floor(waitSeconds % 60)).padStart(2, '0')}` : ''}`
+        : '';
     return (
       <button
         type="button"
         key={ac.id}
         class={cls}
-        draggable={n !== null}
+        draggable={n !== null && !pinned}
         aria-pressed={session.selectedId === ac.id}
-        aria-label={`${ac.callsign}, ${ac.type}, ${where}, ${Math.round(ac.alt / 100) * 100} feet${status ? ', ' + status : ''}`}
+        aria-label={`${ac.callsign}, ${ac.type}, ${where}, ${Math.round(ac.alt / 100) * 100} feet${waitingLabel}${!answer && status ? ', ' + status : ''}`}
         onClick={() => session.select(ac.id)}
         onDragStart={() => (dragId.current = ac.id)}
         onDragOver={(e) => e.preventDefault()}
@@ -231,20 +244,24 @@ export function Strips({ session }: { session: Session }) {
           dragId.current = null;
         }}
         onKeyDown={(e) => {
-          if (n === null || !e.altKey) return;
+          if (n === null || pinned || !e.altKey) return;
           if (e.key === 'ArrowUp') move(ac.id, n - 2);
           if (e.key === 'ArrowDown') move(ac.id, n);
         }}
       >
-        {n !== null && <span class="n">{n}</span>}
+        {n !== null && <span class="n">{pinned ? '!' : n}</span>}
         <span class="col">
           <span class="row">
             <span class="cs">{ac.callsign}</span>
             {ac.priority && <span class="prio">{priorityTag(ac.priority)}</span>}
-            <span class="dim">
-              {status ??
-                (ac.kind === 'arrival' ? `+${etaMin(ac, session)}` : isOnGround(ac) ? '' : 'airborne')}
-            </span>
+            {answer ? (
+              <span class="answer">{answer}</span>
+            ) : (
+              <span class="dim">
+                {status ??
+                  (ac.kind === 'arrival' ? `+${etaMin(ac, session)}` : isOnGround(ac) ? '' : 'airborne')}
+              </span>
+            )}
           </span>
           <span class="row sub">
             <span>
@@ -261,7 +278,7 @@ export function Strips({ session }: { session: Session }) {
             </span>
           </span>
         </span>
-        {n !== null && (
+        {n !== null && !pinned && (
           <svg width="10" height="16" viewBox="0 0 10 16" fill="#3A4860" aria-hidden="true">
             <circle cx="2" cy="3" r="1.4" />
             <circle cx="8" cy="3" r="1.4" />
@@ -277,6 +294,7 @@ export function Strips({ session }: { session: Session }) {
 
   return (
     <aside class="left" aria-label="Flight strips">
+      {top}
       <div class="panel-title">
         <span>ARRIVAL SEQUENCE</span>
         <span>RWY {AIRPORT.config.landing}</span>
@@ -337,7 +355,7 @@ function Entry({
   if (e.kind === 'pilot') {
     const flagged = e.rb === 'caught' || (reveal && e.rb === 'missed');
     return (
-      <div class={`entry ${flagged ? 'rberr' : 'pilot'}`}>
+      <div class={`entry ${flagged ? 'rberr' : 'pilot'}${e.priority ? ' prio-call' : ''}`}>
         <div class="meta">
           <span class="who">{e.callsign}</span>
           <span>{hhmmss(e.time)}</span>
@@ -539,6 +557,17 @@ export function PttBar({
     h.i = i;
     setDraft(i === -1 ? h.draft : h.list[h.list.length - 1 - i]!);
   };
+  const lastYou = [...session.log]
+    .reverse()
+    .find((e): e is Extract<LogEntry, { kind: 'you' }> => e.kind === 'you');
+  const confVisible = showConfidence(
+    voice.status,
+    draft,
+    lastYou ? { source: lastYou.source, time: lastYou.time } : undefined,
+    session.sim.time,
+  );
+  const confCallsign = live ? preview?.callsign : lastYou?.callsign;
+  const confValue = confCallsign ? (live ? (preview?.confidence ?? 0) : (lastYou?.confidence ?? 0)) : 0;
   const micClass = `mic ${voice.status === 'recording' ? 'live' : voice.status === 'ready' || voice.status === 'transcribing' ? 'ready' : ''}`;
   return (
     <footer class="pttbar">
@@ -630,13 +659,16 @@ export function PttBar({
                   recall(e.key === 'ArrowUp' ? 1 : -1);
                 }
               }}
-              placeholder={`${session.selected?.callsign ?? EXAMPLE_CS}, ${
-                session.role !== 'tower'
-                  ? 'turn left heading 270'
-                  : session.selected?.kind === 'departure'
-                    ? `runway ${AIRPORT.config.departure}, line up and wait`
-                    : `runway ${AIRPORT.config.landing}, cleared to land`
-              }`}
+              placeholder={
+                session.lesson?.steps[session.lessonStep]?.say ??
+                `${session.selected?.callsign ?? EXAMPLE_CS}, ${
+                  session.role !== 'tower'
+                    ? 'turn left heading 270'
+                    : session.selected?.kind === 'departure'
+                      ? `runway ${AIRPORT.config.departure}, line up and wait`
+                      : `runway ${AIRPORT.config.landing}, cleared to land`
+                }`
+              }
               aria-label="Type a transmission and press Enter to send. Up and Down recall earlier ones."
               autocomplete="off"
               spellcheck={false}
@@ -657,15 +689,17 @@ export function PttBar({
           {warning && <span class="chip warn">⚠ {warning}</span>}
         </span>
       </div>
-      <div class="conf" aria-label="Callsign confidence">
-        <span>Confidence</span>
-        <div class="bar">
-          <div style={{ width: `${Math.round((preview?.callsign ? preview.confidence : 0) * 100)}%` }} />
+      {confVisible && (
+        <div class="conf" aria-label="Callsign confidence">
+          <span>Confidence</span>
+          <div class="bar">
+            <div style={{ width: `${Math.round(confValue * 100)}%` }} />
+          </div>
+          <span class="mono" style="color:var(--text2)">
+            {confCallsign ? `${Math.round(confValue * 100)}%` : '—'}
+          </span>
         </div>
-        <span class="mono" style="color:var(--text2)">
-          {preview?.callsign ? `${Math.round(preview.confidence * 100)}%` : '—'}
-        </span>
-      </div>
+      )}
     </footer>
   );
 }

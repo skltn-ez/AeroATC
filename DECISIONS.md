@@ -292,3 +292,8 @@ Measured on an RTX 3050 laptop, from letting go of push-to-talk to the pilot's f
 
 - **Only the Realistic style moves in steps** (the owner's choice). The Modern approach radar glided already; now Kathmandu Ground, which has one look, and the tower's ground radar in Modern do too. Realistic keeps its 4 s sweep, and half-second steps on the tower's ground radar.
 - **Ground aircraft are drawn between the last two ticks**, up to half a second behind the simulation, so they never overshoot where they stop (`src/game/groundMotion.ts`). The simulation itself is unchanged. Their labels travel with them.
+
+## New radar screen (2026-12-27)
+
+- **"Waiting" starts when a call is heard, not when it is queued**, and ends at any understood transmission to that aircraft. The red banner is only for an aircraft's first call with priority: a later request of the same aircraft gets the ordinary badge.
+- **A priority aircraft is only shown first, not moved**: the dragged order is kept underneath, so it goes back to its place once answered.

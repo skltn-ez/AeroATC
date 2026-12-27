@@ -9,10 +9,11 @@ import { Tts } from '../speech/tts';
 import { webGpuHint } from '../speech/voice';
 import { sounds } from '../sound/sounds';
 import { VoiceInput } from '../speech/voiceInput';
-import { useSession } from './hooks';
+import { useSession, useWide } from './hooks';
 import { Learn } from './learn';
 import { Debrief, HelpCard, Menu, SettingsDialog, TutorialCard, type Progress } from './overlays';
 import { PttBar, RadioPanel, Strips, TopBar } from './panels';
+import { PriorityBanner } from './PriorityBanner';
 import { RealisticChrome, RealisticDcb, RealisticLog } from './realistic';
 import { ScopeView } from './ScopeView';
 import { TowerView } from './TowerView';
@@ -381,9 +382,11 @@ interface GameProps {
 function Game(p: GameProps) {
   const { session, settings } = p;
   useSession(session);
+  const wide = useWide();
   const tower = session.scenario.view === 'tower';
   const realistic = settings.display === 'realistic' && !tower;
   const realTower = settings.display === 'realistic' && tower;
+  const lessonInLeft = !!session.lesson && !session.finished && !realistic && !tower && wide;
   // once per browser: Whisper base could not run, and how to turn on WebGPU
   const [gpuHintSeen, setGpuHintSeen] = useState(() => load('hints', { webgpu: false }).webgpu);
   const fellBack = settings.asr === 'whisper-base' ? p.voice.state.fellBack : undefined;
@@ -432,7 +435,12 @@ function Game(p: GameProps) {
         />
       )}
       <div class="body">
-        {!realistic && !tower && <Strips session={session} />}
+        {!realistic && !tower && (
+          <Strips
+            session={session}
+            top={lessonInLeft ? <TutorialCard session={session} onInsert={p.insert} /> : undefined}
+          />
+        )}
         <main class={`scope ${tower ? 'tower-mode' : ''}`}>
           <h1 class="sr-only">
             {APP_NAME} · {session.scenario.name}
@@ -458,6 +466,7 @@ function Game(p: GameProps) {
               recenter={p.recenter}
               onCycleRange={p.onCycleRange}
               onToggleHeadings={() => p.patch({ showHeadings: !settings.showHeadings })}
+              onToggleKey={() => p.patch({ showKey: !settings.showKey })}
             />
           )}
           {realistic && (
@@ -469,7 +478,10 @@ function Game(p: GameProps) {
               dcb={p.dcb}
             />
           )}
-          {session.lesson && !session.finished && <TutorialCard session={session} onInsert={p.insert} />}
+          {!realistic && !realTower && !session.finished && <PriorityBanner session={session} />}
+          {!lessonInLeft && session.lesson && !session.finished && (
+            <TutorialCard session={session} onInsert={p.insert} />
+          )}
           {!realistic && !realTower && !session.lesson && session.mode === 'beginner' && (
             <HelpCard session={session} onInsert={p.insert} />
           )}

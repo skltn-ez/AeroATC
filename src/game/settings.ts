@@ -21,6 +21,8 @@ export interface Settings {
   showIntent: boolean;
   /** Radar: compass rose and headings in the data blocks. */
   showHeadings: boolean;
+  /** Scope colour key, off by default so it does not cover the radar. */
+  showKey: boolean;
   /** KeyboardEvent.code of the push-to-talk key. */
   pttKey: string;
   /** Tower view graphics; auto picks by measured frame time. */
@@ -47,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showTrails: true,
   showIntent: true,
   showHeadings: false,
+  showKey: false,
   pttKey: 'Space',
   graphics: 'auto',
   menuSound: false,

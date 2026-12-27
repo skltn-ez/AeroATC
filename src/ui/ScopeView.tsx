@@ -17,6 +17,7 @@ interface Props {
   recenter: number;
   onCycleRange: () => void;
   onToggleHeadings: () => void;
+  onToggleKey: () => void;
 }
 
 /** The radar canvas. Owns the frame loop: advances the session, then draws. */
@@ -28,6 +29,7 @@ export function ScopeView({
   recenter,
   onCycleRange,
   onToggleHeadings,
+  onToggleKey,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const view = useRef<View>({ cx: 0, cy: 2, scale: 8, w: 800, h: 600 });
@@ -154,25 +156,27 @@ export function ScopeView({
       />
       {!realistic && (
         <>
-          <div class="scope-legend" aria-hidden="true">
-            <span>
-              <i style="background:#5CC8FF" />
-              Selected / heard
-            </span>
-            <span>
-              <i style="background:#7AD7A8" />
-              Established {approachName(runwayById(AIRPORT, AIRPORT.config.landing))}
-            </span>
-            <span>
-              <i style="background:#F5B04C" />
-              Conflict
-            </span>
-            <span>
-              <i style="height:0;width:14px;border-top:1px dashed #8B97AB" />
-              Cleared route
-            </span>
-            <span>▼ Departure</span>
-          </div>
+          {session.settings.showKey && (
+            <div class="scope-legend" role="group" aria-label="Colour key">
+              <span>
+                <i style="background:#5CC8FF" />
+                Selected / heard
+              </span>
+              <span>
+                <i style="background:#7AD7A8" />
+                Established {approachName(runwayById(AIRPORT, AIRPORT.config.landing))}
+              </span>
+              <span>
+                <i style="background:#F5B04C" />
+                Conflict
+              </span>
+              <span>
+                <i style="height:0;width:14px;border-top:1px dashed #8B97AB" />
+                Cleared route
+              </span>
+              <span>▼ Departure</span>
+            </div>
+          )}
           <div class="scope-tools">
             <button type="button" class="chipbtn" onClick={onCycleRange} title="Change range and re-centre">
               Range {range} NM
@@ -196,10 +200,15 @@ export function ScopeView({
             >
               Headings <kbd>C</kbd>
             </button>
-            <span class="chipbtn">QNH {session.sim.qnh}</span>
-            <span class="chipbtn">
-              Wind {String(session.sim.env.wind.dir).padStart(3, '0')}/{session.sim.env.wind.speed}
-            </span>
+            <button
+              type="button"
+              class="chipbtn"
+              aria-pressed={session.settings.showKey}
+              onClick={onToggleKey}
+              title="What the colours and symbols mean"
+            >
+              Key
+            </button>
           </div>
         </>
       )}
