@@ -142,6 +142,8 @@ export interface GroundSimApi {
     via: readonly string[],
     holdShort?: string,
   ): { ok: true; points: P2[] } | { ok: false; text: string };
+  /** The way as far as it is given, before a goal is picked; null when nothing can be reached. */
+  previewVia?(callsign: string, via: readonly string[]): P2[] | null;
   /** The taxiway names of the shortest way it could be given now, or none. */
   wayNames?(callsign: string, to: TaxiGoal): string[];
   command(callsign: string, cmd: GroundCommand): GroundResult;

@@ -180,6 +180,10 @@ export class GroundWorld implements GroundSimApi {
     return this.sim.previewWay(callsign, to, via, holdShort);
   }
 
+  previewVia(callsign: string, via: readonly string[]): P2[] | null {
+    return this.sim.previewVia(callsign, via);
+  }
+
   wayNames(callsign: string, to: TaxiGoal): string[] {
     return this.sim.wayNames(callsign, to);
   }

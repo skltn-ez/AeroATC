@@ -942,6 +942,47 @@ export class GroundSim implements GroundSimApi {
     return route.ok ? { ok: true, points: [...prefix, ...route.points] } : { ok: false, text: route.text };
   }
 
+  /**
+   * The way as far as it is given, for drawing it before a goal is picked: the way the aircraft would really
+   * take over `via` (out of its stand first, never backwards), up to a little way along the last taxiway named.
+   */
+  previewVia(callsign: string, via: readonly string[]): P2[] | null {
+    const rec = this.byCallsign.get(callsign);
+    const last = via[via.length - 1];
+    if (!rec || !last) return null;
+    const { ac } = rec;
+    // The likely goal first: any way over these taxiways starts the same.
+    const goals: TaxiGoal[] = this.map.holds
+      .filter((h) => h.kind === 'runway')
+      .map((h): TaxiGoal => ({ kind: 'hold', id: h.id }))
+      .sort((a, b) => Number(b.id === 'L') - Number(a.id === 'L'));
+    if (ac.kind === 'arrival' && ac.stand) goals.unshift({ kind: 'stand', id: ac.stand });
+    for (const to of goals) {
+      const way = this.previewWay(callsign, to, via);
+      if (!way.ok) continue;
+      const s = this.reaches(way.points, last);
+      if (s !== null) return trimTo(way.points, Math.min(s + 60, polyLength(way.points)));
+    }
+    // The last one named leads nowhere from here: keep the part that works.
+    return this.previewVia(callsign, via.slice(0, -1));
+  }
+
+  /** Metres along a way to where it turns onto a taxiway. */
+  private reaches(pts: readonly P2[], name: string): number | null {
+    const { nodes, adj } = this.map.graph;
+    let s = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1]!;
+      const b = pts[i]!;
+      const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+      for (let n = 0; n < nodes.length; n++)
+        for (const e of adj[n]!)
+          if (e.ref === name && n < e.to && nearestOnSegment(mid, nodes[n]!, nodes[e.to]!).d < 1) return s;
+      s += dist(a, b);
+    }
+    return null;
+  }
+
   /** The taxiway names of the shortest way it could be given now, or none. */
   wayNames(callsign: string, to: TaxiGoal): string[] {
     const rec = this.byCallsign.get(callsign);
