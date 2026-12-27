@@ -350,6 +350,7 @@ describe('GroundTrafficView label follow', () => {
       const startPx = { x: -100, y: frame.h / 2 };
       const endPx = { x: frame.w / 2, y: frame.h / 2 };
       const steps = 40;
+      let checks = 0;
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const px = startPx.x + (endPx.x - startPx.x) * t;
@@ -369,8 +370,10 @@ describe('GroundTrafficView label follow', () => {
           expect(dist).toBeGreaterThanOrEqual(7);
           // nor hang far from it, as when it was waiting at the edge
           expect(dist).toBeLessThanOrEqual(20);
+          checks++;
         }
       }
+      expect(checks).toBeGreaterThan(0);
     } finally {
       vi.unstubAllGlobals();
     }
