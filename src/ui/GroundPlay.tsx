@@ -353,7 +353,7 @@ export function GroundPlay(p: {
 
   useEffect(() => {
     if (saidStep < 0) return;
-    const t = setTimeout(() => setSaidStep(-1), 10000);
+    const t = setTimeout(() => setSaidStep(-1), 4000);
     return () => clearTimeout(t);
   }, [saidStep]);
 
@@ -1216,7 +1216,7 @@ export function GroundPlay(p: {
             </div>
           </div>
           <div ref={logRef} class="log" role="log" aria-live="polite" aria-label="Radio log" tabIndex={0}>
-            {session.log.map((e) => (
+            {session.log.slice(-300).map((e) => (
               <LogEntryView key={e.id} e={e} clockAt={(t) => session.clockAt(t)} />
             ))}
             {!session.log.length && <span class="dim">Transmissions will appear here.</span>}
@@ -1267,15 +1267,15 @@ export function GroundPlay(p: {
               (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
               onPttDown();
             }}
-            onPointerUp={() => voice.status === 'recording' && onPttUp()}
-            onPointerCancel={() => voice.status === 'recording' && onPttUp()}
+            onPointerUp={onPttUp}
+            onPointerCancel={onPttUp}
             onKeyDown={(e) => {
               if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
                 e.preventDefault();
                 onPttDown();
               }
             }}
-            onKeyUp={(e) => (e.key === 'Enter' || e.key === ' ') && voice.status === 'recording' && onPttUp()}
+            onKeyUp={(e) => (e.key === 'Enter' || e.key === ' ') && onPttUp()}
           >
             Hold to talk
           </button>

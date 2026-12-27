@@ -257,8 +257,9 @@ export function GroundGame(p: {
     });
   };
 
-  const liveRef = useRef({ pttDown, pttUp, session });
-  liveRef.current = { pttDown, pttUp, session };
+  const canTalk = voice.state.status === 'ready' || voice.state.status === 'recording';
+  const liveRef = useRef({ pttDown, pttUp, session, canTalk });
+  liveRef.current = { pttDown, pttUp, session, canTalk };
 
   // Keyboard: PTT key (hold), Enter to focus text box, Escape to deselect.
   useEffect(() => {
@@ -272,6 +273,8 @@ export function GroundGame(p: {
       )
         return;
       if (e.code === settingsRef.current.pttKey) {
+        // Without voice, Space presses the focused button as usual.
+        if (!liveRef.current.canTalk && e.target instanceof HTMLButtonElement) return;
         e.preventDefault();
         if (!e.repeat) d();
       } else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {

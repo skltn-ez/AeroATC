@@ -127,3 +127,28 @@ describe('an impatient player', () => {
     }, 30000);
   }
 });
+
+test('the lane lesson also accepts "give way" instead of "hold position"', async () => {
+  const lesson = GROUND_LESSONS.find((l) => l.id === 'lane')!;
+  const world = new GroundWorld(MAP, VNKT, {
+    seed: 1,
+    arrivalsPerHour: 0,
+    departuresPerHour: 0,
+    startParked: 0,
+    landing: '02',
+  });
+  lesson.setup(world);
+  const session = new GroundSession({ mode: 'beginner', world, map: MAP, airport: VNKT });
+  session.setSpeed(4);
+  session.transmit('HIM404 give way to BHA404', 'typed');
+  let shown = 0;
+  for (let i = 0; shown < lesson.steps.length && world.time < 1200; i++) {
+    session.update(250);
+    await vi.advanceTimersByTimeAsync(250);
+    while (lesson.steps[shown]?.done(session)) shown++;
+    const say = lesson.steps[shown]?.say;
+    if (say && shown > 0 && i % 20 === 0) session.transmit(say, 'typed');
+  }
+  session.finish();
+  expect(shown, lesson.steps[shown]?.text).toBe(lesson.steps.length);
+}, 30000);
