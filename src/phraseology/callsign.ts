@@ -68,6 +68,72 @@ export function matchCallsign(
   return { callsign: ambiguous ? null : top[0], confidence: top[1].score, ambiguous, consumed: top[1].k };
 }
 
+/** A partial name (or fuzzy prefix of it) of at least 3 letters. */
+function fitsName(said: string, name: string): boolean {
+  return (
+    said.length >= 3 && said.length <= name.length && similarity(said, name.slice(0, said.length)) >= 0.75
+  );
+}
+
+/**
+ * Best early guess of the called aircraft while the player is still speaking.
+ * Returns a callsign only when a full match exists or exactly one aircraft fits a half-said name/number.
+ */
+export function earlyCallsign(
+  ws: readonly string[],
+  onFrequency: readonly string[],
+  airlines: readonly Airline[],
+): string | null {
+  const m = matchCallsign(ws, onFrequency, airlines);
+  if (m.callsign) return m.callsign;
+
+  const fits = new Set<string>();
+  for (const cs of onFrequency) {
+    let matched = false;
+    for (const [name, num] of forms(cs, airlines)) {
+      for (let k = 1; k <= ws.length && !matched; k++) {
+        const nameWords = ws.slice(0, k);
+        const numWords = ws.slice(k);
+        const numSaid = compact(numWords, true);
+        if (!/^(\d[a-z\d]*)?$/.test(numSaid)) continue; // "3HM" has letters too
+        if (!num.startsWith(numSaid)) continue;
+        for (const spell of [true, false]) {
+          const said = compact(nameWords, spell);
+          if (/^[a-z]+$/.test(said) && fitsName(said, name)) {
+            matched = true;
+            break;
+          }
+        }
+      }
+      if (matched) break;
+    }
+    if (matched) fits.add(cs);
+  }
+  if (fits.size !== 1) return null;
+  return [...fits][0]!;
+}
+
+/**
+ * The highlight while the player talks. In the first half second Whisper sometimes guesses a flight number nobody
+ * has said yet, so with several aircraft of one airline a guess counts once two live transcripts in a row agree.
+ */
+export class EarlyCall {
+  private last: string | null = null;
+
+  reset() {
+    this.last = null;
+  }
+
+  hear(ws: readonly string[], onFrequency: readonly string[], airlines: readonly Airline[]): string | null {
+    const cs = earlyCallsign(ws, onFrequency, airlines);
+    const agreed = cs === this.last;
+    this.last = cs;
+    if (!cs) return null;
+    const alone = onFrequency.filter((o) => o.slice(0, 3) === cs.slice(0, 3)).length === 1;
+    return alone || agreed ? cs : null;
+  }
+}
+
 const SPOKEN_DIGIT = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'niner'];
 const SPOKEN_LETTER: Record<string, string> = {
   A: 'Alfa',

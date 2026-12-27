@@ -102,6 +102,7 @@ function useGroundSession(session: GroundSessionApi) {
 function StripItem({
   ac,
   selected,
+  heard,
   simTime,
   towerStyle,
   hasAdvice,
@@ -109,6 +110,7 @@ function StripItem({
 }: {
   ac: Readonly<GroundAircraft>;
   selected: boolean;
+  heard?: boolean;
   simTime: number;
   towerStyle?: boolean;
   hasAdvice?: boolean;
@@ -122,6 +124,7 @@ function StripItem({
   const cls = [
     'gp-strip',
     selected ? 'selected' : '',
+    heard ? 'heard' : '',
     waiting ? 'waiting' : '',
     headOn ? 'headon' : '',
     towerStyle ? 'tower' : '',
@@ -137,6 +140,7 @@ function StripItem({
       aria-pressed={selected}
       aria-label={`${ac.callsign}, ${ac.type}, ${route}, ${state}${waitStr ? `, ${waitStr}` : ''}`}
       onClick={onSelect}
+      style={heard ? { outline: '2px solid #ffd54a', outlineOffset: '-1px' } : undefined}
     >
       <div class="gp-strip-row">
         <span class="gp-strip-cs">
@@ -468,6 +472,7 @@ export function GroundPlay(p: {
             frame,
             aircraft: session.sim.aircraft,
             selected: session.selected,
+            heard: session.heard,
             draft: draftPreviewRef.current.points,
             draftOk: draftPreviewRef.current.ok,
             time: session.sim.time,
@@ -795,6 +800,7 @@ export function GroundPlay(p: {
                 key={ac.id}
                 ac={ac}
                 selected={session.selected === ac.callsign}
+                heard={session.heard === ac.callsign}
                 simTime={session.sim.time}
                 hasAdvice={session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null}
                 onSelect={() => session.select(ac.callsign)}
@@ -817,6 +823,7 @@ export function GroundPlay(p: {
                 key={ac.id}
                 ac={ac}
                 selected={session.selected === ac.callsign}
+                heard={session.heard === ac.callsign}
                 simTime={session.sim.time}
                 hasAdvice={session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null}
                 onSelect={() => session.select(ac.callsign)}
@@ -839,6 +846,7 @@ export function GroundPlay(p: {
                 key={ac.id}
                 ac={ac}
                 selected={session.selected === ac.callsign}
+                heard={session.heard === ac.callsign}
                 simTime={session.sim.time}
                 towerStyle={ac.comms === 'tower'}
                 hasAdvice={session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null}

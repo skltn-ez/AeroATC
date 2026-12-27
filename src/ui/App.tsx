@@ -147,6 +147,7 @@ export function App() {
     const blocked = session.keyUp();
     void voice.stop().then((text) => {
       if (text) session.transmit(text, 'voice', blocked, releasedAt);
+      else session.hear('');
     });
   };
   const live = useRef({ pttDown, pttUp, session, patch, showGround });

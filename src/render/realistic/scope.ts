@@ -207,6 +207,13 @@ export function drawRealistic(
       ctx.arc(p.x, p.y, (ap.separationNm ?? 3) * view.scale, 0, Math.PI * 2);
       ctx.stroke();
     }
+    if (ac.id === scene.heardId) {
+      ctx.strokeStyle = '#ffd54a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 20, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     if (ac.comms === 'none') {
       // unassociated target: green cross and altitude only

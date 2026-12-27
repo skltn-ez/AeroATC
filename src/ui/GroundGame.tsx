@@ -133,6 +133,7 @@ export function GroundGame(p: {
     const blocked = session.keyUp();
     void voice.stop().then((text) => {
       if (text) session.transmit(text, 'voice', blocked);
+      else session.partial(null);
     });
   };
 

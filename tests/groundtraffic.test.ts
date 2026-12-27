@@ -4,6 +4,7 @@ import type { GroundAircraft } from '../src/core/ground/types';
 import { fitFrame, fromPx, toPx, zoomFrame } from '../src/render/groundmap';
 import {
   GroundTrafficView,
+  edgeMarker,
   pickAircraft,
   placeTrafficLabels,
   trafficLabel,
@@ -260,5 +261,62 @@ describe('pickAircraft', () => {
     };
     expect(typeof GroundTrafficView).toBe('function');
     expect(typeof checkType).toBe('function');
+  });
+});
+
+describe('edgeMarker', () => {
+  const w = 800;
+  const h = 600;
+  const inset = 26;
+
+  test('returns null when inside the canvas', () => {
+    expect(edgeMarker({ x: 400, y: 300 }, w, h, inset)).toBeNull();
+    expect(edgeMarker({ x: 0, y: 0 }, w, h, inset)).toBeNull();
+    expect(edgeMarker({ x: w, y: h }, w, h, inset)).toBeNull();
+  });
+
+  test('marks a point off the left side', () => {
+    const m = edgeMarker({ x: -200, y: 300 }, w, h, inset);
+    expect(m).not.toBeNull();
+    expect(m!.x).toBe(inset);
+    expect(m!.y).toBeCloseTo(300, 5);
+    expect(m!.angle).toBeCloseTo(Math.PI, 5);
+  });
+
+  test('marks a point off the right side', () => {
+    const m = edgeMarker({ x: 1200, y: 300 }, w, h, inset);
+    expect(m).not.toBeNull();
+    expect(m!.x).toBe(w - inset);
+    expect(m!.y).toBeCloseTo(300, 5);
+    expect(m!.angle).toBeCloseTo(0, 5);
+  });
+
+  test('marks a point off the top side', () => {
+    const m = edgeMarker({ x: 400, y: -200 }, w, h, inset);
+    expect(m).not.toBeNull();
+    expect(m!.x).toBeCloseTo(400, 5);
+    expect(m!.y).toBe(inset);
+    expect(m!.angle).toBeCloseTo(-Math.PI / 2, 5);
+  });
+
+  test('marks a point off the bottom side', () => {
+    const m = edgeMarker({ x: 400, y: 900 }, w, h, inset);
+    expect(m).not.toBeNull();
+    expect(m!.x).toBeCloseTo(400, 5);
+    expect(m!.y).toBe(h - inset);
+    expect(m!.angle).toBeCloseTo(Math.PI / 2, 5);
+  });
+
+  test('marks a corner point on the correct edge', () => {
+    const m = edgeMarker({ x: 1200, y: -400 }, w, h, inset);
+    expect(m).not.toBeNull();
+    const onRight = Math.abs(m!.x - (w - inset)) < 1e-6;
+    const onTop = Math.abs(m!.y - inset) < 1e-6;
+    expect(onRight || onTop).toBe(true);
+    expect(m!.x).toBeGreaterThanOrEqual(inset);
+    expect(m!.x).toBeLessThanOrEqual(w - inset);
+    expect(m!.y).toBeGreaterThanOrEqual(inset);
+    expect(m!.y).toBeLessThanOrEqual(h - inset);
+    expect(m!.angle).toBeCloseTo(Math.atan2(-400 - 300, 1200 - 400), 5);
   });
 });

@@ -14,6 +14,8 @@ export interface TrafficScene {
   frame: MapFrame;
   aircraft: readonly Readonly<GroundAircraft>[];
   selected: string | null;
+  /** Callsign of the aircraft the player is currently talking to. */
+  heard?: string | null;
   /** A route being built by the player. */
   draft?: readonly P2[] | null;
   draftOk?: boolean;
@@ -274,6 +276,43 @@ export function pickAircraft(
   return best?.callsign ?? null;
 }
 
+/**
+ * Position an off-screen marker on the inset edge of a canvas, pointing toward `at`.
+ * Returns null when `at` is inside the canvas.
+ */
+export function edgeMarker(
+  at: { x: number; y: number },
+  w: number,
+  h: number,
+  inset: number,
+): { x: number; y: number; angle: number } | null {
+  if (at.x >= 0 && at.x <= w && at.y >= 0 && at.y <= h) return null;
+  const cx = w / 2;
+  const cy = h / 2;
+  const dx = at.x - cx;
+  const dy = at.y - cy;
+  if (dx === 0 && dy === 0) return null;
+  const minX = inset;
+  const maxX = w - inset;
+  const minY = inset;
+  const maxY = h - inset;
+  let t = Infinity;
+  if (dx !== 0) {
+    const tx = dx > 0 ? (maxX - cx) / dx : (minX - cx) / dx;
+    if (tx > 0) t = Math.min(t, tx);
+  }
+  if (dy !== 0) {
+    const ty = dy > 0 ? (maxY - cy) / dy : (minY - cy) / dy;
+    if (ty > 0) t = Math.min(t, ty);
+  }
+  if (!Number.isFinite(t)) return null;
+  return {
+    x: Math.max(minX, Math.min(maxX, cx + dx * t)),
+    y: Math.max(minY, Math.min(maxY, cy + dy * t)),
+    angle: Math.atan2(dy, dx),
+  };
+}
+
 function strokePolyline(g: CanvasRenderingContext2D, pts: { x: number; y: number }[]): void {
   if (pts.length === 0) return;
   g.beginPath();
@@ -370,32 +409,50 @@ export class GroundTrafficView {
       g.restore();
     }
 
-    // Aircraft (draw selected last so it sits on top)
+    // Aircraft (draw selected/heard last so they sit on top)
     const ordered = [...scene.aircraft].sort((a, b) => {
-      const as = a.callsign === scene.selected ? 1 : 0;
-      const bs = b.callsign === scene.selected ? 1 : 0;
-      return as - bs;
+      const top = (x: Readonly<GroundAircraft>) =>
+        x.callsign === scene.heard ? 2 : x.callsign === scene.selected ? 1 : 0;
+      return top(a) - top(b);
     });
     for (const ac of ordered) {
       const isSelected = ac.callsign === scene.selected;
+      const isHeard = ac.callsign === scene.heard;
       const at = p2(ac.pos);
       const ang = headingPxRad(ap, ac.pos, ac.headingDeg);
+      const { len } = sizeFor(ac.type);
+      const lenPx = len * Math.max(frame.scale, 9 / len);
       g.save();
-      if (ac.phase === 'parked' && !isSelected) g.globalAlpha = 0.55;
+      if (ac.phase === 'parked' && !isSelected && !isHeard) g.globalAlpha = 0.55;
       drawPlane(g, frame, at, ang, ac.type, aircraftColour(ac, isSelected));
+      if (isHeard) {
+        const midX = at.x - (Math.cos(ang) * lenPx) / 2;
+        const midY = at.y - (Math.sin(ang) * lenPx) / 2;
+        const radius = Math.max(18, lenPx / 2 + 8);
+        g.beginPath();
+        g.arc(midX, midY, radius, 0, Math.PI * 2);
+        g.strokeStyle = 'rgba(13,20,34,0.9)';
+        g.lineWidth = 6;
+        g.stroke();
+        g.strokeStyle = '#ffd54a';
+        g.lineWidth = 3;
+        g.stroke();
+      }
       g.restore();
     }
 
-    // Labels for non-parked aircraft and always for the selected one
+    // Labels for non-parked aircraft and always for the selected or heard one
     const detail = detailAt(frame.scale);
     g.font = `${FONT_PX}px ${FONT}`;
     const labelSpecs: {
       item: LabelItem;
       label: TrafficLabel;
+      isHeard: boolean;
     }[] = [];
     for (const ac of ordered) {
       const isSelected = ac.callsign === scene.selected;
-      if (ac.phase === 'parked' && !isSelected) continue;
+      const isHeard = ac.callsign === scene.heard;
+      if (ac.phase === 'parked' && !isSelected && !isHeard) continue;
       const label = trafficLabel(ac, detail);
       const textW = Math.max(...label.lines.map((ln) => g.measureText(ln).width));
       const boxW = Math.ceil(textW + PAD_X * 2);
@@ -404,6 +461,7 @@ export class GroundTrafficView {
       labelSpecs.push({
         item: { id: ac.callsign, ax: at.x, ay: at.y, w: boxW, h: boxH },
         label,
+        isHeard,
       });
     }
 
@@ -421,7 +479,7 @@ export class GroundTrafficView {
       if (!pos) continue;
       const { w: bw, h: bh, ax, ay } = spec.item;
       boxes.set(spec.item.id, { x: pos.x, y: pos.y, w: bw, h: bh });
-      const border = borderColour(spec.label.tone);
+      const border = spec.isHeard ? '#ffd54a' : borderColour(spec.label.tone);
 
       // Leader line from nearest point on label box to aircraft nose
       const lx = Math.max(pos.x, Math.min(pos.x + bw, ax));
@@ -439,7 +497,7 @@ export class GroundTrafficView {
       roundRect(g, pos.x, pos.y, bw, bh, 3);
       g.fill();
       g.strokeStyle = border;
-      g.lineWidth = 1;
+      g.lineWidth = spec.isHeard ? 2 : 1;
       roundRect(g, pos.x, pos.y, bw, bh, 3);
       g.stroke();
 
@@ -454,5 +512,39 @@ export class GroundTrafficView {
       g.restore();
     }
     this.labelBoxes = boxes;
+
+    // Off-screen arrow for the heard aircraft (its label is already kept inside the canvas)
+    if (scene.heard) {
+      const heardAc = scene.aircraft.find((a) => a.callsign === scene.heard);
+      if (heardAc) {
+        const at = p2(heardAc.pos);
+        const marker = edgeMarker(at, w, h, 26);
+        if (marker) {
+          g.save();
+          g.translate(marker.x, marker.y);
+          g.rotate(marker.angle);
+          const drawArrow = () => {
+            g.beginPath();
+            g.moveTo(10, 0);
+            g.lineTo(-8, -7);
+            g.lineTo(-4, 0);
+            g.lineTo(-8, 7);
+            g.closePath();
+          };
+          drawArrow();
+          g.strokeStyle = 'rgba(13,20,34,0.9)';
+          g.lineWidth = 6;
+          g.lineJoin = 'round';
+          g.stroke();
+          drawArrow();
+          g.fillStyle = '#ffd54a';
+          g.fill();
+          g.strokeStyle = '#ffd54a';
+          g.lineWidth = 1.5;
+          g.stroke();
+          g.restore();
+        }
+      }
+    }
   }
 }

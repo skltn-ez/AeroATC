@@ -12,10 +12,14 @@ const MIN_SECONDS = 0.35;
  * card gets a generous limit. On the processor it would take time from the game.
  */
 const LIVE_MAX_MS = { gpu: 2500, cpu: 1200 };
-/** Partial scheduling: first after 0.8 s, then when the previous result is in, `PARTIAL_GAP_MS` after it was sent. */
-const PARTIAL_FIRST_SECONDS = 0.8;
-const PARTIAL_NEW_SECONDS = 0.3;
-const PARTIAL_GAP_MS = 400;
+/**
+ * Partial scheduling: the first after `first` s of speech (on a graphics card about when the airline name is out,
+ * for the early highlight), then when the previous result is in, `gapMs` after it was sent, with `fresh` s of new audio.
+ */
+const PARTIAL = {
+  gpu: { first: 0.45, fresh: 0.2, gapMs: 220 },
+  cpu: { first: 0.8, fresh: 0.3, gapMs: 400 },
+};
 const PARTIAL_LOST_MS = 5000;
 
 /** AudioWorklet that forwards microphone samples to the main thread. */
@@ -59,6 +63,7 @@ export class VoiceInput {
   private backend: 'whisper' | 'webspeech' | null = null;
   /** Live partials only when a transcription is fast: otherwise they queue up and delay the final transcript. */
   private livePartials = false;
+  private pace = PARTIAL.cpu;
 
   private set(patch: Partial<VoiceState>) {
     this.state = { ...this.state, ...patch };
@@ -132,6 +137,7 @@ export class VoiceInput {
       const m = e.data;
       if (m.type === 'progress') this.set({ progress: m.progress });
       else if (m.type === 'ready') {
+        this.pace = m.model === 'base' ? PARTIAL.gpu : PARTIAL.cpu;
         this.livePartials = m.ms < (m.model === 'base' ? LIVE_MAX_MS.gpu : LIVE_MAX_MS.cpu);
         this.set({
           status: 'ready',
@@ -255,13 +261,13 @@ export class VoiceInput {
         }
         this.partialInFlight = false;
       }
-      const readyAt = this.lastPartialAt + PARTIAL_GAP_MS;
+      const readyAt = this.lastPartialAt + this.pace.gapMs;
       if (now < readyAt) {
         this.schedulePartial(readyAt);
         return;
       }
-      if (this.samples - this.lastPartialSamples < RATE * PARTIAL_NEW_SECONDS) return;
-    } else if (this.samples < RATE * PARTIAL_FIRST_SECONDS) {
+      if (this.samples - this.lastPartialSamples < RATE * this.pace.fresh) return;
+    } else if (this.samples < RATE * this.pace.first) {
       return;
     }
     this.partialInFlight = true;

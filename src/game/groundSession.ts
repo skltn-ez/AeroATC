@@ -10,7 +10,7 @@ import type {
   GroundResult,
   GroundSimApi,
 } from '../core/ground/types';
-import { matchCallsign, spokenCallsign } from '../phraseology/callsign';
+import { EarlyCall, spokenCallsign } from '../phraseology/callsign';
 import { words } from '../phraseology/normalize';
 import {
   groundCall,
@@ -118,6 +118,7 @@ export class GroundSession implements GroundSessionApi {
   finished = false;
   selected: string | null = null;
   heard: string | null = null;
+  private early = new EarlyCall();
   version = 0;
 
   private readonly map: GroundMap;
@@ -307,6 +308,7 @@ export class GroundSession implements GroundSessionApi {
 
   partial(text: string | null) {
     if (!text) {
+      this.early.reset();
       if (this.heard !== null) {
         this.heard = null;
         this.changed();
@@ -314,8 +316,7 @@ export class GroundSession implements GroundSessionApi {
       return;
     }
     const onFreq = this.onFreq().map((a) => a.callsign);
-    const m = matchCallsign(words(text), onFreq, this.airport.airlines);
-    const cs = m.callsign && !m.ambiguous ? m.callsign : null;
+    const cs = this.early.hear(words(text), onFreq, this.airport.airlines);
     if (cs !== this.heard) {
       this.heard = cs;
       this.changed();
@@ -346,6 +347,7 @@ export class GroundSession implements GroundSessionApi {
     const ctx = this.parseContext();
     const r = parseGround(text, ctx);
     this.heard = null;
+    this.early.reset();
 
     if (blocked) {
       const entry: GroundLogYou = {

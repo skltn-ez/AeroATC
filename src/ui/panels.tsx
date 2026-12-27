@@ -512,7 +512,7 @@ export function PttBar({
       return;
     }
     // Typed text may omit the callsign when an aircraft is selected; speech may not.
-    const r = session.hear(text);
+    const r = session.hear(text, !live);
     setPreview(
       live || r.callsign
         ? r

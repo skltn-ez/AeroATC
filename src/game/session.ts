@@ -31,7 +31,8 @@ import {
   type Phrase,
 } from '../phraseology/phrases';
 import { corruptReadback } from '../phraseology/readbackError';
-import { spokenCallsign } from '../phraseology/callsign';
+import { EarlyCall, earlyCallsign, spokenCallsign } from '../phraseology/callsign';
+import { words } from '../phraseology/normalize';
 import { Frequency, type Transmission } from '../radio/frequency';
 import { AIRPORT } from './airport';
 import { roleOf, type Scenario } from './scenarios';
@@ -132,6 +133,7 @@ export class Session {
   selectedId: number | null = null;
   /** Aircraft whose callsign was just recognised from speech (scope highlight). */
   heardId: number | null = null;
+  private early = new EarlyCall();
   paused = false;
   speed = 1;
   finished = false;
@@ -795,9 +797,16 @@ export class Session {
   }
 
   /** Live transcript while the player is still talking: highlight the aircraft as soon as its callsign is clear. */
-  hear(partial: string): ParseResult {
-    const r = parse(partial, this.parseContext(false));
-    const id = r.callsign ? (this.sim.byCallsign(r.callsign)?.id ?? null) : null;
+  hear(partial: string, typed = false): ParseResult {
+    const ctx = this.parseContext(false);
+    const r = parse(partial, ctx);
+    const ws = words(partial);
+    const onFreq = ctx.aircraft.map((a) => a.callsign);
+    if (!ws.length) this.early.reset();
+    const cs = typed
+      ? earlyCallsign(ws, onFreq, AIRPORT.airlines)
+      : this.early.hear(ws, onFreq, AIRPORT.airlines);
+    const id = cs ? (this.sim.byCallsign(cs)?.id ?? null) : null;
     if (id !== this.heardId) {
       this.heardId = id;
       this.changed();
@@ -833,6 +842,7 @@ export class Session {
     const ctx = this.parseContext(source === 'typed');
     const r = parse(text, ctx);
     this.heardId = null;
+    this.early.reset();
     const s = this.stats;
 
     if (blocked) {

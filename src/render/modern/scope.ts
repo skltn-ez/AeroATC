@@ -334,6 +334,13 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
       ctx.fill();
       ctx.stroke();
     }
+    if (ac.id === scene.heardId) {
+      ctx.strokeStyle = '#ffd54a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 20, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.fillStyle = col;
     if (ac.kind === 'departure') {
       // departures: triangle (shape, not only colour, tells them apart)

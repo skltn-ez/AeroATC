@@ -273,6 +273,13 @@ Measured on an RTX 3050 laptop, from letting go of push-to-talk to the pilot's f
 - **Pausing holds the radio:** no new transmission starts while paused.
 - **A readback error of an aircraft that is gone** (vacated, removed, left the airspace) before the player had the full 45 s to catch it no longer counts.
 
+## The aircraft you call lights up (2026-12-27)
+
+- **As soon as only one aircraft fits**, not when the whole callsign is said (`earlyCallsign`): "Buddha" is enough with one Buddha Air on frequency. Highlight only; instructions still need the whole callsign.
+- **First live transcript after 0.45 s on a graphics card** (was 0.8 s), then every 0.22 s (was 0.4 s); unchanged on the processor. Synthetic voices on an RTX 3050 laptop: the ring shows about 0.5 s after the first sound when the airline is alone on frequency, 0.9 s before this change.
+- **Two transcripts in a row must agree when several aircraft of that airline are on frequency** (`EarlyCall`): in the first half second Whisper sometimes guesses a number from its prompt (1 of 16 calls lit the wrong Buddha Air; none of 24 after the rule).
+- **A yellow ring and label, not the blue of a selected aircraft**, on the ground map, both radar displays and the ground strips; an arrow at the edge of the ground map when the aircraft is out of view.
+
 ## AeroATC (2026-12-27)
 
 - **The fork is called AeroATC**, with its own logo (an amber dart), because the original's README keeps the name "Glideslope" and its logo out of the licence. The menu's credits and the README name the original and its author.
