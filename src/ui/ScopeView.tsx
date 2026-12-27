@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { approachName, runwayById } from '../core';
 import { AIRPORT, stationPlace } from '../game/airport';
 import type { Session } from '../game/session';
-import { fitRange, hitTest, type HitMap, type Scene, type View } from '../render/common';
+import { fitRange, hitTest, zoomView, type HitMap, type Scene, type View } from '../render/common';
+import { MapGesture } from '../render/gesture';
 import { drawModern } from '../render/modern/scope';
 import { sounds } from '../sound/sounds';
 import { drawRealistic, type RealisticOptions } from '../render/realistic/scope';
@@ -104,35 +105,36 @@ export function ScopeView({
     }
   }, [range, recenter, session]);
 
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const gesture = useRef(new MapGesture());
   const local = (e: MouseEvent) => {
     const r = canvasRef.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   const onDown = (e: PointerEvent) => {
-    drag.current = { x: e.clientX, y: e.clientY, moved: false };
+    gesture.current.down(e.pointerId, e.clientX, e.clientY, e.pointerType === 'touch');
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onMove = (e: PointerEvent) => {
-    const d = drag.current;
-    if (!d) return;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
-    if (!d.moved && Math.hypot(dx, dy) < 4) return;
-    d.moved = true;
-    view.current.cx -= dx / view.current.scale;
-    view.current.cy += dy / view.current.scale;
-    d.x = e.clientX;
-    d.y = e.clientY;
+    const m = gesture.current.move(e.pointerId, e.clientX, e.clientY);
+    if (!m) return;
+    const v = view.current;
+    v.cx -= m.dx / v.scale;
+    v.cy += m.dy / v.scale;
+    if (m.k !== 1) {
+      const r = canvasRef.current!.getBoundingClientRect();
+      zoomView(v, m.k, m.px - r.left, m.py - r.top, 2.5, 60);
+    }
   };
   const onUp = (e: PointerEvent) => {
-    const d = drag.current;
-    drag.current = null;
-    if (d && !d.moved) {
+    if (gesture.current.up(e.pointerId)) {
       const p = local(e);
-      session.select(hitTest(hit.current, p.x, p.y));
+      const reach = e.pointerType === 'touch' ? 30 : 16;
+      session.select(hitTest(hit.current, p.x, p.y, reach));
       setTick((t) => t + 1);
     }
+  };
+  const onCancel = (e: PointerEvent) => {
+    gesture.current.cancel(e.pointerId);
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
@@ -150,6 +152,8 @@ export function ScopeView({
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
+        onPointerCancel={onCancel}
+        onLostPointerCapture={onCancel}
         onWheel={onWheel}
       />
       {!realistic && (

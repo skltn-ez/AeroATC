@@ -14,6 +14,7 @@ import {
   zoomFrame,
   type MapFrame,
 } from '../render/groundmap';
+import { MapGesture } from '../render/gesture';
 import { GroundScenery, type GroundContext } from '../render/groundscene';
 import type { Tts } from '../speech/tts';
 import type { VoiceInput } from '../speech/voiceInput';
@@ -159,7 +160,7 @@ function MapViewer({
   const viewRef = useRef<GroundMapView | null>(null);
   const frameRef = useRef<MapFrame | null>(null);
   const baseRef = useRef<MapFrame | null>(null);
-  const dragRef = useRef<{ x: number; y: number; moved: boolean; id: number } | null>(null);
+  const dragRef = useRef(new MapGesture());
   const sizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
 
   const [from, setFrom] = useState<string>(MAP.stands.find((s) => !s.unused)?.id ?? '');
@@ -329,44 +330,50 @@ function MapViewer({
 
   function onPointerDown(e: PointerEvent) {
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    dragRef.current = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+    dragRef.current.down(e.pointerId, e.clientX, e.clientY, e.pointerType === 'touch');
+    if (e.pointerType === 'touch') setInfo(null);
   }
   function onPointerMove(e: PointerEvent) {
-    const d = dragRef.current;
-    if (!d) {
+    if (!dragRef.current.active) {
+      if (e.pointerType === 'touch') {
+        setInfo(null);
+        return;
+      }
       const frame = frameRef.current;
       const rect = canvasRef.current?.getBoundingClientRect();
       if (!frame || !rect) return;
       const [x, y] = [e.clientX - rect.left, e.clientY - rect.top];
       const what = groundInfoAt(AP, MAP, frame, x, y);
-      setInfo(what && { x, y, what });
+      setInfo(what ? { x, y, what } : null);
       return;
     }
-    if (d.id !== e.pointerId) return;
+    const m = dragRef.current.move(e.pointerId, e.clientX, e.clientY);
+    if (!m) return;
     setInfo(null);
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
-    if (!d.moved && Math.hypot(dx, dy) > 4) d.moved = true;
-    if (d.moved) {
-      doPan(dx, dy);
-      d.x = e.clientX;
-      d.y = e.clientY;
+    if (m.dx !== 0 || m.dy !== 0) doPan(m.dx, m.dy);
+    if (m.k !== 1) {
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (rect) doZoom(m.k, m.px - rect.left, m.py - rect.top);
     }
   }
   function onPointerUp(e: PointerEvent) {
-    const d = dragRef.current;
-    if (!d || d.id !== e.pointerId) return;
-    dragRef.current = null;
-    if (d.moved) return;
-    // click: pick stand or hold
+    if (!dragRef.current.up(e.pointerId)) return;
     const canvas = canvasRef.current;
     const frame = frameRef.current;
     if (!canvas || !frame) return;
     const rect = canvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
-    const pick = pickStandOrHold(AP, MAP, frame, px, py);
-    if (!pick) return;
+    const touch = e.pointerType === 'touch';
+    const pick = pickStandOrHold(AP, MAP, frame, px, py, touch ? 24 : 14);
+    if (!pick) {
+      // A touch tap on empty space shows the place info.
+      if (touch) {
+        const what = groundInfoAt(AP, MAP, frame, px, py);
+        setInfo(what ? { x: px, y: py, what } : null);
+      }
+      return;
+    }
     if (pick.kind === 'stand') setFrom(pick.id);
     else setTo(pick.id);
   }
@@ -453,9 +460,16 @@ function MapViewer({
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
-            onPointerLeave={() => {
-              setInfo(null);
-              dragRef.current = null;
+            onPointerLeave={(e) => {
+              // a finger "leaves" as soon as it lifts: what its tap shows stays
+              if (e.pointerType !== 'touch') setInfo(null);
+              dragRef.current.cancel(e.pointerId);
+            }}
+            onPointerCancel={(e) => {
+              dragRef.current.cancel(e.pointerId);
+            }}
+            onLostPointerCapture={(e) => {
+              dragRef.current.cancel(e.pointerId);
             }}
             onKeyDown={onKeyDown}
           />

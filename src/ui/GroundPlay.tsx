@@ -16,6 +16,7 @@ import {
   zoomFrame,
   type MapFrame,
 } from '../render/groundmap';
+import { MapGesture } from '../render/gesture';
 import { GroundScenery, type GroundContext } from '../render/groundscene';
 import { GroundTrafficView, pickAircraft } from '../render/groundtraffic';
 import type { VoiceState } from '../speech/voice';
@@ -302,7 +303,7 @@ export function GroundPlay(p: {
   const trafficViewRef = useRef<GroundTrafficView | null>(null);
   const frameRef = useRef<MapFrame | null>(null);
   const baseRef = useRef<MapFrame | null>(null);
-  const dragRef = useRef<{ x: number; y: number; moved: boolean; id: number } | null>(null);
+  const dragRef = useRef(new MapGesture());
   const sizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const logRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<{ list: string[]; i: number; draft: string }>({ list: [], i: -1, draft: '' });
@@ -602,27 +603,21 @@ export function GroundPlay(p: {
 
   function onPointerDown(e: PointerEvent) {
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    dragRef.current = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+    dragRef.current.down(e.pointerId, e.clientX, e.clientY, e.pointerType === 'touch');
   }
 
   function onPointerMove(e: PointerEvent) {
-    const d = dragRef.current;
-    if (!d || d.id !== e.pointerId) return;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
-    if (!d.moved && Math.hypot(dx, dy) > 4) d.moved = true;
-    if (d.moved) {
-      doPan(dx, dy);
-      d.x = e.clientX;
-      d.y = e.clientY;
+    const m = dragRef.current.move(e.pointerId, e.clientX, e.clientY);
+    if (!m) return;
+    if (m.dx !== 0 || m.dy !== 0) doPan(m.dx, m.dy);
+    if (m.k !== 1) {
+      const rect = trafficCanvasRef.current?.getBoundingClientRect();
+      if (rect) doZoom(m.k, m.px - rect.left, m.py - rect.top);
     }
   }
 
   function onPointerUp(e: PointerEvent) {
-    const d = dragRef.current;
-    if (!d || d.id !== e.pointerId) return;
-    dragRef.current = null;
-    if (d.moved) return;
+    if (!dragRef.current.up(e.pointerId)) return;
 
     const canvas = trafficCanvasRef.current;
     const frame = frameRef.current;
@@ -630,19 +625,21 @@ export function GroundPlay(p: {
     const rect = canvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
+    const touch = e.pointerType === 'touch';
 
     if (routeDraft && selectedAc) {
       const groundPt = fromPx(AP, frame, px, py);
-      const pick = pickPlace(MAP, groundPt, 1 / frame.scale);
+      const pick = pickPlace(MAP, groundPt, 1 / frame.scale, touch ? 2 : 1);
       if (pick) {
         setRouteDraft((cur) => (cur ? addPick(cur, pick, selectedAc.kind) : null));
       }
       return;
     }
 
+    const reach = touch ? 26 : undefined;
     const hit =
-      pickAircraft(AP, frame, shownRef.current, px, py) ??
-      pickAircraft(AP, frame, shownRef.current, px, py, trafficViewRef.current?.labels);
+      pickAircraft(AP, frame, shownRef.current, px, py, undefined, reach) ??
+      pickAircraft(AP, frame, shownRef.current, px, py, trafficViewRef.current?.labels, reach);
     if (pickingGiveWayFor) {
       if (hit && hit !== pickingGiveWayFor) {
         session.send(pickingGiveWayFor, [{ type: 'giveWay', to: hit }]);
@@ -910,8 +907,11 @@ export function GroundPlay(p: {
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
-              onPointerCancel={() => {
-                dragRef.current = null;
+              onPointerCancel={(e) => {
+                dragRef.current.cancel(e.pointerId);
+              }}
+              onLostPointerCapture={(e) => {
+                dragRef.current.cancel(e.pointerId);
               }}
               onKeyDown={onMapKeyDown}
             />

@@ -233,7 +233,7 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
 }
 
 /**
- * Return the callsign under `(px, py)`, within its body or 14 px of its nose-to-tail line (nearest wins).
+ * Return the callsign under `(px, py)`, within its body or `reach` px of its nose-to-tail line (nearest wins).
  * When `labels` is passed, clicking inside a label box also picks that aircraft.
  */
 export function pickAircraft(
@@ -243,11 +243,19 @@ export function pickAircraft(
   px: number,
   py: number,
   labels?: ReadonlyMap<string, LabelBox>,
+  reach = PICK_RADIUS_PX,
 ): string | null {
+  const grow = reach > PICK_RADIUS_PX ? 8 : 0;
   if (labels) {
     for (const ac of aircraft) {
       const box = labels.get(ac.callsign);
-      if (box && px >= box.x && px <= box.x + box.w && py >= box.y && py <= box.y + box.h) {
+      if (
+        box &&
+        px >= box.x - grow &&
+        px <= box.x + box.w + grow &&
+        py >= box.y - grow &&
+        py <= box.y + box.h + grow
+      ) {
         return ac.callsign;
       }
     }
@@ -271,7 +279,7 @@ export function pickAircraft(
     const across = Math.abs(-dx * sin + dy * cos);
     const inBody = along >= -lenPx && along <= 0 && across <= (span * scale) / 2;
 
-    if ((d <= PICK_RADIUS_PX || inBody) && (best === null || d < best.d)) {
+    if ((d <= reach || inBody) && (best === null || d < best.d)) {
       best = { callsign: ac.callsign, d };
     }
   }

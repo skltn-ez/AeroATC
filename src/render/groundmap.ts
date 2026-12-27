@@ -230,27 +230,28 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
   return Math.hypot(px - (ax + abx * t), py - (ay + aby * t));
 }
 
-/** The stand (by its stop) or RUNWAY hold nearest the click within 14 px. Unused stands and intermediate holds are not picked. */
+/** The stand (by its stop) or RUNWAY hold nearest the click within `reach` px. Unused stands and intermediate holds are not picked. */
 export function pickStandOrHold(
   ap: Pick<Airport, 'config' | 'runways'>,
   map: GroundMap,
   f: MapFrame,
   px: number,
   py: number,
+  reach = 14,
 ): { kind: 'stand' | 'hold'; id: string } | null {
   let best: { kind: 'stand' | 'hold'; id: string; d: number } | null = null;
   for (const s of map.stands) {
     if (s.unused) continue;
     const sp = toPx(ap, f, s.stop);
     const d = Math.hypot(sp.x - px, sp.y - py);
-    if (d <= 14 && (best === null || d < best.d)) best = { kind: 'stand', id: s.id, d };
+    if (d <= reach && (best === null || d < best.d)) best = { kind: 'stand', id: s.id, d };
   }
   for (const h of map.holds) {
     if (h.kind !== 'runway') continue;
     const a = toPx(ap, f, h.a);
     const b = toPx(ap, f, h.b);
     const d = distToSegment(px, py, a.x, a.y, b.x, b.y);
-    if (d <= 14 && (best === null || d < best.d)) best = { kind: 'hold', id: h.id, d };
+    if (d <= reach && (best === null || d < best.d)) best = { kind: 'hold', id: h.id, d };
   }
   if (best === null) return null;
   return { kind: best.kind, id: best.id };
