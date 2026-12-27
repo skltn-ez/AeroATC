@@ -2,7 +2,9 @@
  * Page theme palettes: the CSS variables for the interface, and the colours the canvases will read.
  * The canvases still keep their own colours until the next task.
  */
-export type ThemeId = 'midnight' | 'graphite' | 'daylight' | 'sand' | 'contrast';
+import type { ThemeId } from '../render/themeId';
+
+export type { ThemeId };
 export type ThemeChoice = ThemeId | 'auto';
 
 type BaseKey =
@@ -259,6 +261,18 @@ export function themeCss(): string {
   ].join('\n');
 }
 
+let active: ThemeId = 'midnight';
+const listeners = new Set<() => void>();
+
+/** The theme on screen now, for the canvases: read it in each frame. */
+export const activeTheme = (): ThemeId => active;
+
+/** For a canvas that is drawn once: called after each change. Returns the way to stop. */
+export function onThemeChange(changed: () => void): () => void {
+  listeners.add(changed);
+  return () => listeners.delete(changed);
+}
+
 let media: MediaQueryList | null = null;
 let listener: ((e: MediaQueryListEvent) => void) | null = null;
 
@@ -273,7 +287,11 @@ export function applyTheme(choice: ThemeChoice): void {
   }
   // the first colour, set by the script in index.html, has done its work
   document.documentElement.style.backgroundColor = '';
-  const set = (id: ThemeId) => document.documentElement.setAttribute('data-theme', id);
+  const set = (id: ThemeId) => {
+    document.documentElement.setAttribute('data-theme', id);
+    active = id;
+    for (const changed of listeners) changed();
+  };
   if (media && listener) {
     media.removeEventListener('change', listener);
     media = listener = null;
