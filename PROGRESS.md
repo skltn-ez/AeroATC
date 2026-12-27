@@ -61,6 +61,7 @@
 - **New radar screen, part B (2026-12-27)**: a dock with command buttons below the radar (a tab on a phone): headings, levels, speeds, fixes, approach clearance, hold and handoff, put together into one ICAO phrase before it is sent. In Beginner it also has the advice that the floating help card had.
 - **New menu, part C (2026-12-27)**: Continue and Voice boxes on top, then cards for the airport, the position (radar, tower, ground) and how to play. A position another airport has is shown dimmed and switches to that airport. Ground games and lessons start straight from the menu. Lesson texts say Space only when voice is ready.
 - **Kathmandu Ground, drawing a route (part C2, 2026-12-27)**: a line beside the buttons says the next step and whether the route can be sent. On the map the possible goals get a ring, in Beginner the advised one with "use this" and the ones a pilot would refuse a cross. "Use the usual route" fills in the advised way. A departure on its stand is labelled "at D2".
+- **Themes and font, part D, first half (2026-12-27)**: five themes for the page (Midnight, Graphite, Daylight, Sand, High contrast) or the device's own light or dark, chosen in Settings or with a button in the menu. Text is Inter; the Realistic display stays dark and keeps Atkinson Hyperlegible Mono. The radar and map canvases follow in the second half.
 
 ## Next
 000. **Ground mode:** try it by voice and listen to the sounds; then runway 20.

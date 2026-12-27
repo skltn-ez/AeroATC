@@ -69,7 +69,7 @@ export function TopBar({ session, settings, onDisplay, onSettings, onLearn, onEn
     <header class={`topbar ${session.role === 'tower' ? 'topbar-tower' : 'topbar-radar'}`}>
       <div class="brand">
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 3 L19.5 20 L12 15.5 L4.5 20 Z" fill="#FFC45C" />
+          <path d="M12 3 L19.5 20 L12 15.5 L4.5 20 Z" fill="var(--amber)" />
         </svg>
         <span class="brand-name">{f.name}</span>
         <span class="mono dim">
@@ -277,7 +277,7 @@ export function Strips({
               </span>
             )}
           </span>
-          <span class="row sub">
+          <span class="row sub cols">
             <span>
               {ac.type}/{ac.perf.wake}
             </span>
@@ -293,7 +293,7 @@ export function Strips({
           </span>
         </span>
         {n !== null && !pinned && (
-          <svg width="10" height="16" viewBox="0 0 10 16" fill="#3A4860" aria-hidden="true">
+          <svg width="10" height="16" viewBox="0 0 10 16" fill="var(--dim)" aria-hidden="true">
             <circle cx="2" cy="3" r="1.4" />
             <circle cx="8" cy="3" r="1.4" />
             <circle cx="2" cy="8" r="1.4" />
@@ -483,7 +483,7 @@ export function RadioPanel({
           ))}
         </div>
         {r.current && !r.playerKeyed && session.mode === 'pro' && (
-          <div class="dim" style="font-size:11px">
+          <div class="dim" style="font-size:12px">
             Frequency busy: you'll block {r.current.from} if you transmit now.
           </div>
         )}

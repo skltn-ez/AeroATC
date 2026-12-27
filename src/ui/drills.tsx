@@ -9,9 +9,9 @@ import type { Say } from './learn';
 import { touchText } from './touchText';
 
 const VERDICT: Record<DrillResult['verdict'], { icon: string; text: string; color: string }> = {
-  correct: { icon: '✓', text: 'Correct ICAO', color: '#7AD7A8' },
-  understood: { icon: '~', text: 'Understood, but not quite ICAO', color: '#F5B04C' },
-  wrong: { icon: '✗', text: 'Not what was asked', color: '#FF8A8A' },
+  correct: { icon: '✓', text: 'Correct ICAO', color: 'var(--green)' },
+  understood: { icon: '~', text: 'Understood, but not quite ICAO', color: 'var(--amber)' },
+  wrong: { icon: '✗', text: 'Not what was asked', color: 'var(--red)' },
 };
 
 /** Learn → Practise phrases: one situation at a time, answered by voice or typing, checked by the parser. */

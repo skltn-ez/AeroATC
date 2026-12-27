@@ -9,6 +9,26 @@
     />
     <link rel="icon" href="./favicon.svg" />
     <title>AeroATC — Schiphol Approach</title>
+    <script>
+      (function () {
+        try {
+          var saved = JSON.parse(localStorage.getItem('vectors.settings') || '{}');
+          var theme = saved && saved.theme;
+          if (theme === 'auto') {
+            var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            theme = dark ? 'midnight' : 'daylight';
+          }
+          var colors = {
+            midnight: '#0a0f1a',
+            graphite: '#141414',
+            daylight: '#e9eef4',
+            sand: '#ebe3d3',
+            contrast: '#000000',
+          };
+          document.documentElement.style.backgroundColor = colors[theme] || colors.midnight;
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

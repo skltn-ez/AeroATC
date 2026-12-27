@@ -791,7 +791,7 @@ function PatternSide({ side }: { side: -1 | 1 }) {
       <polyline
         points={`${dw},${RWY_Y + 10} ${dw},${baseY} ${ix},${baseY} ${X0},${joinY}`}
         fill="none"
-        stroke="var(--violet, #ad8cff)"
+        stroke="var(--violet)"
         stroke-width="2"
         stroke-dasharray="7 4"
         marker-end="url(#arrow)"
@@ -910,7 +910,7 @@ function Procedure({ say }: { say: Say }) {
             markerHeight="6"
             orient="auto"
           >
-            <path d="M0,0 L10,5 L0,10 z" fill="var(--violet, #ad8cff)" />
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--violet)" />
           </marker>
         </defs>
         <line x1={X0} y1={RWY_Y} x2={X0} y2={14} stroke="var(--text2)" stroke-dasharray="5 5" />

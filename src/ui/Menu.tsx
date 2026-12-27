@@ -28,6 +28,7 @@ import {
 import { MenuCredits, useDialog } from './overlays';
 import { isPhoneDevice, usePhone } from './phone';
 import { touchText } from './touchText';
+import { nextTheme, themeName, type ThemeChoice } from './themes';
 
 export interface MenuProps {
   progress: Progress;
@@ -40,6 +41,7 @@ export interface MenuProps {
   onEnableVoice: () => void;
   sound: boolean;
   onSound: (on: boolean) => void;
+  onTheme: (theme: ThemeChoice) => void;
 }
 
 const selectSavedPosition = (): Position =>
@@ -58,6 +60,7 @@ export function Menu({
   onEnableVoice,
   sound,
   onSound,
+  onTheme,
 }: MenuProps) {
   const ref = useDialog();
   const phone = usePhone();
@@ -309,15 +312,27 @@ export function Menu({
             </h1>
             <div class="menu-sub">{stationAt(AIRPORT, position)}</div>
           </div>
-          <button
-            type="button"
-            class="btn menu-sound"
-            aria-pressed={sound}
-            title="Radar room sounds on the menu"
-            onClick={() => onSound(!sound)}
-          >
-            <span aria-hidden="true">{sound ? '🔊' : '🔈'}</span> Sound {sound ? 'on' : 'off'}
-          </button>
+          <div class="menu-head-actions">
+            <button
+              type="button"
+              class="btn menu-theme"
+              aria-label={`Theme: ${themeName(settings.theme)}. Change to ${themeName(
+                nextTheme(settings.theme),
+              )}.`}
+              onClick={() => onTheme(nextTheme(settings.theme))}
+            >
+              Theme: {themeName(settings.theme)}
+            </button>
+            <button
+              type="button"
+              class="btn menu-sound"
+              aria-pressed={sound}
+              title="Radar room sounds on the menu"
+              onClick={() => onSound(!sound)}
+            >
+              <span aria-hidden="true">{sound ? '🔊' : '🔈'}</span> Sound {sound ? 'on' : 'off'}
+            </button>
+          </div>
         </div>
 
         <div class="menu-top">

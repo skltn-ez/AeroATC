@@ -1,6 +1,9 @@
 import type { GraphicsSetting } from '../render/tower3d/quality';
+import type { ThemeChoice } from '../ui/themes';
 export interface Settings {
   display: 'modern' | 'realistic';
+  /** Page colours. */
+  theme: ThemeChoice;
   /** Default game mode for free play. */
   mode: 'beginner' | 'pro';
   voice: boolean;
@@ -37,6 +40,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   display: 'modern',
+  theme: 'midnight',
   mode: 'beginner',
   voice: false,
   asr: 'whisper-base',

@@ -232,6 +232,7 @@ function MapViewer({
     });
   }, [frameTick, from, to, route, highlight, showPlanes]);
 
+  // next task: the map canvas still uses Atkinson until the next task
   // The map font may arrive after the first drawing: draw once more then.
   useEffect(() => {
     let live = true;
@@ -243,6 +244,7 @@ function MapViewer({
       live = false;
     };
   }, []);
+  // end next task
 
   // Resize observer.
   useEffect(() => {
@@ -630,6 +632,7 @@ function MapViewer({
 
           <section>
             <h2>Key</h2>
+            {/* next task: these swatches show the map canvas colours */}
             <ul class="ground-key">
               <li>
                 <span
@@ -665,6 +668,7 @@ function MapViewer({
                 </li>
               )}
             </ul>
+            {/* end next task */}
           </section>
 
           <section>

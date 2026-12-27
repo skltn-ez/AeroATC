@@ -157,7 +157,7 @@ function StripItem({
       aria-pressed={selected}
       aria-label={`${ac.callsign}, ${ac.type}, ${route}, ${state}${waitStr ? `, ${waitStr}` : ''}`}
       onClick={onSelect}
-      style={heard ? { outline: '2px solid #ffd54a', outlineOffset: '-1px' } : undefined}
+      style={heard ? { outline: '2px solid var(--heard)', outlineOffset: '-1px' } : undefined}
     >
       <div class="gp-strip-row">
         <span class="gp-strip-cs">

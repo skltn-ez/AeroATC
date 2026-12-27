@@ -171,17 +171,17 @@ export function PhoneRadar({
         <h2>Scope legend</h2>
         <ul>
           <li>
-            <i style="background:#5CC8FF" /> Selected / heard
+            <i style="background:var(--blue)" /> Selected / heard
           </li>
           <li>
-            <i style="background:#7AD7A8" /> Established{' '}
+            <i style="background:var(--green)" /> Established{' '}
             {approachName(runwayById(AIRPORT, AIRPORT.config.landing))}
           </li>
           <li>
-            <i style="background:#F5B04C" /> Conflict
+            <i style="background:var(--amber)" /> Conflict
           </li>
           <li>
-            <i style="border-top:1px dashed #8B97AB" /> Cleared route
+            <i style="border-top:1px dashed var(--dim)" /> Cleared route
           </li>
           <li>▼ Departure</li>
         </ul>

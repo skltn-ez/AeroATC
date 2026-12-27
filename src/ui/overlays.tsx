@@ -11,6 +11,7 @@ import { SILENT_RMS, webGpuHint, type VoiceState } from '../speech/voice';
 import { howToSend } from './menuModel';
 import { touchText } from './touchText';
 import { isPhoneDevice, usePhone } from './phone';
+import { PALETTES, THEMES, type ThemeChoice, type ThemeId } from './themes';
 
 /** Modal behaviour: focus moves into the dialog, Tab stays inside, Escape closes, focus returns afterwards. */
 export function useDialog(onClose?: () => void) {
@@ -73,7 +74,7 @@ export function MenuCredits() {
         <li>Speech recognition: OpenAI Whisper via Transformers.js (Apache-2.0) and ONNX Runtime (MIT)</li>
         <li>Pavement textures: Poly Haven (CC0)</li>
         <li>
-          3D: three.js (MIT) · UI: Preact (MIT) · Fonts: Atkinson Hyperlegible Next and Mono (SIL OFL 1.1)
+          3D: three.js (MIT) · UI: Preact (MIT) · Fonts: Inter, Atkinson Hyperlegible Mono (SIL OFL 1.1)
         </li>
       </ul>
       <p>
@@ -246,6 +247,27 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
         </label>
 
         <h2>Game</h2>
+        <fieldset class="theme-choice">
+          <legend>Appearance</legend>
+          <div class="theme-options">
+            {THEMES.map((t) => (
+              <label class="theme-option" key={t.id}>
+                <input
+                  type="radio"
+                  name="theme"
+                  value={t.id}
+                  checked={s.theme === t.id}
+                  onChange={() => onChange({ theme: t.id })}
+                />
+                <ThemeSwatch id={t.id} />
+                <span>
+                  {t.name}
+                  <small>{t.hint}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         {select('display', 'Display', [
           ['modern', 'Modern'],
           ['realistic', 'Realistic (STARS-like)'],
@@ -334,6 +356,34 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
         </div>
       </div>
     </div>
+  );
+}
+
+/** A small colour sample: the panel colour with text colour, the blue and the amber. Auto is half midnight, half daylight. */
+function ThemeSwatch({ id }: { id: ThemeChoice }) {
+  const half = (theme: ThemeId) => {
+    const c = PALETTES[theme].css;
+    return (
+      <span class="theme-half">
+        <span class="theme-bar" style={{ background: c.bg }}>
+          <i style={{ background: c.text }} />
+        </span>
+        <span class="theme-bar" style={{ background: c.blue }} />
+        <span class="theme-bar" style={{ background: c.amber }} />
+      </span>
+    );
+  };
+  return (
+    <span class="theme-swatch" aria-hidden="true">
+      {id === 'auto' ? (
+        <>
+          {half('midnight')}
+          {half('daylight')}
+        </>
+      ) : (
+        half(id)
+      )}
+    </span>
   );
 }
 
@@ -429,6 +479,7 @@ function Replay({ session }: { session: Session }) {
   const t0 = frames[0]!.t;
   const t1 = frames.at(-1)!.t;
   const focus = mark === null ? '' : marks[mark]!.text;
+  // next task: the replay canvas will read the palette
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
@@ -487,6 +538,7 @@ function Replay({ session }: { session: Session }) {
       g.fillText(`${a.cs} ${Math.round(a.alt / 100)}`, p.x + 7, p.y - 7);
     }
   }, [i, focus]);
+  // end next task
   const jump = (m: number) => {
     setMark(m);
     setI(frameAt(frames, marks[m]!.t));

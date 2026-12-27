@@ -310,3 +310,6 @@ Measured on an RTX 3050 laptop, from letting go of push-to-talk to the pilot's f
 - **"Shortest" always says left or right**, and the Hold row only lists fixes with a published hold, because the phrase is "as published".
 - **The menu's choices live in `src/ui/menuModel.ts`**, without DOM or storage, and the list of ground lessons in `src/game/groundLessonList.ts`, so the menu can show them without loading the ground game.
 - **One check for "not enough runway"** (`holdRefusal` in `groundWorld.ts`): the pilot's refusal and the Beginner hint both use it. In Professional nothing is said before the pilot refuses.
+- **Themes (2026-12-27, owner's wish)**: all colours come from `src/ui/themes.ts`, which writes them as CSS variables. Tests check the contrast: 4.5:1 for text (7:1 in High contrast), 3:1 for edges that carry meaning. A test also refuses fixed colours in the page's CSS and components.
+- **The Realistic display and what lies over the 3D view stay dark in every theme**: the first copies a real radar screen, the second lies on a picture (class `on-view`).
+- **Font: Inter (2026-12-27, owner's wish)** replaces Atkinson Hyperlegible Next and Mono, which looked like a code terminal. Numbers are tabular (all digits equally wide), so columns don't jump. The Realistic display keeps Atkinson Hyperlegible Mono.

@@ -47,6 +47,10 @@ html.touch .btn {
   min-width: 44px;
 }
 
+html.touch .theme-option {
+  min-height: 44px;
+}
+
 html.touch input,
 html.touch select,
 html.touch textarea {
@@ -340,9 +344,9 @@ html.phone .phone-tabs .phone-badge {
   height: 18px;
   border-radius: 9px;
   background: var(--blue);
-  color: var(--bg);
+  color: var(--on-accent);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 18px;
   text-align: center;
 }

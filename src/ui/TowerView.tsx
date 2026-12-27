@@ -641,7 +641,7 @@ export function TowerView({
   return (
     <div class="tower-wrap">
       {realisticBar}
-      <div class="tower">
+      <div class="tower on-view">
         <canvas
           ref={canvasRef}
           role="img"

@@ -166,19 +166,19 @@ export function ScopeView({
       {!realistic && !phone && session.settings.showKey && (
         <div class="scope-legend" role="group" aria-label="Colour key">
           <span>
-            <i style="background:#5CC8FF" />
+            <i style="background:var(--blue)" />
             Selected / heard
           </span>
           <span>
-            <i style="background:#7AD7A8" />
+            <i style="background:var(--green)" />
             Established {approachName(runwayById(AIRPORT, AIRPORT.config.landing))}
           </span>
           <span>
-            <i style="background:#F5B04C" />
+            <i style="background:var(--amber)" />
             Conflict
           </span>
           <span>
-            <i style="height:0;width:14px;border-top:1px dashed #8B97AB" />
+            <i style="height:0;width:14px;border-top:1px dashed var(--dim)" />
             Cleared route
           </span>
           <span>▼ Departure</span>

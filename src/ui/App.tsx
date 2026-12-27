@@ -23,6 +23,7 @@ import { ScopeView } from './ScopeView';
 import { TowerView } from './TowerView';
 import { asrPrompt } from '../speech/prompt';
 import { isPhoneDevice, usePhone } from './phone';
+import { applyTheme } from './themes';
 import { PhoneRadar } from './phoneRadar';
 
 export const APP_NAME = 'AeroATC';
@@ -87,6 +88,7 @@ export function App() {
     if (p.asr !== undefined) next.asrChosen = true;
     setSettings(next);
     save('settings', next);
+    if (p.theme !== undefined) applyTheme(p.theme);
     if (session) session.settings = next;
     if (p.voice === true || (p.asr && next.voice)) {
       voice.disable();
@@ -302,6 +304,7 @@ export function App() {
           onLearn={openLearn}
           onGround={openGround}
           onEnableVoice={() => patch({ voice: true })}
+          onTheme={(theme) => patch({ theme })}
           sound={settings.menuSound}
           onSound={(on) => {
             patch({ menuSound: on });
@@ -584,14 +587,29 @@ function Game(p: GameProps) {
                 dcb={p.dcb}
               />
             )}
-            {!realistic && !realTower && !session.finished && <PriorityBanner session={session} />}
-            {!lessonInLeft && session.lesson && !session.finished && (
-              <TutorialCard session={session} voice={p.voice.state} onInsert={p.insert} />
+            {tower ? (
+              <div class="on-view">
+                {!realistic && !realTower && !session.finished && <PriorityBanner session={session} />}
+                {!lessonInLeft && session.lesson && !session.finished && (
+                  <TutorialCard session={session} voice={p.voice.state} onInsert={p.insert} />
+                )}
+                {!realistic && !realTower && !session.lesson && session.mode === 'beginner' && !showDock && (
+                  <HelpCard session={session} onInsert={p.insert} />
+                )}
+                {scopeStatus}
+              </div>
+            ) : (
+              <>
+                {!realistic && !session.finished && <PriorityBanner session={session} />}
+                {!lessonInLeft && session.lesson && !session.finished && (
+                  <TutorialCard session={session} voice={p.voice.state} onInsert={p.insert} />
+                )}
+                {!realistic && !session.lesson && session.mode === 'beginner' && !showDock && (
+                  <HelpCard session={session} onInsert={p.insert} />
+                )}
+                {scopeStatus}
+              </>
             )}
-            {!realistic && !realTower && !session.lesson && session.mode === 'beginner' && !showDock && (
-              <HelpCard session={session} onInsert={p.insert} />
-            )}
-            {scopeStatus}
           </main>
           {showDock && <CommandDock session={session} control={p.dock} />}
         </div>
