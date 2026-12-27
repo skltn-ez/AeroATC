@@ -208,7 +208,8 @@ export const GROUND_LESSONS: GroundLesson[] = [
         say: 'HIM404 hold position',
         callsign: 'HIM404',
         // Too late to stop it before the junction: at the holding point it is out of the way as well.
-        done: (s) => atRunway(s, 'HIM404') || ac(s, 'HIM404')?.waiting === 'told',
+        // Giving way to the ATR stops it as well.
+        done: (s) => atRunway(s, 'HIM404') || ['told', 'giveWay'].includes(ac(s, 'HIM404')?.waiting ?? ''),
       },
       {
         text: 'Now the junction is free, and the ATR still blocks the runway. Send it to stand D2 via B and H.',
@@ -254,7 +255,7 @@ export const GROUND_LESSONS: GroundLesson[] = [
     },
     steps: [
       {
-        text: 'Two aircraft are coming towards each other on F. Watch until they are nose to nose.',
+        text: 'Two aircraft are coming towards each other on F. Let them both roll until they are nose to nose.',
         done: (s) => ac(s, 'HIM505')?.waiting === 'headOn' && ac(s, 'BHA505')?.waiting === 'headOn',
       },
       {

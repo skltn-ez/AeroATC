@@ -68,6 +68,8 @@ function d2(a: P2, b: P2): number {
 
 /** Whether `c` says the instruction `given` again; the taxiways may be left out. */
 function repeats(c: GroundCommand, given: GroundCommand): boolean {
+  // "Hold short of Papa" alone corrects that part of a taxi clearance.
+  if (c.type === 'holdShort' && given.type === 'taxi') return c.of === given.holdShort;
   if (c.type === 'taxi' && given.type === 'taxi')
     return (
       c.to.kind === given.to.kind &&
@@ -316,7 +318,8 @@ export class GroundSession implements GroundSessionApi {
 
   private add(entry: GroundLogEntry) {
     this.log.push(entry);
-    if (this.log.length > 300) this.log.shift();
+    // Long enough for a whole session: the debrief reads all of it, the screen shows the last lines only.
+    if (this.log.length > 5000) this.log.shift();
   }
 
   private system(text: string, tone: GroundLogSystem['tone'] = 'info') {
@@ -490,12 +493,7 @@ export class GroundSession implements GroundSessionApi {
     }
 
     if (!r.commands.length) {
-      // Pure negative/correction: understood but nothing to do. Ask to say again
-      // and keep the unanswered call pending so its reminder still comes.
-      if (!r.negative) {
-        this.answered.add(cs);
-        this.pendingCalls.delete(cs);
-      }
+      // Nothing to do. Ask to say again and keep the unanswered call pending so its reminder still comes.
       this.pilotSays(
         cs,
         BOTH(`Say again, ${cs}`, `Say again, ${spokenCallsign(cs, this.airport.airlines)}`),
@@ -805,7 +803,9 @@ export class GroundSession implements GroundSessionApi {
     for (const t of this.map.json.taxiways) {
       if (t.ref && t.status === 'open' && inPlay(t.ref)) taxiways.add(t.ref.toUpperCase());
     }
-    const callsigns = this.sim.aircraft.filter((a) => a.callsign !== exclude).map((a) => a.callsign);
+    const callsigns = this.onFreq()
+      .filter((a) => a.callsign !== exclude)
+      .map((a) => a.callsign);
     return { holds, stands, taxiways: [...taxiways], callsigns };
   }
 

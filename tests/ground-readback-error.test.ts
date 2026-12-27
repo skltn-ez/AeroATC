@@ -293,6 +293,22 @@ describe('GroundSession readback errors', () => {
     return { world, s };
   };
 
+  it('repeating only the hold short part of a taxi clearance catches it', async () => {
+    const world = new FakeWorld();
+    world.aircraft = [
+      mkAc({ id: 1, callsign: 'THY3HM', kind: 'departure', phase: 'taxi', waiting: 'clearance' }),
+    ];
+    const s = makeSession(world, { mode: 'pro', readbackErrorRate: 1, seed: 42 });
+    s.transmit('THY3HM taxi to holding point L via F P hold short of B', 'typed');
+    await drain(s);
+    expect(s.stats.readbackErrors).toBe(1);
+    const before = world.commands.length;
+    s.transmit('THY3HM hold short of B', 'typed');
+    await drain(s);
+    expect(s.stats.readbackCaught).toBe(1);
+    expect(world.commands.length).toBe(before);
+  });
+
   it('"negative, hold position" catches it and still stops the aircraft', async () => {
     const { world, s } = await opened();
     s.transmit('THY3HM negative hold position', 'typed');

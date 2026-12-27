@@ -485,6 +485,29 @@ describe('GroundSession', () => {
     expect(beg.radio.blocking).toBe(false);
   });
 
+  it('a callsign alone does not cancel the reminder for an unanswered call', async () => {
+    const world = new FakeWorld();
+    const pilot = mkAc({
+      id: 1,
+      callsign: 'THY3HM',
+      kind: 'departure',
+      phase: 'parked',
+      waiting: 'clearance',
+    });
+    world.aircraft = [pilot];
+    world.pushEvent({ type: 'call', ac: pilot, what: 'clearance' });
+    const s = makeSession(world);
+    tick(s, 1);
+    await drain(s);
+    s.transmit('THY3HM', 'typed');
+    await drain(s);
+    const calls = () => s.log.filter((e) => e.kind === 'pilot' && /request clearance/i.test(e.text)).length;
+    expect(calls()).toBe(1);
+    tick(s, 130);
+    await drain(s);
+    expect(calls()).toBe(2);
+  });
+
   it('say again does not cancel the reminder for an unanswered call', async () => {
     const world = new FakeWorld();
     const pilot = mkAc({
