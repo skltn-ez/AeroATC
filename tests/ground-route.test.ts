@@ -169,3 +169,31 @@ test('the short pieces at the ends of a route need not be named', () => {
   const r = taxiRoute(map, atC, { to: { kind: 'stand', id: '1' }, via: ['F', 'C'] }, VNKT.runways);
   expect(r.ok).toBe(false);
 });
+
+test('the line drawn before a goal is picked leaves a domestic stand by U1, as the aircraft does', () => {
+  const u1 = map.holds.find((h) => h.id === 'U1')!;
+  const mid = { x: (u1.a.x + u1.b.x) / 2, z: (u1.a.z + u1.b.z) / 2 };
+  const nearU1 = (pts: readonly { x: number; z: number }[]) =>
+    Math.min(
+      ...pts.slice(1).flatMap((b, i) =>
+        Array.from({ length: 21 }, (_, k) => {
+          const a = pts[i]!;
+          return Math.hypot(a.x + ((b.x - a.x) * k) / 20 - mid.x, a.z + ((b.z - a.z) * k) / 20 - mid.z);
+        }),
+      ),
+    );
+  for (const stand of ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D15', 'D16', 'D17']) {
+    const sim = new GroundSim(map, VNKT.runways);
+    const type = map.stands.find((s) => s.id === stand)!.maxSpan < 28 ? 'DHC6' : 'AT72';
+    sim.add({ callsign: 'BHA903', type, kind: 'departure', stand });
+    const full = sim.previewWay('BHA903', { kind: 'hold', id: 'L' }, []);
+    expect(full.ok && nearU1(full.points), stand).toBeLessThan(8);
+    // U can't be reached over P: the line stays as far as it works.
+    for (const via of [['P'], ['H'], ['P', 'U'], ['U1', 'P']]) {
+      const line = sim.previewVia('BHA903', via)!;
+      expect(nearU1(line), `${stand} ${via.join()}`).toBeLessThan(8);
+      // The same points the aircraft will drive.
+      if (full.ok) expect(line.slice(0, 3)).toEqual(full.points.slice(0, 3));
+    }
+  }
+});
