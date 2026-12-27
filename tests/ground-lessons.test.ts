@@ -79,3 +79,49 @@ describe('Kathmandu Ground lessons', () => {
     }, 30000);
   }
 });
+
+describe('an impatient player', () => {
+  // Sends each instruction before the card asks, and again once it does. Tows back whoever ends up nose to nose;
+  // in that lesson only one early try, or it would drive back into the other for ever.
+  for (const lesson of GROUND_LESSONS) {
+    test(`${lesson.id} still finishes`, async () => {
+      const world = new GroundWorld(MAP, VNKT, {
+        seed: 1,
+        arrivalsPerHour: 0,
+        departuresPerHour: 0,
+        startParked: 0,
+        landing: '02',
+      });
+      lesson.setup(world);
+      const session = new GroundSession({ mode: 'beginner', world, map: MAP, airport: VNKT });
+      session.setSpeed(4);
+      let shown = 0;
+      let next = 0;
+      const early = new Set<number>();
+      try {
+        for (let i = 0; shown < lesson.steps.length && world.time < 2400; i++) {
+          session.update(250);
+          await vi.advanceTimersByTimeAsync(250);
+          while (lesson.steps[shown]?.done(session)) shown++;
+          if (i % 10) continue;
+          // Ahead of the card: on to the next instruction as soon as this one is carried out.
+          while (
+            next < lesson.steps.length &&
+            (!lesson.steps[next]!.say || lesson.steps[next]!.done(session))
+          )
+            next++;
+          const say = lesson.steps[next]?.say;
+          if (say && (next <= shown || lesson.id !== 'nose' || !early.has(next))) {
+            if (next > shown && world.sim.aircraft.length) early.add(next);
+            session.transmit(say, 'typed');
+          }
+          const stuck = world.sim.aircraft.find((a) => a.kind === 'departure' && a.waiting === 'headOn');
+          if (stuck) session.send(stuck.callsign, [{ type: 'towBack' }]);
+        }
+        expect(shown, `stuck at: ${lesson.steps[shown]?.text}`).toBe(lesson.steps.length);
+      } finally {
+        session.finish();
+      }
+    }, 30000);
+  }
+});

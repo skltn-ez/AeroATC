@@ -25,6 +25,27 @@ const MAP = GROUND_MAPS.VNKT!;
 
 const ac = (s: GroundSessionApi, callsign: string) => s.sim.aircraft.find((a) => a.callsign === callsign);
 
+/*
+ * A player may act before the card asks for it. So a step is done when its result is there or already behind us:
+ * never only while something short-lived is true, or the lesson waits for ever.
+ */
+
+/** Cleared to this stand, or parked on it already. */
+function toStand(s: GroundSessionApi, callsign: string, stand: string): boolean {
+  const a = ac(s, callsign);
+  return a?.phase === 'parked' || (a?.goal?.kind === 'stand' && a.goal.id === stand);
+}
+
+/** With Tower, or gone. */
+function handedOver(s: GroundSessionApi, callsign: string): boolean {
+  return (ac(s, callsign)?.comms ?? 'tower') === 'tower';
+}
+
+/** At its holding point, or further. */
+function atRunway(s: GroundSessionApi, callsign: string): boolean {
+  return handedOver(s, callsign) || ac(s, callsign)?.waiting === 'runwayHold';
+}
+
 /** A point on a taxiway, facing along it: `share` picks the piece from north to south, `along` the place on it. */
 function onTaxiway(
   ref: string,
@@ -122,21 +143,16 @@ export const GROUND_LESSONS: GroundLesson[] = [
       {
         text: 'This A320 is on F with its engines running. Clear it to holding point L via F and P.',
         say: 'HIM202 taxi to holding point Lima runway 02 via Foxtrot, Papa',
-        done: (s) => {
-          const a = ac(s, 'HIM202');
-          return (
-            !!a && a.goal?.kind === 'hold' && a.goal.id === 'L' && a.via.includes('F') && a.via.includes('P')
-          );
-        },
+        done: (s) => atRunway(s, 'HIM202') || ac(s, 'HIM202')?.goal?.id === 'L',
       },
       {
         text: 'It will stop at L and call you. Wait for its call from the holding point.',
-        done: (s) => ac(s, 'HIM202')?.waiting === 'runwayHold',
+        done: (s) => atRunway(s, 'HIM202'),
       },
       {
         text: 'It holds short of runway 02. Hand it to Tower so it can line up.',
         say: 'HIM202 contact Kathmandu Tower 118.100',
-        done: (s) => ac(s, 'HIM202')?.comms === 'tower',
+        done: (s) => handedOver(s, 'HIM202'),
       },
     ],
   },
@@ -150,15 +166,12 @@ export const GROUND_LESSONS: GroundLesson[] = [
     steps: [
       {
         text: 'A Buddha Air ATR 72 lands for stand D2 and leaves runway 02 at Bravo. Its tail still blocks the runway, so wait for its call.',
-        done: (s) => ac(s, 'BHA555')?.waiting === 'clearance',
+        done: (s) => ac(s, 'BHA555')?.waiting === 'clearance' || toStand(s, 'BHA555', 'D2'),
       },
       {
         text: 'It is stopped at Bravo with its tail over the runway. Taxi it to stand D2 via B and H.',
         say: 'BHA555 taxi to stand D2 via Bravo, Hotel',
-        done: (s) => {
-          const a = ac(s, 'BHA555');
-          return a?.goal?.kind === 'stand' && a.goal.id === 'D2';
-        },
+        done: (s) => toStand(s, 'BHA555', 'D2'),
       },
       {
         text: 'Its tail clears the runway as soon as it moves. Watch it park on D2.',
@@ -188,16 +201,13 @@ export const GROUND_LESSONS: GroundLesson[] = [
         say: 'HIM404 hold position',
         callsign: 'HIM404',
         // Too late to stop it before the junction: at the holding point it is out of the way as well.
-        done: (s) => ['told', 'runwayHold'].includes(ac(s, 'HIM404')?.waiting ?? ''),
+        done: (s) => atRunway(s, 'HIM404') || ac(s, 'HIM404')?.waiting === 'told',
       },
       {
         text: 'Now the junction is free, and the ATR still blocks the runway. Send it to stand D2 via B and H.',
         say: 'BHA404 taxi to stand D2 via Bravo, Hotel',
         callsign: 'BHA404',
-        done: (s) => {
-          const a = ac(s, 'BHA404');
-          return a?.goal?.kind === 'stand' && a.goal.id === 'D2';
-        },
+        done: (s) => toStand(s, 'BHA404', 'D2'),
       },
       {
         text: 'Let the ATR go through the junction and into its stand.',
@@ -209,7 +219,7 @@ export const GROUND_LESSONS: GroundLesson[] = [
         callsign: 'HIM404',
         done: (s) => {
           const a = ac(s, 'HIM404');
-          return !!a && (a.waiting === null || a.waiting === 'runwayHold') && a.goal?.id === 'L';
+          return atRunway(s, 'HIM404') || (a?.waiting === null && a.goal?.id === 'L');
         },
       },
     ],
@@ -244,8 +254,9 @@ export const GROUND_LESSONS: GroundLesson[] = [
         text: 'They cannot pass on F. Select HIM505 and press Tow back to make room.',
         callsign: 'HIM505',
         done: (s) => {
+          // Towing the other one back makes room as well.
           const a = ac(s, 'HIM505');
-          return !!a && a.phase === 'taxi' && a.goal === null;
+          return !a || (a.phase !== 'tow' && a.waiting !== 'headOn');
         },
       },
       {
@@ -255,7 +266,7 @@ export const GROUND_LESSONS: GroundLesson[] = [
       {
         text: 'Now clear the departure again. Taxi it to holding point L via F and P.',
         say: 'HIM505 taxi to holding point Lima runway 02 via Foxtrot, Papa',
-        done: (s) => ac(s, 'HIM505')?.waiting === 'runwayHold',
+        done: (s) => atRunway(s, 'HIM505'),
       },
     ],
   },
