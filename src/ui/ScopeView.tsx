@@ -3,9 +3,13 @@ import { approachName, runwayById } from '../core';
 import { AIRPORT, stationPlace } from '../game/airport';
 import type { Session } from '../game/session';
 import { fitRange, hitTest, zoomView, type HitMap, type Scene, type View } from '../render/common';
+import { forgetWidths } from '../render/fields';
+import { UI_FONT } from '../render/font';
 import { MapGesture } from '../render/gesture';
 import { drawModern } from '../render/modern/scope';
+import { SCOPE } from '../render/scopePalette';
 import { sounds } from '../sound/sounds';
+import { activeTheme } from './themes';
 import { drawRealistic, type RealisticOptions } from '../render/realistic/scope';
 import { touchText } from './touchText';
 import { isTouch, usePhone } from './phone';
@@ -59,6 +63,9 @@ export function ScopeView({
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
     resize();
+    void Promise.all(['', '700 '].map((w) => document.fonts.load(`${w}12.5px ${UI_FONT}`))).finally(
+      forgetWidths,
+    );
     let raf = 0;
     const frame = (now: number) => {
       const { session: s, realistic: real, dcb: opts, phone: small } = live.current;
@@ -85,7 +92,7 @@ export function ScopeView({
       const t0 = performance.now();
       hit.current = real
         ? drawRealistic(ctx, view.current, scene, AIRPORT, opts)
-        : drawModern(ctx, view.current, scene, AIRPORT);
+        : drawModern(ctx, view.current, scene, AIRPORT, SCOPE[activeTheme()].scope);
       // dev-only hooks for performance checks and debugging
       if (import.meta.env.DEV)
         Object.assign(window, { __vectors: s, __drawMs: performance.now() - t0, __sounds: sounds });

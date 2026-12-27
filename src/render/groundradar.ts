@@ -5,6 +5,7 @@
  */
 import { DEG, project, reciprocalRunway, type Airport, type Vec } from '../core';
 import type { GroundData, LatLon, Polygon } from './tower3d/ground';
+import { REALISTIC_RADAR, type RadarColors } from './scopePalette';
 
 /** Map frame: NM centre, pixels per NM, canvas size in CSS pixels. */
 export interface RadarFrame {
@@ -114,33 +115,7 @@ export function pickTarget(f: RadarFrame, targets: readonly RadarTarget[], x: nu
   return best;
 }
 
-/** Colours per display mode: Modern (navy, as the scope) or Realistic (black and green, as the Realistic scope). */
-const PALETTES = {
-  modern: {
-    target: { plain: '#e6ebf2', cleared: '#7ad7a8', selected: '#5cc8ff', pending: '#8b97ab' },
-    bg: '#0a0f1a',
-    apron: '#182131',
-    taxiArea: '#222c3d',
-    taxiway: '#2a3548',
-    runway: ['#5a6a84', '#3a4659'],
-    text: ['#c7d0de', '#8b97ab'],
-    coneFill: 'rgba(92, 200, 255, 0.08)',
-    coneLine: 'rgba(92, 200, 255, 0.35)',
-  },
-  realistic: {
-    target: { plain: '#3fd13f', cleared: '#3fd13f', selected: '#ffffff', pending: '#6a6a6a' },
-    bg: '#000000',
-    apron: '#141414',
-    taxiway: '#202020',
-    taxiArea: '#1c1c1c',
-    runway: ['#4a4a4a', '#2e2e2e'],
-    text: ['#a0a0a0', '#6a6a6a'],
-    coneFill: 'rgba(63, 209, 63, 0.06)',
-    coneLine: 'rgba(63, 209, 63, 0.3)',
-  },
-} satisfies Record<string, { target: Record<TargetStyle, string> } & Record<string, unknown>>;
-export type RadarPalette = keyof typeof PALETTES;
-
+/** Colours per display mode: the page theme's Modern set, or the fixed Realistic set. */
 export interface RadarScene {
   ap: Airport;
   targets: readonly RadarTarget[];
@@ -166,19 +141,26 @@ export class GroundRadar {
   /** What the last frame drew: nothing changed, nothing redrawn. */
   private drawn = '';
 
-  private pal: (typeof PALETTES)[RadarPalette] = PALETTES.modern;
+  private pal: RadarColors = REALISTIC_RADAR;
 
   constructor(private canvas: HTMLCanvasElement) {}
 
-  setPalette(p: RadarPalette) {
-    if (this.pal === PALETTES[p]) return;
-    this.pal = PALETTES[p];
+  /** `realistic` keeps the fixed green set; otherwise pass the active theme's `radar` colours. */
+  setPalette(p: RadarColors | 'realistic') {
+    const next = p === 'realistic' ? REALISTIC_RADAR : p;
+    if (this.pal === next) return;
+    this.pal = next;
     this.bgKey = '';
   }
 
   /** The target under a click on the canvas (CSS pixels), as last drawn. */
   pick(x: number, y: number): number | null {
     return this.frame ? pickTarget(this.frame, this.targets, x, y) : null;
+  }
+
+  /** The font has loaded: draw the map's names again with it. */
+  refresh() {
+    this.bgKey = '';
   }
 
   setGround(g: GroundData) {
@@ -272,7 +254,7 @@ export class GroundRadar {
       g.restore();
     }
 
-    g.font = '10px "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace';
+    g.font = `10px ${this.pal.font}`;
     g.textBaseline = 'middle';
     this.drawPinnedLabels(g, f, s.targets);
     for (const t of s.targets) {
@@ -394,7 +376,7 @@ export class GroundRadar {
       }
     }
     // runways from the sim's own data, so they match where aircraft land; each pair drawn once
-    g.font = '10px "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace';
+    g.font = `10px ${pal.font}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     const done = new Set<string>();

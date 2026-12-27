@@ -1,4 +1,13 @@
-import { TICK, approachName, headingVec, onRadar, priorityTag, type Aircraft, type Vec } from '../../core';
+import {
+  TICK,
+  approachName,
+  headingVec,
+  onRadar,
+  priorityTag,
+  type Aircraft,
+  type Airport,
+  type Vec,
+} from '../../core';
 import {
   conflictIds,
   finalPoint,
@@ -7,32 +16,14 @@ import {
   runwayEnd,
   smoothPos,
   toScreen,
-  type DrawScope,
   type HitMap,
+  type Scene,
+  type View,
 } from '../common';
+import { fieldLayout, fieldTextX, measureIn, type FieldAlign } from '../fields';
+import { UI_FONT } from '../font';
 import { drawRose, hdg3, roseLayout } from '../headings';
-
-const C = {
-  ring: '#1A2638',
-  ringText: '#7D8BA3',
-  tma: '#22324A',
-  final: '#2C4466',
-  runway: '#C9D3E2',
-  fix: '#5E6E88',
-  fixText: '#7D8BA3',
-  text: '#E6EBF2',
-  sub: '#C7D0DE',
-  dim: '#8B97AB',
-  blue: '#5CC8FF',
-  blueText: '#9ADCFF',
-  green: '#7AD7A8',
-  amber: '#F5B04C',
-  amberText: '#F5D59A',
-  red: '#FF6B6B',
-  guide: 'rgba(173, 140, 255, 0.55)',
-  guideText: '#C9B8FF',
-};
-const MONO = "'Atkinson Hyperlegible Mono Variable', 'Atkinson Hyperlegible Mono', monospace";
+import type { ScopeColors } from '../scopePalette';
 
 /** Modern scope: smooth motion, intent lines, conflict prediction, friendly data blocks. */
 /** Data block corners: [right of the target, above it]. */
@@ -42,12 +33,40 @@ const QUADS: [boolean, boolean][] = [
   [true, false],
   [false, false],
 ];
+/** How far the block sits from the target: the normal corner, and one step further out. */
+const NEAR = 14;
+const FAR = 42;
+/** Space kept around each block when testing for overlap, px. */
+const SPACE = 3;
 /** Last corner each data block used: kept while it is free, so blocks don't jump about between frames. */
 const lastQuad = new Map<number, number>();
-type Rect = { x: number; y: number; w: number; h: number };
-const hits = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-export const drawModern: DrawScope = (ctx, view, scene, ap) => {
+type Rect = { x: number; y: number; w: number; h: number };
+const hits = (a: Rect, b: Rect) =>
+  a.x - SPACE < b.x + b.w && b.x - SPACE < a.x + a.w && a.y - SPACE < b.y + b.h && b.y - SPACE < a.y + a.h;
+const inside = (r: Rect, view: View) => r.x >= 0 && r.y >= 0 && r.x + r.w <= view.w && r.y + r.h <= view.h;
+
+const PAD = 8;
+const BLOCK_H = 38;
+const CALLSIGN_FONT = `700 12.5px ${UI_FONT}`;
+const LINE_FONT = `12px ${UI_FONT}`;
+const TYPE_FONT = `11.5px ${UI_FONT}`;
+const SMALL_FONT = `11px ${UI_FONT}`;
+
+interface DataCell {
+  text: string;
+  widest: string;
+  align: FieldAlign;
+  before: number;
+}
+
+export function drawModern(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  scene: Scene,
+  ap: Airport,
+  C: ScopeColors,
+): HitMap {
   const hit: HitMap = { targets: [], labels: [] };
   /** Conflict banners and data blocks already drawn: later data blocks take a free corner. */
   const taken: Rect[] = [];
@@ -56,12 +75,13 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
   ctx.clearRect(0, 0, view.w, view.h);
   ctx.lineWidth = 1;
   ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
 
   // range rings
   const o = S({ x: 0, y: 0 });
   ctx.strokeStyle = C.ring;
   ctx.fillStyle = C.ringText;
-  ctx.font = `10px ${MONO}`;
+  ctx.font = SMALL_FONT;
   for (let r = 10; r <= 60; r += 10) {
     ctx.beginPath();
     ctx.arc(o.x, o.y, r * view.scale, 0, Math.PI * 2);
@@ -97,7 +117,7 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
       ctx.stroke();
     }
     ctx.setLineDash([]);
-    ctx.font = `10px ${MONO}`;
+    ctx.font = SMALL_FONT;
     for (const l of m.labels) {
       const s = S(l.at);
       ctx.fillText(`MSA ${Math.round(l.ft / 100)}`, s.x - 14, s.y + 4);
@@ -144,7 +164,7 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
     ctx.lineWidth = 1;
     ctx.save();
     ctx.fillStyle = C.guideText;
-    ctx.font = `600 10px ${MONO}`;
+    ctx.font = `600 ${SMALL_FONT}`;
     for (const l of scene.guide.labels) {
       const s = S(l.at);
       ctx.textAlign = l.left ? 'right' : 'left';
@@ -171,7 +191,7 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
 
   // fixes
   const major = new Set([...ap.stars.map((s) => s.iaf), ...ap.departures.exits, ...(ap.majorFixes ?? [])]);
-  ctx.font = `10px ${MONO}`;
+  ctx.font = SMALL_FONT;
   for (const [name, pos] of Object.entries(ap.fixes)) {
     const isMajor = major.has(name);
     if (!isMajor && view.scale < 9) continue;
@@ -201,8 +221,8 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
       ctx,
       rose,
       sel && selPos ? sel.hdg : null,
-      { ring: '#3A4D6B', text: '#8B97AB', heading: C.blue },
-      MONO,
+      { ring: C.roseRing, text: C.dim, heading: C.blue },
+      UI_FONT,
     );
   }
 
@@ -219,7 +239,7 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
       } else if (ac.nav.mode === 'direct' || ac.nav.mode === 'hold') to = S(ap.fixes[ac.nav.fix]!);
       if (!to) continue;
       const sel = ac.id === scene.selectedId || ac.id === scene.heardId;
-      ctx.strokeStyle = sel ? 'rgba(92,200,255,0.7)' : 'rgba(139,151,171,0.5)';
+      ctx.strokeStyle = sel ? C.intentSelected : C.intent;
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
       ctx.lineTo(to.x, to.y);
@@ -234,7 +254,7 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
     for (const ac of sim.aircraft.filter(onRadar)) {
       ac.trail.slice(0, 4).forEach((t, i) => {
         const s = S(t);
-        ctx.globalAlpha = 0.55 - i * 0.13;
+        ctx.globalAlpha = i === 0 ? 1 : 0.55 - i * 0.13;
         ctx.beginPath();
         ctx.arc(s.x, s.y, 1.6, 0, Math.PI * 2);
         ctx.fill();
@@ -245,7 +265,6 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
 
   // conflicts
   if (scene.showConflicts) {
-    ctx.font = `10px ${MONO}`;
     for (const c of sim.conflicts) {
       const p1 = pos.get(c.a);
       const p2 = pos.get(c.b);
@@ -261,7 +280,7 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
       const mx = (p1.x + p2.x) / 2;
       const my = (p1.y + p2.y) / 2;
       ctx.setLineDash([4, 4]);
-      ctx.fillStyle = hot ? 'rgba(255,107,107,0.07)' : 'rgba(245,176,76,0.06)';
+      ctx.fillStyle = hot ? C.conflictHotFill : C.conflictCoolFill;
       ctx.beginPath();
       ctx.arc(mx, my, Math.max(24, Math.hypot(p1.x - p2.x, p1.y - p2.y) / 2 + 14), 0, Math.PI * 2);
       ctx.fill();
@@ -274,21 +293,26 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
             ? `WAKE ${c.required} NM`
             : `CONFLICT ${c.timeTo}s`;
       const detail = `${c.dist.toFixed(1)} NM · ${Math.round(c.altDiff / 100) * 100} ft`;
-      const w = Math.max(ctx.measureText(title).width, ctx.measureText(detail).width) + 16;
-      const bx = mx + 30;
-      const by = my - 44;
-      taken.push({ x: bx, y: by, w, h: 34 });
-      ctx.fillStyle = hot ? '#2A1010' : '#2A1F0C';
+      ctx.font = `700 11.5px ${UI_FONT}`;
+      const tw = measureIn(ctx, title);
+      ctx.font = SMALL_FONT;
+      const w = Math.max(tw, measureIn(ctx, detail)) + 16;
+      // beside the pair, but never cut off at the edge
+      const bx = Math.max(0, Math.min(view.w - w, mx + 30));
+      const by = Math.max(0, Math.min(view.h - 34, my - 44));
+      const box = { x: bx, y: by, w, h: 34 };
+      taken.push(box);
+      ctx.fillStyle = hot ? C.redBg : C.amberBg;
       ctx.beginPath();
-      ctx.roundRect(bx, by, w, 34, 5);
+      ctx.roundRect(box.x, box.y, box.w, box.h, 5);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = col;
-      ctx.font = `700 10px ${MONO}`;
-      ctx.fillText(title, bx + 8, by + 14);
-      ctx.font = `10px ${MONO}`;
-      ctx.fillStyle = hot ? '#F2B8B8' : '#F2D29C';
-      ctx.fillText(detail, bx + 8, by + 27);
+      ctx.font = `700 11.5px ${UI_FONT}`;
+      ctx.fillText(title, bx + 8, by + 15);
+      ctx.font = SMALL_FONT;
+      ctx.fillStyle = hot ? C.redBoxText : C.amberBoxText;
+      ctx.fillText(detail, bx + 8, by + 28);
     }
   }
 
@@ -326,7 +350,7 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
       ctx.setLineDash([]);
     }
     if (selected) {
-      ctx.fillStyle = 'rgba(92,200,255,0.12)';
+      ctx.fillStyle = C.selectFill;
       ctx.strokeStyle = C.blue;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -335,7 +359,7 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
       ctx.stroke();
     }
     if (ac.id === scene.heardId) {
-      ctx.strokeStyle = '#ffd54a';
+      ctx.strokeStyle = C.heard;
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(p.x, p.y, 20, 0, Math.PI * 2);
@@ -352,52 +376,103 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
       ctx.fill();
     } else ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
 
+    // an aircraft off the canvas gets no block
+    if (!inside({ x: p.x, y: p.y, w: 0, h: 0 }, view)) continue;
+
     // data block
     const line1 =
       ac.callsign +
       (ac.priority ? ` ${priorityTag(ac.priority)}` : '') +
       (mine && scene.isNew(ac.callsign) ? ' •' : '');
-    const line2Base = dataLine(ac, mine, apName);
-    const line2 = scene.showHeadings && line2Base !== 'LANDED' ? `${line2Base} ${hdg3(ac.hdg)}°` : line2Base;
-    ctx.font = `700 12px ${MONO}`;
-    const w1 = ctx.measureText(line1 + (selected ? `  ${ac.type}` : '')).width;
-    ctx.font = `11px ${MONO}`;
-    const w = Math.max(w1, ctx.measureText(line2).width);
-    // corner: the last one used, else one by id (so blocks on final alternate), else the first free one
-    const place = (q: number) => {
-      const [r, u] = QUADS[q]!;
-      const x = r ? p.x + 26 : p.x - 26 - w;
-      const y = u ? p.y - 38 : p.y + 14;
-      return { r, u, x, y, box: { x: x - 8, y: y - 4, w: w + 16, h: 36 } };
+    ctx.font = CALLSIGN_FONT;
+    const w1 = measureIn(ctx, line1);
+    let typeW = 0;
+    if (selected) {
+      ctx.font = TYPE_FONT;
+      typeW = measureIn(ctx, ac.type);
+    }
+    ctx.font = LINE_FONT;
+    const space = measureIn(ctx, ' ');
+    const cells = dataCells(ac, mine, apName, scene.showHeadings, space);
+    const boxes = fieldLayout(
+      (s) => measureIn(ctx, s),
+      cells.map((c) => ({ widest: c.widest, before: c.before })),
+    );
+    const last = boxes.at(-1);
+    const line2W = last ? last.x + last.w : 0;
+    const w = Math.ceil(Math.max(w1 + (selected ? typeW + 8 : 0), line2W) + PAD * 2);
+    const blockAt = (slot: number, clamp: boolean): Rect => {
+      const [right, up] = QUADS[slot % 4]!;
+      const gap = slot >= 4 ? FAR : NEAR;
+      let x = right ? p.x + gap : p.x - gap - w;
+      let y = up ? p.y - gap - BLOCK_H : p.y + gap;
+      if (clamp) {
+        x = Math.max(0, Math.min(view.w - w, x));
+        y = Math.max(0, Math.min(view.h - BLOCK_H, y));
+      }
+      return { x, y, w, h: BLOCK_H };
     };
+    // corner: the last one used, else one by id (so blocks on final alternate), then the rest
     const byId = (ac.id % 2 === 0 ? 0 : 1) + (ac.id % 4 < 2 ? 0 : 2);
-    const order = [lastQuad.get(ac.id) ?? byId, byId, 0, 1, 2, 3];
-    const free = (i: number) => !taken.some((t) => hits(t, place(i).box));
-    const inside = (i: number) => {
-      const b = place(i).box;
-      return b.x >= 0 && b.x + b.w <= view.w && b.y >= 0 && b.y + b.h <= view.h;
-    };
-    const fits = scene.labelsInside ? order.filter(inside) : [];
-    const q = fits.find(free) ?? fits[0] ?? order.find(free) ?? order[0]!;
-    lastQuad.set(ac.id, q);
-    const { r: right, u: up, x: bx, y: by, box } = place(q);
+    const order = [byId, 0, 1, 2, 3, 4, 5, 6, 7].filter((q, i, all) => all.indexOf(q) === i);
+    const lastQ = lastQuad.get(ac.id);
+    if (lastQ !== undefined) {
+      const at = order.indexOf(lastQ);
+      if (at > 0) {
+        order.splice(at, 1);
+        order.unshift(lastQ);
+      }
+    }
+    const overlaps = (b: Rect) => taken.some((t) => hits(t, b));
+    let slot = order[0]!;
+    let box: Rect | null = null;
+    // free corners that lie inside, then the same shifted along the edge until inside
+    for (const q of order) {
+      const b = blockAt(q, false);
+      if (inside(b, view) && !overlaps(b)) {
+        slot = q;
+        box = b;
+        break;
+      }
+    }
+    if (!box) {
+      for (const q of order) {
+        const b = blockAt(q, true);
+        if (!overlaps(b)) {
+          slot = q;
+          box = b;
+          break;
+        }
+      }
+    }
+    // overlap comes second to being inside
+    box ??= blockAt(slot, true);
+    lastQuad.set(ac.id, slot);
     taken.push(box);
-    ctx.strokeStyle = selected ? C.blue : '#6B7A93';
+
+    // leader line to the nearest point of the block
+    const lx = Math.max(box.x, Math.min(p.x, box.x + box.w));
+    const ly = Math.max(box.y, Math.min(p.y, box.y + box.h));
+    ctx.strokeStyle = selected ? C.blue : C.leader;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(p.x + (right ? 6 : -6), p.y + (up ? -6 : 6));
-    ctx.lineTo(right ? bx - 3 : bx + w + 3, up ? by + 26 : by + 2);
+    const ldx = lx - p.x;
+    const ldy = ly - p.y;
+    const len = Math.hypot(ldx, ldy);
+    const start = len > 8 ? 8 : 0;
+    ctx.moveTo(p.x + (len ? (ldx / len) * start : 0), p.y + (len ? (ldy / len) * start : 0));
+    ctx.lineTo(lx, ly);
     ctx.stroke();
     if (selected) {
-      ctx.fillStyle = '#0E2337';
+      ctx.fillStyle = C.blueBg;
       ctx.beginPath();
-      ctx.roundRect(bx - 8, by - 4, w + 16, 36, 5);
+      ctx.roundRect(box.x, box.y, box.w, box.h, 5);
       ctx.fill();
       ctx.stroke();
     }
-    ctx.font = `700 12px ${MONO}`;
+    ctx.font = CALLSIGN_FONT;
     ctx.fillStyle = selected
-      ? '#E9F7FF'
+      ? C.blueBgText
       : alert
         ? loss.has(ac.id)
           ? C.red
@@ -407,33 +482,66 @@ export const drawModern: DrawScope = (ctx, view, scene, ap) => {
           : mine
             ? C.text
             : C.dim;
-    ctx.fillText(line1, bx, by + 11);
+    ctx.fillText(line1, box.x + PAD, box.y + 16);
     if (selected) {
-      ctx.font = `9px ${MONO}`;
-      ctx.fillStyle = C.blueText;
-      ctx.fillText(ac.type, bx + w - ctx.measureText(ac.type).width, by + 11);
+      ctx.font = TYPE_FONT;
+      ctx.fillStyle = C.blueBgText;
+      ctx.fillText(ac.type, box.x + box.w - PAD - typeW, box.y + 16);
     }
-    ctx.font = `11px ${MONO}`;
+    ctx.font = LINE_FONT;
     ctx.fillStyle = selected ? C.blueText : est ? C.green : mine ? C.sub : C.fixText;
-    ctx.fillText(line2, bx, by + 25);
+    cells.forEach((c, i) => {
+      const b = boxes[i]!;
+      ctx.fillText(c.text, box.x + PAD + fieldTextX(b, measureIn(ctx, c.text), c.align), box.y + 32);
+    });
     if (terrain) {
-      ctx.font = `700 10px ${MONO}`;
+      ctx.font = `700 ${SMALL_FONT}`;
       ctx.fillStyle = C.amber;
-      ctx.fillText('LOW ALT', bx, up ? by - 8 : by + 44);
+      const lowY = box.y + BLOCK_H + 12 <= view.h - 2 ? box.y + BLOCK_H + 12 : Math.max(12, box.y - 5);
+      ctx.fillText('LOW ALT', box.x, lowY);
     }
-    hit.labels.push({ id: ac.id, rect: { x: bx - 8, y: by - 4, w: w + 16, h: 36 } });
+    hit.labels.push({ id: ac.id, rect: box });
   }
   return hit;
-};
+}
 
-/** "080↓030 210": level, trend, cleared level, indicated airspeed. */
-function dataLine(ac: Readonly<Aircraft>, mine: boolean, apName: 'ILS' | 'VOR'): string {
+/** Level, trend, cleared level, speed, hold and heading as fixed-width fields. */
+function dataCells(
+  ac: Readonly<Aircraft>,
+  mine: boolean,
+  apName: 'ILS' | 'VOR',
+  showHeadings: boolean,
+  space: number,
+): DataCell[] {
   const spd = String(Math.round(ac.ias / 10) * 10);
-  if (ac.nav.mode === 'rollout' || ac.phase === 'vacating') return 'LANDED';
-  if (ac.nav.mode === 'loc')
-    return `${ac.gsEstablished || apName === 'VOR' ? apName : 'LOC'} ${fl3(ac.alt)} ${spd}`;
-  if (!mine && ac.comms === 'none') return `${fl3(ac.alt)} ${spd}`;
+  const heading: DataCell[] = showHeadings
+    ? [{ text: `${hdg3(ac.hdg)}°`, widest: '888°', align: 'right', before: space }]
+    : [];
+  if (ac.nav.mode === 'rollout' || ac.phase === 'vacating')
+    return [{ text: 'LANDED', widest: 'LANDED', align: 'left', before: 0 }];
+  if (ac.nav.mode === 'loc') {
+    const name = ac.gsEstablished || apName === 'VOR' ? apName : 'LOC';
+    return [
+      { text: name, widest: 'VOR', align: 'left', before: 0 },
+      { text: fl3(ac.alt), widest: '888', align: 'right', before: space },
+      { text: spd, widest: '888', align: 'right', before: space },
+      ...heading,
+    ];
+  }
+  if (!mine && ac.comms === 'none')
+    return [
+      { text: fl3(ac.alt), widest: '888', align: 'right', before: 0 },
+      { text: spd, widest: '888', align: 'right', before: space },
+      ...heading,
+    ];
   const d = ac.tgtAlt - ac.alt;
   const arrow = Math.abs(d) < 100 ? '=' : d > 0 ? '↑' : '↓';
-  return `${fl3(ac.alt)}${arrow}${fl3(ac.tgtAlt)} ${spd}${ac.nav.mode === 'hold' ? ' H' : ''}`;
+  const cells: DataCell[] = [
+    { text: fl3(ac.alt), widest: '888', align: 'right', before: 0 },
+    { text: arrow, widest: '↓', align: 'center', before: 0 },
+    { text: fl3(ac.tgtAlt), widest: '888', align: 'right', before: 0 },
+    { text: spd, widest: '888', align: 'right', before: space },
+  ];
+  if (ac.nav.mode === 'hold') cells.push({ text: ' H', widest: ' H', align: 'left', before: 0 });
+  return [...cells, ...heading];
 }

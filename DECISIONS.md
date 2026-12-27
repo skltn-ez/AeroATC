@@ -313,6 +313,9 @@ Measured on an RTX 3050 laptop, from letting go of push-to-talk to the pilot's f
 - **Themes (2026-12-27, owner's wish)**: all colours come from `src/ui/themes.ts`, which writes them as CSS variables. Tests check the contrast: 4.5:1 for text (7:1 in High contrast), 3:1 for edges that carry meaning. A test also refuses fixed colours in the page's CSS and components.
 - **The Realistic display and what lies over the 3D view stay dark in every theme**: the first copies a real radar screen, the second lies on a picture (class `on-view`).
 - **Font: Inter (2026-12-27, owner's wish)** replaces Atkinson Hyperlegible Next and Mono, which looked like a code terminal. Numbers are tabular (all digits equally wide), so columns don't jump. The Realistic display keeps Atkinson Hyperlegible Mono.
+- **Canvas themes (2026-12-27)**: the radar, tower ground radar and replay take their colours from `src/render/scopePalette.ts`, the Kathmandu map from `src/render/groundPalette.ts`. Midnight has the old values. Range rings stay quieter than runways and traffic in every theme; tests hold the contrasts.
+- **Data blocks on the Modern radar are measured and stay inside the radar**, even if two must overlap. Canvas text has no tabular digits, so each number has a field as wide as its widest value.
+- **Kathmandu map in Daylight and Sand**: grey runway, dark aircraft with a white edge; dark aircraft on a dark runway could not be seen.
 
 ## "Standby" and real voices (2026-12-27)
 

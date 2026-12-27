@@ -12,7 +12,9 @@ import { howToSend } from './menuModel';
 import { pttText } from './pttText';
 import { touchText } from './touchText';
 import { isPhoneDevice, usePhone } from './phone';
-import { PALETTES, THEMES, type ThemeChoice, type ThemeId } from './themes';
+import { UI_FONT } from '../render/font';
+import { SCOPE } from '../render/scopePalette';
+import { PALETTES, THEMES, activeTheme, onThemeChange, type ThemeChoice, type ThemeId } from './themes';
 
 /** Modal behaviour: focus moves into the dialog, Tab stays inside, Escape closes, focus returns afterwards. */
 export function useDialog(onClose?: () => void) {
@@ -475,15 +477,21 @@ function Replay({ session }: { session: Session }) {
     return first ? frameAt(frames, first.t) : frames.length - 1;
   });
   const [mark, setMark] = useState<number | null>(marks.length ? 0 : null);
+  const [theme, setTheme] = useState(activeTheme);
+  const [fonts, setFonts] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const f = frames[Math.min(i, frames.length - 1)]!;
   const t0 = frames[0]!.t;
   const t1 = frames.at(-1)!.t;
   const focus = mark === null ? '' : marks[mark]!.text;
-  // next task: the replay canvas will read the palette
+  useEffect(() => onThemeChange(() => setTheme(activeTheme())), []);
+  useEffect(() => {
+    void document.fonts.load(`10px ${UI_FONT}`).then(() => setFonts((n) => n + 1));
+  }, []);
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
+    const R = SCOPE[theme].replay;
     const dpr = window.devicePixelRatio || 1;
     const w = c.clientWidth;
     const h = c.clientHeight;
@@ -491,11 +499,11 @@ function Replay({ session }: { session: Session }) {
     c.height = Math.round(h * dpr);
     const g = c.getContext('2d')!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = '#0a0f1a';
+    g.fillStyle = R.bg;
     g.fillRect(0, 0, w, h);
     const k = Math.min(w, h) / 2 / replayRange(session.role);
     const px = (p: { x: number; y: number }) => ({ x: w / 2 + p.x * k, y: h / 2 - p.y * k });
-    g.strokeStyle = '#5a6a84';
+    g.strokeStyle = R.runway;
     g.lineWidth = 2;
     for (const r of AIRPORT.runways) {
       const a = px(r.pos);
@@ -510,18 +518,20 @@ function Replay({ session }: { session: Session }) {
       g.stroke();
     }
     // the last 30 s as a fading trail
+    g.fillStyle = R.trail;
     for (let j = Math.max(0, i - 15); j < i; j++)
       for (const a of frames[j]!.ac) {
         const p = px(a);
-        g.fillStyle = `rgba(139,151,171,${(0.5 * (j - i + 16)) / 16})`;
+        g.globalAlpha = (0.5 * (j - i + 16)) / 16;
         g.fillRect(p.x - 1, p.y - 1, 2, 2);
       }
-    g.font = '10px "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace';
+    g.globalAlpha = 1;
+    g.font = `10px ${UI_FONT}`;
     g.textBaseline = 'middle';
     for (const a of f.ac) {
       const p = px(a);
       const hot = !!focus && focus.includes(a.cs);
-      g.fillStyle = hot ? '#ff6b6b' : a.dep ? '#9adcff' : '#e6ebf2';
+      g.fillStyle = hot ? R.hot : a.dep ? R.dep : R.arr;
       if (a.dep) {
         g.beginPath();
         g.moveTo(p.x - 4, p.y - 3);
@@ -530,7 +540,7 @@ function Replay({ session }: { session: Session }) {
         g.fill();
       } else g.fillRect(p.x - 3, p.y - 3, 6, 6);
       if (hot) {
-        g.strokeStyle = '#ff6b6b';
+        g.strokeStyle = R.hot;
         g.lineWidth = 1.5;
         g.beginPath();
         g.arc(p.x, p.y, 9, 0, Math.PI * 2);
@@ -538,8 +548,7 @@ function Replay({ session }: { session: Session }) {
       }
       g.fillText(`${a.cs} ${Math.round(a.alt / 100)}`, p.x + 7, p.y - 7);
     }
-  }, [i, focus]);
-  // end next task
+  }, [i, focus, theme, fonts]);
   const jump = (m: number) => {
     setMark(m);
     setI(frameAt(frames, marks[m]!.t));

@@ -1,6 +1,6 @@
 /**
  * Page theme palettes: the CSS variables for the interface, and the colours the canvases will read.
- * The canvases still keep their own colours until the next task.
+ * The canvases have their own: src/render/scopePalette.ts and groundPalette.ts.
  */
 import type { ThemeId } from '../render/themeId';
 

@@ -3,8 +3,7 @@
 | Item | Use | License | Source |
 |---|---|---|---|
 | Inter (variable) | UI font | SIL OFL 1.1 | https://github.com/rsms/inter via `@fontsource-variable/inter` |
-| Atkinson Hyperlegible Next (variable) | UI font | SIL OFL 1.1 | https://github.com/googlefonts/atkinson-hyperlegible-next via `@fontsource-variable/atkinson-hyperlegible-next` |
-| Atkinson Hyperlegible Mono (variable) | Monospace font | SIL OFL 1.1 | https://github.com/googlefonts/atkinson-hyperlegible-next-mono via `@fontsource-variable/atkinson-hyperlegible-mono` |
+| Atkinson Hyperlegible Mono (variable) | Font of the Realistic display | SIL OFL 1.1 | https://github.com/googlefonts/atkinson-hyperlegible-next-mono via `@fontsource-variable/atkinson-hyperlegible-mono` |
 | Preact | UI library | MIT | https://preactjs.com |
 | openScope EHAM airport data | Runway thresholds, fixes, TMA polygon in `data/airports/EHAM.json` | MIT | https://github.com/openscope/openscope |
 | openScope EGLL airport data | Runway thresholds, fixes and the London TMA boundary in `data/airports/EGLL.json`, built by `scripts/build-egll.py` | MIT | https://github.com/openscope/openscope |

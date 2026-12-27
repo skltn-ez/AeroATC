@@ -253,24 +253,6 @@ function cssRules(src: string): CssRule[] {
   return out;
 }
 
-function withoutNextTask(src: string): string {
-  const lines = src.split('\n');
-  const kept: string[] = [];
-  let skipping = false;
-  for (const line of lines) {
-    if (line.includes('end next task')) {
-      skipping = false;
-      continue;
-    }
-    if (line.includes('next task')) {
-      skipping = true;
-      continue;
-    }
-    if (!skipping) kept.push(line);
-  }
-  return kept.join('\n');
-}
-
 const cssFiles = ['styles.css', 'groundplay.css', 'groundmappage.css', 'phone.css'];
 const realisticRule = /\.app\.realistic|\.dcb\b|\.rt\b|\.tower-bracket/;
 const fixedColour = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\b(?:white|black)(?![\w-])/;
@@ -289,7 +271,7 @@ describe('no fixed colours in the page', () => {
   test('component inline styles use the theme variables', () => {
     const files = readdirSync('src/ui').filter((f) => f.endsWith('.tsx') && f !== 'realistic.tsx');
     for (const file of files) {
-      const src = withoutNextTask(readFileSync(join('src/ui', file), 'utf8'));
+      const src = readFileSync(join('src/ui', file), 'utf8');
       const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
       expect(fixedColour.test(code), file).toBe(false);
     }

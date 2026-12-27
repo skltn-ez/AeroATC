@@ -23,6 +23,9 @@ import type { TimeOfDay } from '../render/tower3d/lights';
 import { AutoQuality, type Quality } from '../render/tower3d/quality';
 import type { Anchor, TowerRenderer } from '../render/tower3d/view';
 import { GroundRadar } from '../render/groundradar';
+import { UI_FONT } from '../render/font';
+import { SCOPE } from '../render/scopePalette';
+import { activeTheme } from './themes';
 import { TowerDesk, radarTargets } from './TowerDesk';
 import { layoutLabels } from '../render/tower3d/labels';
 import { dcbButton as B } from './realistic';
@@ -230,6 +233,7 @@ export function TowerView({
   useEffect(() => {
     const canvas = canvasRef.current!;
     radar.current = new GroundRadar(radarCanvas.current!);
+    void document.fonts.load(`10px ${UI_FONT}`).finally(() => radar.current?.refresh());
     let renderer: TowerRenderer | null = null;
     let disposed = false;
     let ready = false;
@@ -336,7 +340,7 @@ export function TowerView({
           const b = aimAt(eye, { x: p.x, y: 0, z: p.z }).bearing;
           return Math.abs(((b - bearing + 540) % 360) - 180) < hfov / 2 + 10;
         };
-      radar.current?.setPalette(real ? 'realistic' : 'modern');
+      radar.current?.setPalette(real ? 'realistic' : SCOPE[activeTheme()].radar);
       // scenery taxiing shows on the ground radar too, as traffic on another frequency
       const sceneryTargets = ghosts.map((g) => ({
         id: g.id,
