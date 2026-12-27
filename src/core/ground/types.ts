@@ -118,12 +118,21 @@ export type GroundEvent =
   | { type: 'goAround'; callsign: string; because: string }
   | { type: 'removed'; ac: GroundAircraft };
 
+/** Who holds runway 02 and why. */
+export interface RunwayState {
+  /** The aircraft, or null when the runway is free. */
+  by: string | null;
+  why: 'free' | 'landing' | 'vacating' | 'lineup' | 'takeoff';
+}
+
 /** What the screen and the session may use of the simulation. */
 export interface GroundSimApi {
   readonly time: number;
   readonly aircraft: readonly Readonly<GroundAircraft>[];
   /** Arrivals on final, if the sim knows about them; eta is the sim time of touchdown. */
-  readonly final?: readonly { callsign: string; eta: number }[];
+  readonly final?: readonly { callsign: string; eta: number; type?: string; stand?: string | null }[];
+  /** Who is on the runway now, if the sim knows. */
+  runwayState?(): RunwayState;
   /** The way it would take on this clearance if given now. */
   previewWay?(
     callsign: string,

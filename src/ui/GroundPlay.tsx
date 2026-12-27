@@ -37,7 +37,7 @@ import {
   stripStateText,
   type StripAction,
 } from './groundStrips';
-
+import { RunwayPanel } from './groundRunwayPanel';
 import './groundplay.css';
 
 const AP = AIRPORTS.VNKT!;
@@ -793,6 +793,7 @@ export function GroundPlay(p: {
 
       <div class="gp-body">
         <aside class="gp-left" aria-label="Flight strips">
+          <RunwayPanel session={session} />
           <div class="panel-title">
             <span>Arrivals</span>
             <span>{lists.arrivals.length}</span>

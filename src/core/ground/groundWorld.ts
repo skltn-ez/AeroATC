@@ -17,6 +17,7 @@ import type {
   GroundEvent,
   GroundResult,
   GroundSimApi,
+  RunwayState,
   TaxiGoal,
 } from './types';
 import { Rng } from '../rng';
@@ -160,6 +161,17 @@ export class GroundWorld implements GroundSimApi {
   }
   get aircraft(): readonly Readonly<GroundAircraft>[] {
     return this.sim.aircraft;
+  }
+
+  /** Who is on the runway now: landing, vacating, lining up or taking off. */
+  runwayState(): RunwayState {
+    for (const a of this.sim.aircraft) {
+      if (a.phase === 'rollout') return { by: a.callsign, why: 'landing' };
+      if (a.phase === 'lineup') return { by: a.callsign, why: 'lineup' };
+      if (a.phase === 'takeoff') return { by: a.callsign, why: 'takeoff' };
+    }
+    if (this.lastLanded) return { by: this.lastLanded, why: 'vacating' };
+    return { by: null, why: 'free' };
   }
 
   previewWay(callsign: string, to: TaxiGoal, via: readonly string[], holdShort?: string) {
