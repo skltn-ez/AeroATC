@@ -400,6 +400,15 @@
   line-height: 1;
 }
 
+.gp-debrief th {
+  text-align: left;
+  padding: 5px 4px;
+}
+
+.gp-debrief th:last-child {
+  text-align: right;
+}
+
 .gp-debrief-tip {
   color: var(--text);
   font-size: 14px;

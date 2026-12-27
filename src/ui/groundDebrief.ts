@@ -17,6 +17,8 @@ export interface GroundMoment {
   time: number;
   tone: 'warn' | 'bad';
   text: string;
+  /** How often it happened; `time` is the first. */
+  count: number;
 }
 
 export interface GroundPhraseNote {
@@ -67,7 +69,7 @@ export function groundScoreRows(
   return rows;
 }
 
-/** What went wrong, in order of time, at most 12: warnings, faults and readback errors not caught. */
+/** What went wrong, in order of time, at most 12: warnings, faults and readback errors not caught. Repeats count up. */
 export function groundMoments(
   log: readonly GroundLogEntry[],
   misses: GroundSessionApi['readbackMisses'] = [],
@@ -83,7 +85,13 @@ export function groundMoments(
     tone: 'bad' as const,
     text: `Readback error missed: ${m.callsign}, ${m.detail}.`,
   }));
-  return [...lines, ...missed].sort((a, b) => a.time - b.time).slice(0, 12);
+  const out = new Map<string, GroundMoment>();
+  for (const m of [...lines, ...missed].sort((a, b) => a.time - b.time)) {
+    const seen = out.get(m.text);
+    if (seen) seen.count++;
+    else out.set(m.text, { ...m, count: 1 });
+  }
+  return [...out.values()].slice(0, 12);
 }
 
 /** Non-standard phrases the player used, grouped by rule, most frequent first. */

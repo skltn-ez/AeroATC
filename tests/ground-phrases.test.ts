@@ -746,3 +746,9 @@ describe('ambiguous callsign', () => {
     expect(r.commands).toEqual([]);
   });
 });
+
+test('feedback quotes "holding point", not the normalized "decimal"', () => {
+  const r = parseGround('IGO201 taxi to holding point Lima', ctx);
+  expect(r.issues.map((i) => i.said).join(' ')).toContain('holding point');
+  expect(r.issues.map((i) => i.said).join(' ')).not.toContain('decimal');
+});

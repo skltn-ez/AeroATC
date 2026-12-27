@@ -38,6 +38,8 @@ function GroundDebrief({
   onQuit: () => void;
 }) {
   const ref = useDialog();
+  // The focus goes to a button at the bottom: start reading at the score.
+  useEffect(() => ref.current?.scrollTo(0, 0), [ref]);
   const rows = groundScoreRows(session.stats, session.mode, session.score);
   const tip = groundTip(session.stats, session.mode);
   const moments = groundMoments(session.log, session.readbackMisses);
@@ -87,6 +89,7 @@ function GroundDebrief({
                   <span class="mono">{session.clockAt(m.time)}</span>
                   <span>
                     <span aria-hidden="true">{m.tone === 'bad' ? '✕' : '!'}</span> {m.text}
+                    {m.count > 1 && ` (${m.count} times)`}
                   </span>
                 </li>
               ))}

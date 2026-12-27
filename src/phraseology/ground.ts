@@ -254,7 +254,11 @@ function readFreq(ws: readonly string[], i: number): { text: string; next: numbe
 }
 
 function said(ws: readonly string[], from: number, to: number): string {
-  return ws.slice(from, to).join(' ');
+  // The normalizer writes "point" as "decimal": show the player the word they said.
+  return ws
+    .slice(from, to)
+    .join(' ')
+    .replace(/\b(hold|holding) decimal\b/g, '$1 point');
 }
 
 const both = (text: string, speech = text): Phrase => ({ text, speech });

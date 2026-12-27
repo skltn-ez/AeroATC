@@ -69,10 +69,12 @@ export function corruptGroundReadback(
       // Wrong via taxiway (swap one).
       for (let j = 0; j < cmd.via.length; j++) {
         const name = cmd.via[j]!;
-        if (pickOther(choices.taxiways, name, () => 0.5) !== null) {
+        // Not one already in the route: "via Papa, Papa" gives the error away.
+        const names = choices.taxiways.filter((t) => t === name || !cmd.via.includes(t));
+        if (pickOther(names, name, () => 0.5) !== null) {
           candidates.push({
             apply: () => {
-              const other = pickOther(choices.taxiways, cmd.via[j]!, rand);
+              const other = pickOther(names, name, rand);
               if (!other) return null;
               const via = cmd.via.slice();
               via[j] = other;

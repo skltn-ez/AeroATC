@@ -147,6 +147,7 @@ describe('corruptGroundReadback', () => {
         const diffs = wrong.via.filter((v, idx) => v !== cmd.via[idx]);
         expect(diffs.length).toBe(1);
         expect(choices.taxiways).toContain(diffs[0]);
+        expect(cmd.via).not.toContain(diffs[0]);
         expect(out.detail).toContain('read back via');
       }
     }

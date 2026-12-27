@@ -153,10 +153,11 @@ describe('groundMoments', () => {
       sys(3, 15, 'good', 'good one'),
       you(4, [{ severity: 'warn', rule: 'stopWord', said: 'stop', expected: 'hold position' }]),
       sys(5, 20, 'bad', 'bad one'),
+      sys(6, 25, 'bad', 'bad one'),
     ];
     expect(groundMoments(log)).toEqual([
-      { time: 10, tone: 'warn', text: 'warn one' },
-      { time: 20, tone: 'bad', text: 'bad one' },
+      { time: 10, tone: 'warn', text: 'warn one', count: 1 },
+      { time: 20, tone: 'bad', text: 'bad one', count: 2 },
     ]);
   });
 
