@@ -1,9 +1,34 @@
 /** Pure debrief summary and empty-session helpers for Ground control (no DOM). */
-import type { GroundSessionApi, GroundStats } from '../game/groundSessionApi';
+import { groundScoreParts, type GroundMode } from '../game/groundScore';
+import type {
+  GroundLogEntry,
+  GroundLogSystem,
+  GroundSessionApi,
+  GroundStats,
+} from '../game/groundSessionApi';
 
 export interface GroundDebriefRow {
   label: string;
   value: string | number;
+}
+
+export interface GroundScoreRow {
+  label: string;
+  count: string | number;
+  points: number;
+}
+
+export interface GroundMoment {
+  time: number;
+  tone: 'warn' | 'bad';
+  text: string;
+}
+
+export interface GroundPhraseNote {
+  rule: string;
+  count: number;
+  said: string;
+  expected: string;
 }
 
 /** Phraseology score as a rounded percentage string, or an em-dash if nothing was transmitted. */
@@ -28,6 +53,98 @@ export function groundDebriefRows(stats: Readonly<GroundStats>, score: number): 
     { label: 'Go-arounds', value: stats.goArounds },
     { label: 'Phraseology', value: groundPhrasePct(stats) },
   ];
+}
+
+/** Score breakdown rows whose points add up exactly to the session score. */
+export function groundScoreRows(
+  stats: Readonly<GroundStats>,
+  mode: GroundMode,
+  score: number,
+): GroundScoreRow[] {
+  const p = groundScoreParts(stats, mode);
+  const rows: GroundScoreRow[] = [
+    { label: 'Landings parked', count: stats.arrivals, points: Math.round(p.arrivals) },
+    { label: 'Departures sent', count: stats.departures, points: Math.round(p.departures) },
+    { label: 'Head-ons', count: stats.headOns, points: Math.round(p.headOns) },
+    { label: 'Tow-backs', count: stats.towBacks, points: Math.round(p.towBacks) },
+    { label: 'Go-arounds', count: stats.goArounds, points: Math.round(p.goArounds) },
+    { label: 'Waiting time', count: groundMinutesWaited(stats.waitedS), points: Math.round(p.waiting) },
+    { label: 'Phraseology', count: groundPhrasePct(stats), points: Math.round(p.phraseology) },
+  ];
+  const total = rows.reduce((sum, row) => sum + row.points, 0);
+  // Absorb the rounding difference in the waiting row so the table adds up.
+  rows[5]!.points += score - total;
+  return rows;
+}
+
+/** Bad and warn system lines, in log order, capped at 12. */
+export function groundMoments(log: readonly GroundLogEntry[]): GroundMoment[] {
+  return log
+    .filter(
+      (e): e is GroundLogSystem & { tone: 'warn' | 'bad' } =>
+        e.kind === 'system' && (e.tone === 'warn' || e.tone === 'bad'),
+    )
+    .slice(0, 12)
+    .map((e) => ({ time: e.time, tone: e.tone, text: e.text }));
+}
+
+/** Non-standard phrases the player used, grouped by rule, most frequent first. */
+export function groundPhraseNotes(log: readonly GroundLogEntry[]): GroundPhraseNote[] {
+  const byRule = new Map<string, GroundPhraseNote & { order: number }>();
+  let order = 0;
+  for (const e of log) {
+    if (e.kind !== 'you') continue;
+    for (const issue of e.issues) {
+      const seen = byRule.get(issue.rule);
+      if (seen) {
+        seen.count++;
+      } else {
+        byRule.set(issue.rule, {
+          rule: issue.rule,
+          count: 1,
+          said: issue.said,
+          expected: issue.expected,
+          order: order++,
+        });
+      }
+    }
+  }
+  return [...byRule.values()]
+    .sort((a, b) => b.count - a.count || a.order - b.order)
+    .slice(0, 5)
+    .map(({ rule, count, said, expected }) => ({ rule, count, said, expected }));
+}
+
+/** One piece of advice from the costliest mistake, or a compliment when nothing cost much. */
+export function groundTip(stats: Readonly<GroundStats>, mode: GroundMode): string {
+  const p = groundScoreParts(stats, mode);
+  const costs: { cost: number; tip: string }[] = [
+    {
+      cost: Math.max(0, -p.waiting),
+      tip: 'Pilots waited too long: answer calls sooner and clear aircraft to move.',
+    },
+    {
+      cost: Math.max(0, -p.headOns),
+      tip: 'Route traffic earlier so two aircraft never meet nose to nose.',
+    },
+    {
+      cost: Math.max(0, -p.goArounds),
+      tip: 'Taxi a landed aircraft in first: its tail blocks the runway until it moves, and the next landing goes around.',
+    },
+    {
+      cost: Math.max(0, -p.towBacks),
+      tip: 'Keep one lane clear so fewer aircraft need a tow-back.',
+    },
+    {
+      cost: Math.max(0, -p.phraseology),
+      tip: 'Use the standard ICAO phrases shown in the log to improve your phraseology.',
+    },
+  ];
+  let worst = costs[0]!;
+  for (const c of costs) if (c.cost > worst.cost) worst = c;
+  return worst.cost >= 20
+    ? worst.tip
+    : 'Clean session, hardly a point lost. Try busier traffic, or Professional.';
 }
 
 /** True when nothing has happened in the session yet (used to skip debrief in Beginner). */

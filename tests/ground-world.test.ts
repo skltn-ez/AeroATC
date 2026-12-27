@@ -184,7 +184,7 @@ function bot(world: GroundWorld): void {
     moving.set(ac.callsign, way(ac));
   };
   const arrivalWaits =
-    world.final.some((f) => f.eta < 60) ||
+    world.final.some((f) => f.eta - world.sim.time < 60) ||
     world.sim.aircraft.some((a) => a.phase === 'rollout' || a.phase === 'vacating');
   for (const ac of world.sim.aircraft) {
     if (ac.comms !== 'ground') continue;

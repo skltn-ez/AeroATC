@@ -32,11 +32,14 @@ export interface GroundWorldOptions {
 export interface GroundFinal {
   callsign: string;
   type: string;
+  /** Sim time of touchdown. */
   eta: number;
   stand: string | null;
 }
 
 const KT = 0.514444;
+/** How long before touchdown an arrival is known, for the player to plan with. */
+const FINAL_S = 240;
 /** Metres of runway a departure wants ahead of it (game rule, all types alike). */
 const TAKEOFF_ROOM = 1700;
 /** Any aircraft length does to find which taxiway a push ends on. */
@@ -221,7 +224,7 @@ export class GroundWorld implements GroundSimApi {
     for (const f of this.final) if (f.stand) taken.add(f.stand);
     for (const f of this.traffic.due(now, taken)) {
       if (f.kind === 'arrival') {
-        this.final.push({ callsign: f.callsign, type: f.type, eta: now + 100, stand: f.stand });
+        this.final.push({ callsign: f.callsign, type: f.type, eta: now + FINAL_S, stand: f.stand });
       } else {
         this.sim.add({
           callsign: f.callsign,

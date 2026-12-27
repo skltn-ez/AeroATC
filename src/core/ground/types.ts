@@ -122,7 +122,7 @@ export type GroundEvent =
 export interface GroundSimApi {
   readonly time: number;
   readonly aircraft: readonly Readonly<GroundAircraft>[];
-  /** Arrivals on final, if the sim knows about them; eta in seconds from now. */
+  /** Arrivals on final, if the sim knows about them; eta is the sim time of touchdown. */
   readonly final?: readonly { callsign: string; eta: number }[];
   /** The way it would take on this clearance if given now. */
   previewWay?(

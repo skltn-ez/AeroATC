@@ -24,6 +24,7 @@ import type { Phrase } from '../phraseology/phrases';
 import { Frequency, type Transmission } from '../radio/frequency';
 import { adviceWait as adviceWaitReason, nextCommand } from './groundAdvice';
 import { GroundMotion } from './groundMotion';
+import { groundScore } from './groundScore';
 import type {
   GroundLogEntry,
   GroundLogSystem,
@@ -189,17 +190,7 @@ export class GroundSession implements GroundSessionApi {
   }
 
   get score(): number {
-    const s = this.stats;
-    const base =
-      s.arrivals * 100 +
-      s.departures * 100 -
-      s.headOns * 150 -
-      s.towBacks * 100 -
-      s.goArounds * 200 -
-      s.waitedS * (this.mode === 'pro' ? 0.5 : 0.2);
-    const avg = s.phraseCount ? s.phraseSum / s.phraseCount : 100;
-    const phraseBonus = (avg - 80) * s.phraseCount * 0.2;
-    return Math.round(base + phraseBonus);
+    return groundScore(this.stats, this.mode);
   }
 
   select(callsign: string | null) {
@@ -600,7 +591,7 @@ export class GroundSession implements GroundSessionApi {
       facing: 'south' as const,
       others: this.sim.aircraft as readonly Readonly<GroundAircraft>[],
       runways: this.airport.runways,
-      final: this.sim.final,
+      final: this.sim.final?.map((f) => ({ callsign: f.callsign, eta: f.eta - this.sim.time })),
       wayNames: (cs: string, to: { kind: 'hold' | 'stand'; id: string }) => this.sim.wayNames?.(cs, to) ?? [],
     };
   }

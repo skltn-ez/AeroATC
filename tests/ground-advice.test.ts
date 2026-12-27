@@ -488,7 +488,7 @@ function adviceOpts(world: GroundWorld) {
     facing: 'south' as const,
     others: world.sim.aircraft as readonly Readonly<GroundAircraft>[],
     runways: VNKT.runways,
-    final: world.final,
+    final: world.final.map((f) => ({ callsign: f.callsign, eta: f.eta - world.sim.time })),
     wayNames: (cs: string, to: { kind: 'hold' | 'stand'; id: string }) => world.wayNames(cs, to),
   };
 }

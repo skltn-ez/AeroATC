@@ -3,6 +3,8 @@ import { AIRPORTS, GROUND_MAPS } from '../core';
 import { GroundWorld } from '../core/ground/groundWorld';
 import { GroundSession } from '../game/groundSession';
 import type { Settings } from '../game/settings';
+import { GROUND_RULE_TEXT } from '../phraseology/ground';
+import { RULE_TEXT } from '../phraseology/phrases';
 import { fromPx, toPx, type MapFrame } from '../render/groundmap';
 import { GroundSounds } from '../sound/groundSounds';
 import { sounds } from '../sound/sounds';
@@ -10,7 +12,13 @@ import { groundPrompt } from '../speech/prompt';
 import type { Tts } from '../speech/tts';
 import type { VoiceInput } from '../speech/voiceInput';
 import { GroundPlay } from './GroundPlay';
-import { groundDebriefRows, isGroundSessionEmpty } from './groundDebrief';
+import {
+  groundMoments,
+  groundPhraseNotes,
+  groundScoreRows,
+  groundTip,
+  isGroundSessionEmpty,
+} from './groundDebrief';
 import { useDialog } from './overlays';
 
 const AP = AIRPORTS.VNKT!;
@@ -29,24 +37,84 @@ function GroundDebrief({
   onQuit: () => void;
 }) {
   const ref = useDialog();
-  const rows = groundDebriefRows(session.stats, session.score);
+  const rows = groundScoreRows(session.stats, session.mode, session.score);
+  const tip = groundTip(session.stats, session.mode);
+  const moments = groundMoments(session.log);
+  const notes = groundPhraseNotes(session.log);
+  const pts = (n: number) => (n > 0 ? `+${n}` : String(n));
   return (
     <div class="overlay">
-      <div ref={ref} class="dialog" role="dialog" aria-modal="true" aria-labelledby="gp-debrief-title">
+      <div
+        ref={ref}
+        class="dialog gp-debrief"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="gp-debrief-title"
+      >
         <h1 id="gp-debrief-title">
           Kathmandu Ground · {session.mode === 'pro' ? 'Professional' : 'Beginner'}
         </h1>
+        <div>
+          <div class="dim">Score</div>
+          <div class="gp-debrief-score">{session.score.toLocaleString('en')}</div>
+        </div>
+        <p class="gp-debrief-tip">{tip}</p>
         <table class="score">
+          <thead>
+            <tr>
+              <th scope="col">Result</th>
+              <th scope="col">Count</th>
+              <th scope="col">Points</th>
+            </tr>
+          </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.label}>
                 <td>{row.label}</td>
-                <td>{row.value}</td>
+                <td>{row.count}</td>
+                <td>{pts(row.points)}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        <div style="display:flex;gap:8px;justify-content:flex-end">
+        {moments.length > 0 && (
+          <>
+            <h2>What went wrong</h2>
+            <ul class="gp-debrief-moments">
+              {moments.map((m, i) => (
+                <li key={`${m.time}-${i}`}>
+                  <span class="mono">{session.clockAt(m.time)}</span>
+                  <span>
+                    <span aria-hidden="true">{m.tone === 'bad' ? '✕' : '!'}</span> {m.text}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {notes.length > 0 && (
+          <>
+            <h2>Your phraseology</h2>
+            {notes.map((n) => (
+              <p key={n.rule}>
+                {n.count}× {GROUND_RULE_TEXT[n.rule] ?? RULE_TEXT[n.rule] ?? n.rule}
+                {n.said && (
+                  <>
+                    {' '}
+                    You said <span class="gp-issue-said">“{n.said}”</span>
+                    {n.expected && (
+                      <>
+                        {' '}
+                        — ICAO: <span class="gp-issue-expected">“{n.expected}”</span>
+                      </>
+                    )}
+                  </>
+                )}
+              </p>
+            ))}
+          </>
+        )}
+        <div class="gp-debrief-actions">
           <button type="button" class="btn" onClick={onAgain}>
             Play again
           </button>

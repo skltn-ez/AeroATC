@@ -297,3 +297,54 @@
   color: #06131f;
   box-shadow: 0 0 0 5px rgba(92, 200, 255, 0.18);
 }
+
+/* Ground debrief */
+.gp-debrief {
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.gp-debrief > * {
+  flex: none;
+}
+
+.gp-debrief-score {
+  font-family: var(--mono);
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.gp-debrief-tip {
+  color: var(--text);
+  font-size: 14px;
+}
+
+.gp-debrief-moments {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.gp-debrief-moments li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.gp-debrief-moments li > .mono {
+  color: var(--dim);
+  flex: none;
+}
+
+.gp-debrief-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
