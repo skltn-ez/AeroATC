@@ -10,6 +10,7 @@ import { webGpuHint } from '../speech/voice';
 import { sounds } from '../sound/sounds';
 import { VoiceInput } from '../speech/voiceInput';
 import { useSession, useWide } from './hooks';
+import { asrFor } from '../speech/models';
 import { Learn } from './learn';
 import { Debrief, HelpCard, Menu, SettingsDialog, TutorialCard, type Progress } from './overlays';
 import { PttBar, RadioPanel, Strips, TopBar } from './panels';
@@ -18,6 +19,8 @@ import { RealisticChrome, RealisticDcb, RealisticLog } from './realistic';
 import { ScopeView } from './ScopeView';
 import { TowerView } from './TowerView';
 import { asrPrompt } from '../speech/prompt';
+import { isPhoneDevice, usePhone } from './phone';
+import { PhoneRadar } from './phoneRadar';
 
 export const APP_NAME = 'AeroATC';
 const RANGES = [40, 60, 20];
@@ -74,6 +77,7 @@ export function App() {
 
   const patch = (p: Partial<Settings>) => {
     const next = { ...settingsRef.current, ...p };
+    if (p.asr !== undefined) next.asrChosen = true;
     setSettings(next);
     save('settings', next);
     if (session) session.settings = next;
@@ -350,7 +354,7 @@ export function App() {
   );
 }
 
-interface GameProps {
+export interface GameProps {
   session: Session;
   settings: Settings;
   voice: VoiceInput;
@@ -383,13 +387,15 @@ function Game(p: GameProps) {
   const { session, settings } = p;
   useSession(session);
   const wide = useWide();
+  const phone = usePhone();
   const tower = session.scenario.view === 'tower';
+  const phoneLayout = phone && !tower;
   const realistic = settings.display === 'realistic' && !tower;
   const realTower = settings.display === 'realistic' && tower;
-  const lessonInLeft = !!session.lesson && !session.finished && !realistic && !tower && wide;
+  const lessonInLeft = !!session.lesson && !session.finished && !realistic && !tower && !phoneLayout && wide;
   // once per browser: Whisper base could not run, and how to turn on WebGPU
   const [gpuHintSeen, setGpuHintSeen] = useState(() => load('hints', { webgpu: false }).webgpu);
-  const fellBack = settings.asr === 'whisper-base' ? p.voice.state.fellBack : undefined;
+  const fellBack = asrFor(settings, isPhoneDevice()) === 'whisper-base' ? p.voice.state.fellBack : undefined;
   const replay =
     settings.tts === 'off'
       ? undefined
@@ -406,8 +412,88 @@ function Game(p: GameProps) {
       onPttDown={p.pttDown}
       onPttUp={p.pttUp}
       onEnableVoice={enableVoice}
+      phone={phoneLayout}
     />
   );
+  const scopeStatus = (
+    <>
+      {session.paused && !session.finished && !p.waitingForVoices && (
+        <div class="paused" role="status">
+          PAUSED
+        </div>
+      )}
+      {fellBack && !gpuHintSeen && (
+        <div class="toast notice" role="alert">
+          <span>{webGpuHint(fellBack, navigator.userAgent, p.voice.state.model)}</span>
+          <button
+            type="button"
+            class="chipbtn"
+            onClick={() => {
+              save('hints', { webgpu: true });
+              setGpuHintSeen(true);
+            }}
+          >
+            Got it
+          </button>
+        </div>
+      )}
+      {p.tts.state.status === 'error' && settings.tts === 'piper' && (
+        <div class="toast" role="alert">
+          Pilot voices unavailable ({p.tts.state.message}). Using browser voices.
+        </div>
+      )}
+      {p.waitingForVoices && (
+        <div class="toast notice" role="status">
+          <span>
+            Loading pilot voices… {Math.round(p.tts.state.progress * 100)} %. The game starts when they are
+            ready.
+          </span>
+          <button type="button" class="chipbtn" onClick={p.onStartNow}>
+            Start now with browser voices
+          </button>
+        </div>
+      )}
+      {!p.waitingForVoices && p.tts.state.status === 'loading' && settings.tts === 'piper' && (
+        <div class="toast" role="status">
+          Downloading pilot voices… {Math.round(p.tts.state.progress * 100)} % (using browser voices
+          meanwhile)
+        </div>
+      )}
+    </>
+  );
+  const dialogs = (
+    <>
+      {session.finished && (
+        <Debrief
+          session={session}
+          onMenu={p.onMenu}
+          onAgain={p.onAgain}
+          onNext={session.lesson ? p.onNext : undefined}
+        />
+      )}
+      {p.showSettings && (
+        <SettingsDialog
+          settings={settings}
+          voice={p.voice.state}
+          onChange={p.patch}
+          onClose={() => p.setShowSettings(false)}
+        />
+      )}
+      {p.learn}
+    </>
+  );
+  if (phoneLayout)
+    return (
+      <PhoneRadar
+        game={p}
+        title={`${APP_NAME} · ${session.scenario.name}`}
+        realistic={realistic}
+        talk={ptt}
+        status={scopeStatus}
+        dialogs={dialogs}
+        onReplay={replay}
+      />
+    );
   return (
     <div class={`app ${realistic || realTower ? 'realistic' : ''}`}>
       {realistic ? (
@@ -485,69 +571,12 @@ function Game(p: GameProps) {
           {!realistic && !realTower && !session.lesson && session.mode === 'beginner' && (
             <HelpCard session={session} onInsert={p.insert} />
           )}
-          {session.paused && !session.finished && !p.waitingForVoices && (
-            <div class="paused" role="status">
-              PAUSED
-            </div>
-          )}
-          {fellBack && !gpuHintSeen && (
-            <div class="toast notice" role="alert">
-              <span>{webGpuHint(fellBack, navigator.userAgent, p.voice.state.model)}</span>
-              <button
-                type="button"
-                class="chipbtn"
-                onClick={() => {
-                  save('hints', { webgpu: true });
-                  setGpuHintSeen(true);
-                }}
-              >
-                Got it
-              </button>
-            </div>
-          )}
-          {p.tts.state.status === 'error' && settings.tts === 'piper' && (
-            <div class="toast" role="alert">
-              Pilot voices unavailable ({p.tts.state.message}). Using browser voices.
-            </div>
-          )}
-          {p.waitingForVoices && (
-            <div class="toast notice" role="status">
-              <span>
-                Loading pilot voices… {Math.round(p.tts.state.progress * 100)} %. The game starts when they
-                are ready.
-              </span>
-              <button type="button" class="chipbtn" onClick={p.onStartNow}>
-                Start now with browser voices
-              </button>
-            </div>
-          )}
-          {!p.waitingForVoices && p.tts.state.status === 'loading' && settings.tts === 'piper' && (
-            <div class="toast" role="status">
-              Downloading pilot voices… {Math.round(p.tts.state.progress * 100)} % (using browser voices
-              meanwhile)
-            </div>
-          )}
+          {scopeStatus}
         </main>
         {!realistic && !realTower && <RadioPanel session={session} settings={settings} onReplay={replay} />}
       </div>
       {ptt}
-      {session.finished && (
-        <Debrief
-          session={session}
-          onMenu={p.onMenu}
-          onAgain={p.onAgain}
-          onNext={session.lesson ? p.onNext : undefined}
-        />
-      )}
-      {p.showSettings && (
-        <SettingsDialog
-          settings={settings}
-          voice={p.voice.state}
-          onChange={p.patch}
-          onClose={() => p.setShowSettings(false)}
-        />
-      )}
-      {p.learn}
+      {dialogs}
     </div>
   );
 }

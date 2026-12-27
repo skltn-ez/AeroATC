@@ -293,6 +293,15 @@ Measured on an RTX 3050 laptop, from letting go of push-to-talk to the pilot's f
 - **Only the Realistic style moves in steps** (the owner's choice). The Modern approach radar glided already; now Kathmandu Ground, which has one look, and the tower's ground radar in Modern do too. Realistic keeps its 4 s sweep, and half-second steps on the tower's ground radar.
 - **Ground aircraft are drawn between the last two ticks**, up to half a second behind the simulation, so they never overshoot where they stop (`src/game/groundMotion.ts`). The simulation itself is unchanged. Their labels travel with them.
 
+## Phone version (2026-12-27)
+
+- **The owner allowed phones for the radar and Kathmandu Ground**; the 3D tower view stays for computers.
+- **One component tree, two layouts**: `src/ui/phone.ts` decides when the phone layout applies (under 700 px wide, or under 500 px high with a touch screen) and sets classes on `<html>`; every rule in `phone.css` starts with one of them, so a computer is untouched. Checked by comparing pictures of the same moments pixel by pixel.
+- **The on-screen keyboard** shrinks only the visual viewport, so the page's height follows that and the layout does not turn; while it is open only the map, the latest call and the typing box show.
+- **Whisper tiny on phones** (41 MB, not 206 MB) as long as the player has not picked a model; a pick is remembered as `asrChosen`. Never the browser's cloud speech on its own.
+- **Data blocks turn to the side where they fit** on a phone's scope only; on a computer they are placed as before.
+- **In a lesson upright** the card may take the scope below half of the height on the smallest phones: the text has to be readable without scrolling.
+
 ## New radar screen (2026-12-27)
 
 - **"Waiting" starts when a call is heard, not when it is queued**, and ends at any understood transmission to that aircraft. The red banner is only for an aircraft's first call with priority: a later request of the same aircraft gets the ordinary badge.

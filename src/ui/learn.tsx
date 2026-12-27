@@ -20,6 +20,8 @@ import { controllerPhrase, readback, RULE_TEXT, spokenAltitude, type Phrase } fr
 import type { VoiceInput } from '../speech/voiceInput';
 import { PhraseDrill } from './drills';
 import { useDialog } from './overlays';
+import { isTouch } from './phone';
+import { touchText } from './touchText';
 
 /** Speak a phrase in a pilot voice (no-op when voices are off). */
 export type Say = (p: Phrase) => void;
@@ -172,7 +174,7 @@ function Basics({ say }: { say: Say }) {
           </button>
         ))}
       </div>
-      <p class="dim">Capitals mark the stressed syllable. Click a letter to hear it.</p>
+      <p class="dim">{touchText('Capitals mark the stressed syllable. Click a letter to hear it.')}</p>
     </>
   );
 }
@@ -623,6 +625,7 @@ const WAKE_NAME: Record<Wake, string> = { J: 'Super (A380)', H: 'Heavy', M: 'Med
 function Approach() {
   const missed = AIRPORT.missedApproachFixes;
   const missedRoute = missed ? `via ${missed.join(' to ')} and holds there` : 'on runway heading';
+  const touch = isTouch();
   return (
     <>
       <p>
@@ -633,8 +636,15 @@ function Approach() {
         <dt>Radar vectors</dt>
         <dd>
           Headings, levels and speeds you give to steer aircraft, instead of letting them fly a published
-          route. Press <kbd>C</kbd> (or the Headings button) for a compass rose around the selected aircraft,
-          to read off the heading to give.
+          route.{' '}
+          {touch ? (
+            'Use the Headings button for a compass rose around the selected aircraft, to read off the heading to give.'
+          ) : (
+            <>
+              Press <kbd>C</kbd> (or the Headings button) for a compass rose around the selected aircraft, to
+              read off the heading to give.
+            </>
+          )}
         </dd>
         <dt>Initial approach fix (IAF)</dt>
         <dd>
@@ -691,8 +701,15 @@ function Approach() {
         <dt>Separation</dt>
         <dd>
           Keep aircraft at least <b>{SEP_NM} NM</b> apart horizontally or <b>1000 ft</b> vertically. Either
-          one is enough. To see the {SEP_NM} NM, select an aircraft and press <kbd>H</kbd> (or the Halo
-          button): a ring of that radius follows it on the scope.
+          one is enough. To see the {SEP_NM} NM, select an aircraft and{' '}
+          {touch ? (
+            'use the Halo button'
+          ) : (
+            <>
+              press <kbd>H</kbd> (or the Halo button)
+            </>
+          )}
+          : a ring of that radius follows it on the scope.
         </dd>
         <dt>Wake turbulence</dt>
         <dd>

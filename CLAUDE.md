@@ -10,7 +10,7 @@ Inspiration: openScope (radar sim, unmaintained for about 4 years) plus the voic
 
 ### Non-goals for v1 (do NOT build these)
 - Multiplayer, accounts, any server or backend
-- Mobile or touch layouts (desktop browsers only; the UI must not break on small screens, but it doesn't need to be good there)
+- Phone layouts for the **3D tower view** (it stays for computers). Phones are allowed for the radar (all airports) and Kathmandu Ground since 2026-12-27, by the owner: upright and sideways, with touch. On a computer nothing changes for it; see `src/ui/phone.ts` and `src/ui/phone.css`.
 - ~~Ground control, taxiing and pushback~~: allowed since 2026-12-26 by the owner of this fork, at Kathmandu only (see §6a). Tower mode still covers the runways only.
 - En-route / area control
 

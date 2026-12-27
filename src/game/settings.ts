@@ -5,6 +5,8 @@ export interface Settings {
   mode: 'beginner' | 'pro';
   voice: boolean;
   asr: 'whisper-base' | 'whisper-tiny' | 'webspeech';
+  /** The player picked the speech model (a phone otherwise overrides the default). */
+  asrChosen?: boolean;
   tts: 'piper' | 'system' | 'off';
   ttsVolume: number;
   /** How fast the pilot voices speak. */

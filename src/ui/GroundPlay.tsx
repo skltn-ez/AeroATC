@@ -16,6 +16,7 @@ import {
   zoomFrame,
   type MapFrame,
 } from '../render/groundmap';
+import { MapGesture } from '../render/gesture';
 import { GroundScenery, type GroundContext } from '../render/groundscene';
 import { GroundTrafficView, pickAircraft } from '../render/groundtraffic';
 import type { VoiceState } from '../speech/voice';
@@ -39,12 +40,33 @@ import {
   type StripAction,
 } from './groundStrips';
 import { RunwayPanel } from './groundRunwayPanel';
+import { touchText } from './touchText';
+import { runwayBoard } from './groundRunway';
+import { usePhone } from './phone';
+import {
+  MicIcon,
+  PhoneBar,
+  PhoneCall,
+  PhoneMenu,
+  PhoneTabs,
+  initialPanel,
+  latestCall,
+  panelAfterTab,
+  panelAfterTurn,
+  runwayBadge,
+  usePhoneWide,
+  waitingBadge,
+  type PhonePanel,
+  type PhoneTab,
+} from './phoneParts';
 import './groundplay.css';
 
 const AP = AIRPORTS.VNKT!;
 const MAP: GroundMap = GROUND_MAPS.VNKT!;
 const CONTEXT = contextData as unknown as GroundContext;
 const SCENERY = new GroundScenery(AP, MAP, CONTEXT);
+const ATTRIBUTION =
+  "The airport as planned, with its expansion finished. Routes, stands and pushbacks are the game's own. © OpenStreetMap contributors";
 
 const SPEEDS = [1, 2, 4] as const;
 
@@ -295,6 +317,13 @@ export function GroundPlay(p: {
     onNextLesson,
   } = p;
   useGroundSession(session);
+  const phone = usePhone();
+  const wide = usePhoneWide();
+  const [panel, setPanel] = useState<PhonePanel>(() => initialPanel(wide, !!lesson));
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    if (phone) setPanel((cur) => panelAfterTurn(cur, wide, !!lesson));
+  }, [phone, wide, lesson]);
 
   const mapCanvasRef = useRef<HTMLCanvasElement>(null);
   const trafficCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -302,7 +331,7 @@ export function GroundPlay(p: {
   const trafficViewRef = useRef<GroundTrafficView | null>(null);
   const frameRef = useRef<MapFrame | null>(null);
   const baseRef = useRef<MapFrame | null>(null);
-  const dragRef = useRef<{ x: number; y: number; moved: boolean; id: number } | null>(null);
+  const dragRef = useRef(new MapGesture());
   const sizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const logRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<{ list: string[]; i: number; draft: string }>({ list: [], i: -1, draft: '' });
@@ -313,6 +342,10 @@ export function GroundPlay(p: {
   const [routeDraft, setRouteDraft] = useState<RouteDraft | null>(null);
   const [pickingGiveWayFor, setPickingGiveWayFor] = useState<string | null>(null);
   const [saidStep, setSaidStep] = useState(-1);
+
+  useEffect(() => {
+    if ((routeDraft || pickingGiveWayFor) && !wide) setPanel('none');
+  }, [routeDraft !== null, pickingGiveWayFor, wide]);
 
   useEffect(() => {
     setSaidStep(-1);
@@ -602,27 +635,21 @@ export function GroundPlay(p: {
 
   function onPointerDown(e: PointerEvent) {
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    dragRef.current = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+    dragRef.current.down(e.pointerId, e.clientX, e.clientY, e.pointerType === 'touch');
   }
 
   function onPointerMove(e: PointerEvent) {
-    const d = dragRef.current;
-    if (!d || d.id !== e.pointerId) return;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
-    if (!d.moved && Math.hypot(dx, dy) > 4) d.moved = true;
-    if (d.moved) {
-      doPan(dx, dy);
-      d.x = e.clientX;
-      d.y = e.clientY;
+    const m = dragRef.current.move(e.pointerId, e.clientX, e.clientY);
+    if (!m) return;
+    if (m.dx !== 0 || m.dy !== 0) doPan(m.dx, m.dy);
+    if (m.k !== 1) {
+      const rect = trafficCanvasRef.current?.getBoundingClientRect();
+      if (rect) doZoom(m.k, m.px - rect.left, m.py - rect.top);
     }
   }
 
   function onPointerUp(e: PointerEvent) {
-    const d = dragRef.current;
-    if (!d || d.id !== e.pointerId) return;
-    dragRef.current = null;
-    if (d.moved) return;
+    if (!dragRef.current.up(e.pointerId)) return;
 
     const canvas = trafficCanvasRef.current;
     const frame = frameRef.current;
@@ -630,19 +657,21 @@ export function GroundPlay(p: {
     const rect = canvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
+    const touch = e.pointerType === 'touch';
 
     if (routeDraft && selectedAc) {
       const groundPt = fromPx(AP, frame, px, py);
-      const pick = pickPlace(MAP, groundPt, 1 / frame.scale);
+      const pick = pickPlace(MAP, groundPt, 1 / frame.scale, touch ? 2 : 1);
       if (pick) {
         setRouteDraft((cur) => (cur ? addPick(cur, pick, selectedAc.kind) : null));
       }
       return;
     }
 
+    const reach = touch ? 26 : undefined;
     const hit =
-      pickAircraft(AP, frame, shownRef.current, px, py) ??
-      pickAircraft(AP, frame, shownRef.current, px, py, trafficViewRef.current?.labels);
+      pickAircraft(AP, frame, shownRef.current, px, py, undefined, reach) ??
+      pickAircraft(AP, frame, shownRef.current, px, py, trafficViewRef.current?.labels, reach);
     if (pickingGiveWayFor) {
       if (hit && hit !== pickingGiveWayFor) {
         session.send(pickingGiveWayFor, [{ type: 'giveWay', to: hit }]);
@@ -754,69 +783,204 @@ export function GroundPlay(p: {
   const micClass = `gp-ptt-btn${voice.status === 'recording' ? ' live' : ''}`;
   const voiceInactive = voice.status === 'off' || voice.status === 'error';
 
-  return (
-    <div class="gp-app">
-      <header class="topbar gp-topbar">
-        <div class="brand">
-          <span class="brand-name">Kathmandu Ground</span>
-          <span class="mono dim">{session.station.mhz}</span>
-        </div>
-        <div class="gp-stats mono">
-          <div>{session.clock}</div>
-          <div>
-            {session.stats.arrivals} in {session.stats.departures} out
+  const call = latestCall(session.log, session.radio);
+  const board = runwayBoard(session.sim);
+  const phoneTabs: PhoneTab[] = [];
+  if (lesson) phoneTabs.push({ id: 'lesson', label: 'Lesson' });
+  phoneTabs.push({
+    id: 'aircraft',
+    label: 'Aircraft',
+    badge: waitingBadge(session.sim.aircraft),
+  });
+  phoneTabs.push({ id: 'runway', label: 'Runway', badge: runwayBadge(board.tone) });
+  phoneTabs.push({ id: 'radio', label: 'Radio' });
+  const activeTab: string | null = panel === 'none' ? (lesson ? 'lesson' : null) : panel;
+  const chooseTab = (id: string) => {
+    const target: PhonePanel = id === 'aircraft' || id === 'runway' || id === 'radio' ? id : 'none';
+    setPanel(panelAfterTab(panel, target, wide));
+  };
+  // upright the sheet lies over the map: out of the way once an aircraft is chosen
+  const pickStrip = (callsign: string) => {
+    session.select(callsign);
+    if (phone && !wide) setPanel('none');
+  };
+  const lessonCard = lesson && (
+    <section
+      class={`gp-lesson-card${phone ? ' phone-lesson' : ''}`}
+      role="status"
+      aria-live="polite"
+      aria-label="Lesson"
+    >
+      {lessonFinished ? (
+        <>
+          <h2 class="gp-lesson-title">Lesson finished</h2>
+          <div class="gp-lesson-actions">
+            {onNextLesson && (
+              <button type="button" class="btn small primary" onClick={onNextLesson}>
+                Next lesson
+              </button>
+            )}
+            <button type="button" class="btn small" onClick={onEnd}>
+              Back to the menu
+            </button>
           </div>
-          {!lesson && (
-            <div>
-              <span class="dim">Score </span>
-              <span style={{ color: session.score < 0 ? 'var(--red)' : 'var(--green)' }}>
-                {session.score.toLocaleString('en')}
+        </>
+      ) : (
+        lessonStepNow && (
+          <>
+            <div class="gp-lesson-head">
+              <span>LESSON · {lesson.title.toUpperCase()}</span>
+              <span>
+                Step {lessonStep + 1} of {lesson.steps.length}
               </span>
             </div>
-          )}
-        </div>
-        <div class="spacer" />
-        <div class="seg" role="group" aria-label="Simulation speed">
-          {SPEEDS.map((s) => (
-            <button
-              type="button"
-              key={s}
-              aria-pressed={session.speed === s}
-              onClick={() => session.setSpeed(s)}
-            >
-              {s}×
-            </button>
-          ))}
-        </div>
+            <p class="gp-lesson-text">{touchText(lessonStepNow.text)}</p>
+            {lessonStepNow.say && (
+              <>
+                <div class="gp-lesson-say">{lessonStepNow.say}</div>
+                <button
+                  type="button"
+                  class="btn small primary"
+                  disabled={saidStep === lessonStep}
+                  onClick={() => {
+                    onLessonSay?.(lessonStepNow.say!);
+                    setSaidStep(lessonStep);
+                  }}
+                >
+                  {saidStep === lessonStep ? 'Said' : 'Say it'}
+                </button>
+              </>
+            )}
+            {!lessonStepNow.say && !lessonStepNow.callsign && (
+              <div class="gp-lesson-wait">Nothing to say now. Use 4× to speed up.</div>
+            )}
+          </>
+        )
+      )}
+    </section>
+  );
+  const menu = menuOpen && (
+    <PhoneMenu onClose={() => setMenuOpen(false)}>
+      <div class="phone-menu-head">
+        <h2>Menu</h2>
+      </div>
+      <div class="phone-menu-facts mono">
+        <div>{session.clock}</div>
+        <div>{session.station.mhz}</div>
+      </div>
+      <div class="phone-menu-actions">
         <button
           type="button"
           class="btn"
-          aria-pressed={session.paused}
-          onClick={() => session.setPaused(!session.paused)}
+          onClick={() => {
+            setMenuOpen(false);
+            onSettings();
+          }}
         >
-          {session.paused ? 'Resume' : 'Pause'}
-        </button>
-        <div class="seg" role="group" aria-label="Map zoom">
-          <button type="button" aria-label="Zoom out" onClick={() => doZoom(1 / 1.2)}>
-            −
-          </button>
-          <button type="button" aria-label="Zoom in" onClick={() => doZoom(1.2)}>
-            +
-          </button>
-          <button type="button" onClick={doFit}>
-            Fit
-          </button>
-          <button type="button" onClick={doApron}>
-            Apron
-          </button>
-        </div>
-        <button type="button" class="btn" onClick={onSettings}>
           Settings
         </button>
-        <button type="button" class="btn" onClick={onEnd}>
+        <button
+          type="button"
+          class="btn"
+          onClick={() => {
+            setMenuOpen(false);
+            onEnd();
+          }}
+        >
           End
         </button>
-      </header>
+      </div>
+      <p class="dim">{ATTRIBUTION}</p>
+    </PhoneMenu>
+  );
+
+  return (
+    <div class={`gp-app${phone ? ' phone-game' : ''}`} data-panel={phone ? panel : undefined}>
+      {phone ? (
+        <PhoneBar
+          paused={session.paused}
+          speed={session.speed}
+          speeds={SPEEDS}
+          setPaused={(v) => session.setPaused(v)}
+          setSpeed={(v) => session.setSpeed(v)}
+          menuOpen={menuOpen}
+          onMenu={() => setMenuOpen((v) => !v)}
+        >
+          {!lesson && (
+            <span>
+              Score{' '}
+              <b style={{ color: session.score < 0 ? 'var(--red)' : 'var(--green)' }}>
+                {session.score.toLocaleString('en')}
+              </b>
+            </span>
+          )}
+          <span>
+            {session.stats.arrivals} in {session.stats.departures} out
+          </span>
+        </PhoneBar>
+      ) : (
+        <header class="topbar gp-topbar">
+          <div class="brand">
+            <span class="brand-name">Kathmandu Ground</span>
+            <span class="mono dim">{session.station.mhz}</span>
+          </div>
+          <div class="gp-stats mono">
+            <div>{session.clock}</div>
+            <div>
+              {session.stats.arrivals} in {session.stats.departures} out
+            </div>
+            {!lesson && (
+              <div>
+                <span class="dim">Score </span>
+                <span style={{ color: session.score < 0 ? 'var(--red)' : 'var(--green)' }}>
+                  {session.score.toLocaleString('en')}
+                </span>
+              </div>
+            )}
+          </div>
+          <div class="spacer" />
+          <div class="seg" role="group" aria-label="Simulation speed">
+            {SPEEDS.map((s) => (
+              <button
+                type="button"
+                key={s}
+                aria-pressed={session.speed === s}
+                onClick={() => session.setSpeed(s)}
+              >
+                {s}×
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            class="btn"
+            aria-pressed={session.paused}
+            onClick={() => session.setPaused(!session.paused)}
+          >
+            {session.paused ? 'Resume' : 'Pause'}
+          </button>
+          <div class="seg" role="group" aria-label="Map zoom">
+            <button type="button" aria-label="Zoom out" onClick={() => doZoom(1 / 1.2)}>
+              −
+            </button>
+            <button type="button" aria-label="Zoom in" onClick={() => doZoom(1.2)}>
+              +
+            </button>
+            <button type="button" onClick={doFit}>
+              Fit
+            </button>
+            <button type="button" onClick={doApron}>
+              Apron
+            </button>
+          </div>
+          <button type="button" class="btn" onClick={onSettings}>
+            Settings
+          </button>
+          <button type="button" class="btn" onClick={onEnd}>
+            End
+          </button>
+        </header>
+      )}
 
       <div class="gp-body">
         <aside class="gp-left" aria-label="Flight strips">
@@ -836,7 +1000,7 @@ export function GroundPlay(p: {
                 hasAdvice={
                   !lesson && session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null
                 }
-                onSelect={() => session.select(ac.callsign)}
+                onSelect={() => pickStrip(ac.callsign)}
               />
             ))}
             {!lists.arrivals.length && (
@@ -861,7 +1025,7 @@ export function GroundPlay(p: {
                 hasAdvice={
                   !lesson && session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null
                 }
-                onSelect={() => session.select(ac.callsign)}
+                onSelect={() => pickStrip(ac.callsign)}
               />
             ))}
             {!lists.readyAtStand.length && (
@@ -887,7 +1051,7 @@ export function GroundPlay(p: {
                 hasAdvice={
                   !lesson && session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null
                 }
-                onSelect={() => session.select(ac.callsign)}
+                onSelect={() => pickStrip(ac.callsign)}
               />
             ))}
             {!lists.departuresTaxiing.length && (
@@ -905,77 +1069,47 @@ export function GroundPlay(p: {
               ref={trafficCanvasRef}
               class={`gp-canvas gp-traffic-canvas${routeDraft || pickingGiveWayFor ? ' picking' : ''}`}
               role="img"
-              aria-label="Kathmandu ground control map. Click an aircraft to select it, drag to pan, scroll or use plus and minus to zoom, arrow keys to pan."
+              aria-label={touchText(
+                'Kathmandu ground control map. Click an aircraft to select it, drag to pan, scroll or use plus and minus to zoom, arrow keys to pan.',
+              )}
               tabIndex={0}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
-              onPointerCancel={() => {
-                dragRef.current = null;
+              onPointerCancel={(e) => {
+                dragRef.current.cancel(e.pointerId);
+              }}
+              onLostPointerCapture={(e) => {
+                dragRef.current.cancel(e.pointerId);
               }}
               onKeyDown={onMapKeyDown}
             />
+            {phone && (
+              <div class="seg phone-map-tools" role="group" aria-label="Map zoom">
+                <button type="button" aria-label="Zoom out" onClick={() => doZoom(1 / 1.2)}>
+                  −
+                </button>
+                <button type="button" aria-label="Zoom in" onClick={() => doZoom(1.2)}>
+                  +
+                </button>
+                <button type="button" onClick={doFit}>
+                  Fit
+                </button>
+                <button type="button" onClick={doApron}>
+                  Apron
+                </button>
+              </div>
+            )}
             {session.paused && (
               <div class="gp-paused-banner" role="status">
                 PAUSED
               </div>
             )}
-            {lesson && (
-              <section class="gp-lesson-card" role="status" aria-live="polite" aria-label="Lesson">
-                {lessonFinished ? (
-                  <>
-                    <h2 class="gp-lesson-title">Lesson finished</h2>
-                    <div class="gp-lesson-actions">
-                      {onNextLesson && (
-                        <button type="button" class="btn small primary" onClick={onNextLesson}>
-                          Next lesson
-                        </button>
-                      )}
-                      <button type="button" class="btn small" onClick={onEnd}>
-                        Back to the menu
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  lessonStepNow && (
-                    <>
-                      <div class="gp-lesson-head">
-                        <span>LESSON · {lesson.title.toUpperCase()}</span>
-                        <span>
-                          Step {lessonStep + 1} of {lesson.steps.length}
-                        </span>
-                      </div>
-                      <p class="gp-lesson-text">{lessonStepNow.text}</p>
-                      {lessonStepNow.say && (
-                        <>
-                          <div class="gp-lesson-say">{lessonStepNow.say}</div>
-                          <button
-                            type="button"
-                            class="btn small primary"
-                            disabled={saidStep === lessonStep}
-                            onClick={() => {
-                              onLessonSay?.(lessonStepNow.say!);
-                              setSaidStep(lessonStep);
-                            }}
-                          >
-                            {saidStep === lessonStep ? 'Said' : 'Say it'}
-                          </button>
-                        </>
-                      )}
-                      {!lessonStepNow.say && !lessonStepNow.callsign && (
-                        <div class="gp-lesson-wait">Nothing to say now. Use 4× to speed up.</div>
-                      )}
-                    </>
-                  )
-                )}
-              </section>
-            )}
-            <div class="gp-attribution">
-              The airport as planned, with its expansion finished. Routes, stands and pushbacks are the game's
-              own. © OpenStreetMap contributors
-            </div>
+            {!phone && lessonCard}
+            <div class="gp-attribution">{phone ? '© OpenStreetMap contributors' : ATTRIBUTION}</div>
           </main>
 
+          {phone && lessonCard}
           {selectedAc && (
             <section class="gp-action-area" aria-label="Selected aircraft actions">
               {adviceCmd && advicePhrase && (
@@ -999,7 +1133,8 @@ export function GroundPlay(p: {
               {routeDraft && routeDraft.callsign === selectedAc.callsign ? (
                 <div class="gp-actions">
                   <span class="gp-draft-text">
-                    {draftText(routeDraft) || 'Click stand, taxiways or hold on the map'}
+                    {touchText(draftText(routeDraft)) ||
+                      touchText('Click stand, taxiways or hold on the map')}
                   </span>
                   {draftPreview.error && (
                     <span class="gp-draft-err" role="status">
@@ -1032,7 +1167,7 @@ export function GroundPlay(p: {
                 </div>
               ) : pickingGiveWayFor === selectedAc.callsign ? (
                 <div class="gp-actions">
-                  <span class="dim">Click an aircraft on the map to give way to</span>
+                  <span class="dim">{touchText('Click an aircraft on the map to give way to')}</span>
                   <button type="button" class="btn small" onClick={() => setPickingGiveWayFor(null)}>
                     Cancel
                   </button>
@@ -1089,8 +1224,36 @@ export function GroundPlay(p: {
         </aside>
       </div>
 
+      {phone && <PhoneCall call={call} onOpen={() => setPanel('radio')} />}
+      {phone && <PhoneTabs tabs={phoneTabs} active={activeTab} onSelect={chooseTab} />}
+
       <footer class="pttbar">
-        {voiceInactive ? (
+        {phone ? (
+          <button
+            type="button"
+            class={`gp-ptt-btn phone-mic${voice.status === 'recording' ? ' live' : voiceInactive ? ' off' : ''}`}
+            aria-label={voiceInactive ? 'Turn on voice' : 'Hold to talk'}
+            aria-pressed={voice.status === 'recording'}
+            onPointerDown={(e) => {
+              if (voiceInactive) return onEnableVoice();
+              (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+              onPttDown();
+            }}
+            onPointerUp={() => voice.status === 'recording' && onPttUp()}
+            onPointerCancel={() => voice.status === 'recording' && onPttUp()}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
+                e.preventDefault();
+                if (voiceInactive) onEnableVoice();
+                else onPttDown();
+              }
+            }}
+            onKeyUp={(e) => (e.key === 'Enter' || e.key === ' ') && voice.status === 'recording' && onPttUp()}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <MicIcon />
+          </button>
+        ) : voiceInactive ? (
           <button type="button" class="btn" onClick={onEnableVoice}>
             Turn on voice
           </button>
@@ -1144,12 +1307,14 @@ export function GroundPlay(p: {
               </span>
             )}
             <span>
-              {voice.message ??
-                (voice.status === 'off'
-                  ? 'voice is off · type an instruction below'
-                  : voice.status === 'ready'
-                    ? 'hold Space to talk · type below'
-                    : '')}
+              {touchText(
+                voice.message ??
+                  (voice.status === 'off'
+                    ? 'voice is off · type an instruction below'
+                    : voice.status === 'ready'
+                      ? 'hold Space to talk · type below'
+                      : ''),
+              )}
             </span>
             {session.heard && <span class="chip cs">{session.heard}</span>}
           </div>
@@ -1175,14 +1340,21 @@ export function GroundPlay(p: {
                   }
                 }}
                 placeholder="Type an instruction, for example: taxi to stand 5 via foxtrot"
-                aria-label="Type an instruction and press Enter to send"
+                aria-label={touchText('Type an instruction and press Enter to send')}
                 autocomplete="off"
                 spellcheck={false}
+                enterkeyhint={phone ? 'send' : undefined}
               />
+              {phone && draft.trim() && (
+                <button type="submit" class="btn primary phone-send">
+                  Send
+                </button>
+              )}
             </form>
           )}
         </div>
       </footer>
+      {menu}
     </div>
   );
 }

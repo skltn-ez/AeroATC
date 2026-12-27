@@ -1,6 +1,7 @@
+import { isPhoneDevice } from '../ui/phone';
 import type { Settings } from '../game/settings';
 import type { AsrRequest, AsrResponse } from './asr.worker';
-import { vendorBase, WHISPER_NAME, type WhisperModel } from './models';
+import { asrFor, vendorBase, WHISPER_NAME, type WhisperModel } from './models';
 import { SILENT_RMS, VOICE_OFF, type VoiceState } from './voice';
 
 const RATE = 16000;
@@ -75,12 +76,13 @@ export class VoiceInput {
     if (this.state.status === 'loading' || this.state.status === 'ready') return;
     this.set({ status: 'loading', progress: 0, message: 'requesting microphone…', partial: '' });
     try {
-      if (settings.asr === 'webspeech') {
+      const asr = asrFor(settings, isPhoneDevice());
+      if (asr === 'webspeech') {
         this.initWebSpeech();
         return;
       }
       await this.initMic();
-      if (settings.asr === 'whisper-tiny') this.loadWhisper('tiny');
+      if (asr === 'whisper-tiny') this.loadWhisper('tiny');
       else if (await hasWebGpu()) this.loadWhisper('base');
       else this.loadWhisper(withoutGpu(), 'no-webgpu');
     } catch (err) {
