@@ -1,6 +1,6 @@
-# New radar screen and menu
+# New radar screen, menu, themes and font
 
-From the UI audit of 2026-12-27. Built in three parts, each its own commit, in this order. Wide screens (over 900 px) only: do not change the rules inside the `max-width` media queries, a separate branch builds the phone layout. Prefer new component files over growing `overlays.tsx` and `panels.tsx`. No new dependencies. Reuse the existing CSS variables and `.btn`, `.chip`, `.dialog` classes. Text at least 12.5 px in everything added. Never colour alone: always a word as well. Realistic display: unchanged.
+From the UI audit of 2026-12-27. Built in four parts, each its own commit, in this order. Wide screens (over 900 px) only: do not change the rules inside the `max-width` media queries, a separate branch builds the phone layout. Prefer new component files over growing `overlays.tsx` and `panels.tsx`. No new dependencies. Reuse the existing CSS variables and `.btn`, `.chip`, `.dialog` classes. Text at least 12.5 px in everything added. Never colour alone: always a word as well. Realistic display: unchanged.
 
 ## Part A: the radar shows who needs an answer
 
@@ -42,6 +42,24 @@ Same dialog, up to 1080 px wide. On 1440 × 900 the first view (without an opene
 The lesson texts that say "Hold Space and speak" must fit the voice state: when voice is off, say to press Enter and type.
 
 Replace `menuTabs` with a pure `src/ui/menuModel.ts` (positions per airport, ways to play per position, the Continue target) and move the tests in `tests/menu.test.ts` and `tests/groundmap.test.ts` over to it: they must check at least what they check today. Old saved progress and best scores keep working.
+
+## Part D: themes and a normal reading font
+
+Asked for by the owner on 2026-12-27. Built last, over the finished radar and menu. To make it easy, parts A to C use only the CSS variables for colours and `var(--mono)` for data text, never a new fixed colour or font.
+
+1. **Font**: Inter (`@fontsource-variable/inter`, SIL OFL 1.1) replaces both Atkinson fonts everywhere except the Realistic display: menu, radar with its data blocks, tower, Kathmandu Ground and its map labels, Learn, debriefs. No monospaced text and no slashed or dotted zeros outside Realistic. Numbers that sit in columns or change live use `font-variant-numeric: tabular-nums`; on a canvas, keep numbers from jittering by drawing each field at a fixed position. Data blocks must stay aligned and not overlap more than before (their widths are measured, not counted in characters). The Realistic display imitates a real radar screen and keeps its monospaced font. This replaces the typography line in `CLAUDE.md` §9: update it, `DECISIONS.md`, the credits in the menu and `THIRD_PARTY.md` (Atkinson Mono stays only for Realistic; remove Atkinson Next).
+2. **Themes**, chosen in Settings under Game and from a small button in the menu header, applied at once without a reload and saved (`theme` in settings):
+   - `midnight` Midnight: today's dark blue, the default
+   - `graphite` Graphite: neutral dark grey, no blue tint
+   - `daylight` Daylight: light, cool white
+   - `sand` Sand: light, warm paper tone
+   - `contrast` High contrast: black, white text, strong borders, text at least 7:1
+   - `auto` Match my device: Midnight or Daylight, following `prefers-color-scheme` live
+   Each choice shows a small swatch with its name, as radio buttons.
+3. **How**: one `src/ui/themes.ts` holds every palette as data, for the CSS variables and for the canvases. `data-theme` on `<html>` sets the CSS; `color-scheme` is set so native controls and scrollbars match; the theme is applied before the first paint. The Modern radar, headings overlay, debrief replay, tower ground radar, Kathmandu map and its traffic read their colours from the active palette instead of constants. Cached map layers are redrawn when the theme changes. Replace the fixed colours in the CSS with variables. The 3D window itself does not change (its labels and buttons keep a dark translucent backing); the desk and panels around it do. Realistic ignores themes.
+4. **Meaning stays the same in every theme**: blue selected, green established, amber needs an answer or conflict, red emergency or loss, with darker versions on light backgrounds.
+
+Tests: a contrast test over every palette, for each text and background pair the screens use (4.5:1, High contrast 7:1; 3:1 for lines and symbols that carry meaning), on the CSS and canvas palettes; every palette has every key; old saved settings without `theme` load as Midnight; no fixed colours left in the Modern canvases or in the CSS outside the palettes, the Realistic display and the 3D view.
 
 ## Done means
 
