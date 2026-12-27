@@ -1,4 +1,4 @@
-import { TICK } from '../core';
+import { Rng, TICK } from '../core';
 import type { Airport } from '../core';
 import type { P2 } from '../core/ground/graph';
 import type { GroundMap } from '../core/ground/map';
@@ -20,6 +20,7 @@ import {
   parseGround,
   type GroundParseContext,
 } from '../phraseology/ground';
+import { corruptGroundReadback, type GroundReadbackChoices } from '../phraseology/groundReadbackError';
 import type { Phrase } from '../phraseology/phrases';
 import { Frequency, type Transmission } from '../radio/frequency';
 import { adviceWait as adviceWaitReason, nextCommand } from './groundAdvice';
@@ -48,8 +49,30 @@ interface WaitTrack {
   countedS: number;
 }
 
+/** East of the runway: no traffic there, so nobody mishears these. */
+const NOT_IN_PLAY = new Set(['Q', 'R', 'J']);
+
+interface PendingGroundError {
+  callsign: string;
+  correct: GroundCommand[];
+  deadline: number;
+  detail: string;
+}
+
 function d2(a: P2, b: P2): number {
   return Math.hypot(a.x - b.x, a.z - b.z);
+}
+
+/** Whether `c` says the instruction `given` again; the taxiways may be left out. */
+function repeats(c: GroundCommand, given: GroundCommand): boolean {
+  if (c.type === 'taxi' && given.type === 'taxi')
+    return (
+      c.to.kind === given.to.kind &&
+      c.to.id === given.to.id &&
+      (!c.via.length || c.via.join() === given.via.join()) &&
+      (!c.holdShort || c.holdShort === given.holdShort)
+    );
+  return JSON.stringify(c) === JSON.stringify(given);
 }
 
 function polyLen(pts: readonly P2[]): number {
@@ -114,7 +137,11 @@ export class GroundSession implements GroundSessionApi {
     waitedS: 0,
     phraseSum: 0,
     phraseCount: 0,
+    readbackErrors: 0,
+    readbackCaught: 0,
+    readbackMissed: 0,
   };
+  readbackMisses: { time: number; callsign: string; detail: string }[] = [];
   paused = false;
   speed = 1;
   finished = false;
@@ -129,6 +156,8 @@ export class GroundSession implements GroundSessionApi {
   private readonly startLocal: number;
   private readonly departureHold: string;
   private readonly motion = new GroundMotion();
+  private readonly readbackErrorRate: number;
+  private readonly rng: Rng;
   private acc = 0;
   private lastFrame: number | null = null;
   private nextEntry = 1;
@@ -139,6 +168,7 @@ export class GroundSession implements GroundSessionApi {
   private answered = new Set<string>();
   private waits = new Map<string, WaitTrack>();
   private headOnSeen = new Map<string, number>();
+  private pendingErrors: PendingGroundError[] = [];
 
   constructor(opts: {
     mode: 'beginner' | 'pro';
@@ -148,6 +178,8 @@ export class GroundSession implements GroundSessionApi {
     durationMin?: number;
     startLocal?: number;
     departureHold?: string;
+    readbackErrorRate?: number;
+    seed?: number;
   }) {
     this.mode = opts.mode;
     this.sim = opts.world;
@@ -156,6 +188,8 @@ export class GroundSession implements GroundSessionApi {
     this.durationS = opts.durationMin !== undefined ? opts.durationMin * 60 : null;
     this.startLocal = opts.startLocal ?? 7 * 3600;
     this.departureHold = opts.departureHold ?? 'L';
+    this.readbackErrorRate = opts.readbackErrorRate ?? 0;
+    this.rng = new Rng(opts.seed ?? 1);
     this.radio.blocking = opts.mode === 'pro';
   }
 
@@ -211,6 +245,9 @@ export class GroundSession implements GroundSessionApi {
   finish() {
     if (this.finished) return;
     this.finished = true;
+    // Still open at the end: there was no time to catch it.
+    this.stats.readbackErrors -= this.pendingErrors.length;
+    this.pendingErrors = [];
     this.radio.reset();
     this.changed();
   }
@@ -279,7 +316,13 @@ export class GroundSession implements GroundSessionApi {
     this.add({ kind: 'system', id: this.nextEntry++, time: this.sim.time, text, tone });
   }
 
-  private pilotSays(callsign: string, p: Phrase, delayMs: number, valid?: () => boolean) {
+  private pilotSays(
+    callsign: string,
+    p: Phrase,
+    delayMs: number,
+    valid?: () => boolean,
+    onEnd?: (blocked: boolean) => void,
+  ) {
     const t: Transmission = {
       from: callsign,
       text: p.text,
@@ -297,7 +340,8 @@ export class GroundSession implements GroundSessionApi {
         });
         this.changed();
       },
-      onEnd: () => {
+      onEnd: (blocked) => {
+        onEnd?.(blocked);
         this.changed();
       },
     };
@@ -432,6 +476,12 @@ export class GroundSession implements GroundSessionApi {
     const cs = r.callsign;
     this.selected = cs;
 
+    const commands = this.catchReadback(cs, r.commands, r.negative, ctx);
+    if (!commands) {
+      this.changed();
+      return;
+    }
+
     if (!r.commands.length) {
       // Pure negative/correction: understood but nothing to do. Ask to say again
       // and keep the unanswered call pending so its reminder still comes.
@@ -448,7 +498,7 @@ export class GroundSession implements GroundSessionApi {
       return;
     }
 
-    const ok = this.applyCommands(cs, r.commands, ctx);
+    const ok = this.applyCommands(cs, commands, ctx);
     if (ok) {
       this.answered.add(cs);
       this.pendingCalls.delete(cs);
@@ -488,12 +538,42 @@ export class GroundSession implements GroundSessionApi {
     };
     this.add(entry);
     this.selected = callsign;
-    const ok = this.applyCommands(callsign, commands, ctx);
+    const rest = this.catchReadback(callsign, commands, false, ctx);
+    if (!rest) {
+      this.changed();
+      return;
+    }
+    const ok = this.applyCommands(callsign, rest, ctx);
     if (ok) {
       this.answered.add(callsign);
       this.pendingCalls.delete(callsign);
     }
     this.changed();
+  }
+
+  /**
+   * "Negative", or the right instruction again, catches an open readback error. Returns the commands that are left
+   * to carry out, or null when the pilot only has to read back again.
+   */
+  private catchReadback(
+    callsign: string,
+    commands: readonly GroundCommand[],
+    negative: boolean,
+    ctx: GroundParseContext,
+  ): readonly GroundCommand[] | null {
+    const open = this.pendingErrors.find((p) => p.callsign === callsign);
+    if (!open || this.sim.time > open.deadline) return commands;
+    const rest = commands.filter((c) => !open.correct.some((o) => repeats(c, o)));
+    if (!negative && rest.length === commands.length) return commands;
+    this.pendingErrors = this.pendingErrors.filter((p) => p !== open);
+    this.stats.readbackCaught++;
+    this.system('Readback error caught.', 'good');
+    // "Negative, hold position": the new instruction gets the readback.
+    if (rest.length) return rest;
+    this.answered.add(callsign);
+    this.pendingCalls.delete(callsign);
+    this.pilotSays(callsign, groundReadback(callsign, open.correct, ctx), 500);
+    return null;
   }
 
   private applyCommands(
@@ -580,6 +660,35 @@ export class GroundSession implements GroundSessionApi {
       return true;
     }
 
+    // A new clearance replaces the one that was read back wrong: that error no longer counts.
+    const before = this.pendingErrors.length;
+    this.pendingErrors = this.pendingErrors.filter(
+      (p) => p.callsign !== callsign || !accepted.some((c) => c.type === 'taxi'),
+    );
+    this.stats.readbackErrors -= before - this.pendingErrors.length;
+
+    const error =
+      this.mode === 'pro' &&
+      this.readbackErrorRate > 0 &&
+      !this.pendingErrors.some((p) => p.callsign === callsign) &&
+      this.rng.next() < this.readbackErrorRate
+        ? corruptGroundReadback(accepted, this.readbackChoices(callsign), () => this.rng.next())
+        : null;
+    if (error) {
+      this.stats.readbackErrors++;
+      const pending: PendingGroundError = {
+        callsign,
+        correct: accepted.slice(),
+        deadline: Infinity,
+        detail: error.detail,
+      };
+      this.pendingErrors.push(pending);
+      const phrase = groundReadback(callsign, error.commands, ctx);
+      this.pilotSays(callsign, phrase, 500, undefined, (blocked) => {
+        if (!blocked && this.pendingErrors.includes(pending)) pending.deadline = this.sim.time + 25;
+      });
+      return true;
+    }
     const phrase = groundReadback(callsign, accepted, ctx);
     this.pilotSays(callsign, phrase, 500);
     return true;
@@ -681,7 +790,37 @@ export class GroundSession implements GroundSessionApi {
     });
   }
 
+  private readbackChoices(exclude: string): GroundReadbackChoices {
+    const inPlay = (name: string) => !NOT_IN_PLAY.has(name);
+    const holds = this.map.holds.map((h) => h.id).filter(inPlay);
+    const stands = this.map.stands.filter((s) => !s.unused).map((s) => s.id);
+    const taxiways = new Set<string>();
+    for (const t of this.map.json.taxiways) {
+      if (t.ref && t.status === 'open' && inPlay(t.ref)) taxiways.add(t.ref.toUpperCase());
+    }
+    const callsigns = this.sim.aircraft.filter((a) => a.callsign !== exclude).map((a) => a.callsign);
+    return { holds, stands, taxiways: [...taxiways], callsigns };
+  }
+
+  private resolveReadbackErrors() {
+    if (this.pendingErrors.length === 0) return;
+    const kept: PendingGroundError[] = [];
+    for (const p of this.pendingErrors) {
+      const ac = this.sim.aircraft.find((a) => a.callsign === p.callsign);
+      const gone = !ac || ac.comms !== 'ground';
+      const timedOut = this.sim.time > p.deadline;
+      if (gone || timedOut) {
+        this.stats.readbackMissed++;
+        this.readbackMisses.push({ time: this.sim.time, callsign: p.callsign, detail: p.detail });
+        continue;
+      }
+      kept.push(p);
+    }
+    this.pendingErrors = kept;
+  }
+
   private housekeeping() {
+    this.resolveReadbackErrors();
     // repeat unanswered calls
     for (const [cs, call] of this.pendingCalls) {
       if (this.answered.has(cs)) {

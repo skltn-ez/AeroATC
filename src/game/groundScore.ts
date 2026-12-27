@@ -9,6 +9,7 @@ export interface GroundScoreParts {
   headOns: number;
   towBacks: number;
   goArounds: number;
+  readbacks: number;
   waiting: number;
   phraseology: number;
 }
@@ -22,6 +23,7 @@ export function groundScoreParts(stats: Readonly<GroundStats>, mode: GroundMode)
     headOns: -stats.headOns * 150,
     towBacks: -stats.towBacks * 100,
     goArounds: -stats.goArounds * 200,
+    readbacks: -stats.readbackMissed * 50,
     waiting: -stats.waitedS * (mode === 'pro' ? 0.5 : 0.2),
     phraseology: (avg - 80) * stats.phraseCount * 0.2,
   };
@@ -31,6 +33,13 @@ export function groundScoreParts(stats: Readonly<GroundStats>, mode: GroundMode)
 export function groundScore(stats: Readonly<GroundStats>, mode: GroundMode): number {
   const p = groundScoreParts(stats, mode);
   return Math.round(
-    p.arrivals + p.departures + p.headOns + p.towBacks + p.goArounds + p.waiting + p.phraseology,
+    p.arrivals +
+      p.departures +
+      p.headOns +
+      p.towBacks +
+      p.goArounds +
+      p.readbacks +
+      p.waiting +
+      p.phraseology,
   );
 }

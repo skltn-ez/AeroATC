@@ -44,6 +44,10 @@ export interface GroundStats {
   waitedS: number;
   phraseSum: number;
   phraseCount: number;
+  readbackErrors: number;
+  readbackCaught: number;
+  /** Not caught in time. An error still open is in neither, so the score doesn't give it away. */
+  readbackMissed: number;
 }
 
 export interface GroundSessionApi {
@@ -58,6 +62,8 @@ export interface GroundSessionApi {
   /** Local time at Kathmandu for a sim time, hh:mm:ss. */
   clockAt(simTime: number): string;
   readonly station: { name: string; mhz: string };
+  /** Readback errors the player did not catch, for the debrief. */
+  readonly readbackMisses: readonly { time: number; callsign: string; detail: string }[];
   paused: boolean;
   speed: number;
   readonly finished: boolean;

@@ -34,6 +34,9 @@ const emptyStats: GroundStats = {
   waitedS: 0,
   phraseSum: 0,
   phraseCount: 0,
+  readbackErrors: 0,
+  readbackCaught: 0,
+  readbackMissed: 0,
 };
 
 function sys(id: number, time: number, tone: GroundLogSystem['tone'], text = 'system'): GroundLogSystem {
@@ -64,6 +67,9 @@ describe('groundScoreRows', () => {
       towBacks: 1,
       goArounds: 1,
       waitedS: 37,
+      readbackErrors: 3,
+      readbackCaught: 1,
+      readbackMissed: 2,
       phraseSum: 165,
       phraseCount: 2,
     },

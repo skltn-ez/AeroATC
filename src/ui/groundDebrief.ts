@@ -7,11 +7,6 @@ import type {
   GroundStats,
 } from '../game/groundSessionApi';
 
-export interface GroundDebriefRow {
-  label: string;
-  value: string | number;
-}
-
 export interface GroundScoreRow {
   label: string;
   count: string | number;
@@ -41,20 +36,6 @@ export function groundMinutesWaited(waitedS: number): string {
   return `${(waitedS / 60).toFixed(1)} min`;
 }
 
-/** Rows displayed in the ground control debrief table. */
-export function groundDebriefRows(stats: Readonly<GroundStats>, score: number): GroundDebriefRow[] {
-  return [
-    { label: 'Score', value: score.toLocaleString('en') },
-    { label: 'Landings parked', value: stats.arrivals },
-    { label: 'Departures sent', value: stats.departures },
-    { label: 'Minutes waited', value: groundMinutesWaited(stats.waitedS) },
-    { label: 'Head-ons', value: stats.headOns },
-    { label: 'Tow-backs', value: stats.towBacks },
-    { label: 'Go-arounds', value: stats.goArounds },
-    { label: 'Phraseology', value: groundPhrasePct(stats) },
-  ];
-}
-
 /** Score breakdown rows whose points add up exactly to the session score. */
 export function groundScoreRows(
   stats: Readonly<GroundStats>,
@@ -68,24 +49,41 @@ export function groundScoreRows(
     { label: 'Head-ons', count: stats.headOns, points: Math.round(p.headOns) },
     { label: 'Tow-backs', count: stats.towBacks, points: Math.round(p.towBacks) },
     { label: 'Go-arounds', count: stats.goArounds, points: Math.round(p.goArounds) },
+    ...(stats.readbackErrors
+      ? [
+          {
+            label: 'Readback errors missed',
+            count: `${stats.readbackMissed} of ${stats.readbackErrors}`,
+            points: p.readbacks,
+          },
+        ]
+      : []),
     { label: 'Waiting time', count: groundMinutesWaited(stats.waitedS), points: Math.round(p.waiting) },
     { label: 'Phraseology', count: groundPhrasePct(stats), points: Math.round(p.phraseology) },
   ];
   const total = rows.reduce((sum, row) => sum + row.points, 0);
   // Absorb the rounding difference in the waiting row so the table adds up.
-  rows[5]!.points += score - total;
+  rows.find((row) => row.label === 'Waiting time')!.points += score - total;
   return rows;
 }
 
-/** Bad and warn system lines, in log order, capped at 12. */
-export function groundMoments(log: readonly GroundLogEntry[]): GroundMoment[] {
-  return log
+/** What went wrong, in order of time, at most 12: warnings, faults and readback errors not caught. */
+export function groundMoments(
+  log: readonly GroundLogEntry[],
+  misses: GroundSessionApi['readbackMisses'] = [],
+): GroundMoment[] {
+  const lines = log
     .filter(
       (e): e is GroundLogSystem & { tone: 'warn' | 'bad' } =>
         e.kind === 'system' && (e.tone === 'warn' || e.tone === 'bad'),
     )
-    .slice(0, 12)
     .map((e) => ({ time: e.time, tone: e.tone, text: e.text }));
+  const missed = misses.map((m) => ({
+    time: m.time,
+    tone: 'bad' as const,
+    text: `Readback error missed: ${m.callsign}, ${m.detail}.`,
+  }));
+  return [...lines, ...missed].sort((a, b) => a.time - b.time).slice(0, 12);
 }
 
 /** Non-standard phrases the player used, grouped by rule, most frequent first. */
@@ -134,6 +132,10 @@ export function groundTip(stats: Readonly<GroundStats>, mode: GroundMode): strin
     {
       cost: Math.max(0, -p.towBacks),
       tip: 'Keep one lane clear so fewer aircraft need a tow-back.',
+    },
+    {
+      cost: Math.max(0, -p.readbacks),
+      tip: 'Listen to every readback. If it is wrong, say "negative" and give the instruction again.',
     },
     {
       cost: Math.max(0, -p.phraseology),

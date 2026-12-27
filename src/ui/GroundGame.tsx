@@ -39,7 +39,7 @@ function GroundDebrief({
   const ref = useDialog();
   const rows = groundScoreRows(session.stats, session.mode, session.score);
   const tip = groundTip(session.stats, session.mode);
-  const moments = groundMoments(session.log);
+  const moments = groundMoments(session.log, session.readbackMisses);
   const notes = groundPhraseNotes(session.log);
   const pts = (n: number) => (n > 0 ? `+${n}` : String(n));
   return (
@@ -156,6 +156,8 @@ export function GroundGame(p: {
       world,
       map: MAP,
       airport: AP,
+      readbackErrorRate: settingsRef.current.readbackErrorRate,
+      seed: Date.now(),
       ...(mode === 'pro' ? { durationMin: 45 } : {}),
     });
     s.radio.speak = tts.speak;

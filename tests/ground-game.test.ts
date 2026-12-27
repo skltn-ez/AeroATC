@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { GroundAircraft, GroundSimApi } from '../src/core/ground/types';
 import type { GroundStats } from '../src/game/groundSessionApi';
 import { groundPrompt } from '../src/speech/prompt';
-import { groundDebriefRows, groundPhrasePct, isGroundSessionEmpty } from '../src/ui/groundDebrief';
+import { groundPhrasePct, isGroundSessionEmpty } from '../src/ui/groundDebrief';
 
 function ac(overrides: Partial<GroundAircraft> = {}): GroundAircraft {
   return {
@@ -83,37 +83,14 @@ describe('groundDebrief helpers', () => {
     waitedS: 0,
     phraseSum: 0,
     phraseCount: 0,
+    readbackErrors: 0,
+    readbackCaught: 0,
+    readbackMissed: 0,
   };
 
   test('groundPhrasePct formats em-dash when empty and rounded percent otherwise', () => {
     expect(groundPhrasePct(emptyStats)).toBe('—');
     expect(groundPhrasePct({ ...emptyStats, phraseSum: 175, phraseCount: 2 })).toBe('88%');
-  });
-
-  test('groundDebriefRows returns expected labels and formatted values', () => {
-    const rows = groundDebriefRows(
-      {
-        arrivals: 3,
-        departures: 2,
-        headOns: 1,
-        towBacks: 1,
-        goArounds: 0,
-        waitedS: 90,
-        phraseSum: 180,
-        phraseCount: 2,
-      },
-      1250,
-    );
-    expect(rows).toEqual([
-      { label: 'Score', value: '1,250' },
-      { label: 'Landings parked', value: 3 },
-      { label: 'Departures sent', value: 2 },
-      { label: 'Minutes waited', value: '1.5 min' },
-      { label: 'Head-ons', value: 1 },
-      { label: 'Tow-backs', value: 1 },
-      { label: 'Go-arounds', value: 0 },
-      { label: 'Phraseology', value: '90%' },
-    ]);
   });
 
   test('isGroundSessionEmpty detects whether anything happened', () => {
