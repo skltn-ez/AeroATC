@@ -23,6 +23,7 @@ import {
 import type { Phrase } from '../phraseology/phrases';
 import { Frequency, type Transmission } from '../radio/frequency';
 import { adviceWait as adviceWaitReason, nextCommand } from './groundAdvice';
+import { GroundMotion } from './groundMotion';
 import type {
   GroundLogEntry,
   GroundLogSystem,
@@ -125,6 +126,7 @@ export class GroundSession implements GroundSessionApi {
   private readonly durationS: number | null;
   private readonly startLocal: number;
   private readonly departureHold: string;
+  private readonly motion = new GroundMotion();
   private acc = 0;
   private lastFrame: number | null = null;
   private nextEntry = 1;
@@ -240,12 +242,17 @@ export class GroundSession implements GroundSessionApi {
   }
 
   private tick() {
+    this.motion.remember(this.sim.aircraft);
     for (const e of this.sim.step()) {
       this.onEvent(e);
       for (const l of this.eventListeners) l(e);
     }
     this.housekeeping();
     if (this.durationS !== null && this.sim.time >= this.durationS) this.finish();
+  }
+
+  shownAircraft(): Readonly<GroundAircraft>[] {
+    return this.motion.at(this.sim.aircraft, this.acc / TICK);
   }
 
   private onFreq(): GroundAircraft[] {

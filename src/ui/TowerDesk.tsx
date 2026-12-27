@@ -1,9 +1,10 @@
 import type { ComponentChild, Ref } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
-import { dist, isOnGround, priorityTag, runwayById, type Aircraft } from '../core';
+import { TICK, dist, isOnGround, priorityTag, runwayById, type Aircraft } from '../core';
 import { AIRPORT } from '../game/airport';
 import type { Session } from '../game/session';
 import { sounds } from '../sound/sounds';
+import { smoothPos } from '../render/common';
 import { RADAR_RANGE_NM, type RadarTarget } from '../render/groundradar';
 
 type Ac = Readonly<Aircraft>;
@@ -94,13 +95,13 @@ function stripWhere(
 }
 
 /** Radar targets: everything within range, styled like the labels in the window. */
-export function radarTargets(session: Session): RadarTarget[] {
+export function radarTargets(session: Session, smooth = false): RadarTarget[] {
   const land = runwayById(AIRPORT, AIRPORT.config.landing);
   return session.sim.aircraft
     .filter((a) => Math.hypot(a.pos.x, a.pos.y) < RADAR_RANGE_NM)
     .map((a) => ({
       id: a.id,
-      pos: a.pos,
+      pos: smooth ? smoothPos(a, session.tickFraction, TICK) : a.pos,
       label: `${a.callsign.slice(3)} ${a.kind === 'arrival' ? dist(a.pos, land.pos).toFixed(1) : ''}`.trim(),
       airborne: !isOnGround(a),
       style:

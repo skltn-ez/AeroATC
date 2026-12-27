@@ -278,3 +278,8 @@ Measured on an RTX 3050 laptop, from letting go of push-to-talk to the pilot's f
 - **The fork is called AeroATC**, with its own logo (an amber dart), because the original's README keeps the name "Glideslope" and its logo out of the licence. The menu's credits and the README name the original and its author.
 - **Internal keys keep the old name** (`vectors.` settings, `vectors-models` cache, `__vectors`), so nothing saved is lost.
 - **Hosted on GitHub Pages** from this repository: https://skltn-ez.github.io/AeroATC/.
+
+## Smooth movement (2026-12-27)
+
+- **Only the Realistic style moves in steps** (the owner's choice). The Modern approach radar glided already; now Kathmandu Ground, which has one look, and the tower's ground radar in Modern do too. Realistic keeps its 4 s sweep, and half-second steps on the tower's ground radar.
+- **Ground aircraft are drawn between the last two ticks**, up to half a second behind the simulation, so they never overshoot where they stop (`src/game/groundMotion.ts`). The simulation itself is unchanged. Their labels travel with them.

@@ -347,7 +347,7 @@ export function TowerView({
       }));
       radar.current?.draw({
         ap: AIRPORT,
-        targets: [...radarTargets(s), ...sceneryTargets],
+        targets: [...radarTargets(s, !real), ...sceneryTargets],
         cab: c.pos,
         bearing,
         fov: hfov,

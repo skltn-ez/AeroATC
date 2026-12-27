@@ -92,3 +92,33 @@ test('help card: every tower tip parses to the right aircraft with no phraseolog
   // the states seen include both clearances, line-up and the vacate-and-Ground call
   expect([...seen]).toEqual(expect.arrayContaining(['land', 'vacate+handoff', 'lineUp', 'takeoff']));
 });
+
+test('radar targets can be smoothed between ticks', () => {
+  const ac = {
+    id: 1,
+    callsign: 'KLM123',
+    kind: 'arrival' as const,
+    pos: { x: 0, y: 0 },
+    track: 90,
+    gs: 120,
+    alt: 2000,
+    comms: 'tower',
+    landClear: false,
+    takeoffClear: false,
+    phase: 'airborne',
+    nav: { mode: 'heading' },
+  };
+  const session = {
+    sim: { aircraft: [ac] },
+    tickFraction: 0.5,
+    selectedId: null,
+    heardId: null,
+    mine: 'tower',
+  } as unknown as Session;
+
+  const smooth = radarTargets(session, true);
+  const stepped = radarTargets(session, false);
+  expect(smooth[0]!.pos.x).toBeGreaterThan(ac.pos.x);
+  expect(smooth[0]!.label).toBe(stepped[0]!.label);
+  expect(stepped[0]!.pos).toEqual(ac.pos);
+});

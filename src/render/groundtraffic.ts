@@ -51,6 +51,8 @@ const PAD_Y = 4;
 const LABEL_GAP = 3;
 const CANVAS_PAD = 2;
 const MAX_TETHER_PX = 110;
+/** Minimum gap between an aircraft anchor and a shifted label; closer means the label would hide it. */
+const MIN_ANCHOR_GAP_PX = 8;
 const PICK_RADIUS_PX = 14;
 
 function waitText(reason: WaitReason, waitingFor: string | null): string {
@@ -306,6 +308,7 @@ function aircraftColour(ac: Readonly<GroundAircraft>, selected: boolean): string
 /** Transparent overlay canvas for live ground aircraft, routes and data blocks. */
 export class GroundTrafficView {
   private lastLabels = new Map<string, { x: number; y: number }>();
+  private lastAnchors = new Map<string, { ax: number; ay: number }>();
   private labelBoxes = new Map<string, LabelBox>();
 
   constructor(private canvas: HTMLCanvasElement) {}
@@ -407,25 +410,48 @@ export class GroundTrafficView {
       });
     }
 
+    // Off the map a label waits at the edge; it starts to travel once its aircraft is on the map.
+    const onMap = (p: { ax: number; ay: number }) => p.ax >= 0 && p.ax <= w && p.ay >= 0 && p.ay <= h;
+    const shiftedLast = new Map<string, { x: number; y: number }>();
+    for (const spec of labelSpecs) {
+      const prev = this.lastLabels.get(spec.item.id);
+      const prevAnchor = this.lastAnchors.get(spec.item.id);
+      if (prev && prevAnchor) {
+        const shifted = {
+          x: prev.x + (spec.item.ax - prevAnchor.ax),
+          y: prev.y + (spec.item.ay - prevAnchor.ay),
+        };
+        const box: LabelBox = { x: shifted.x, y: shifted.y, w: spec.item.w, h: spec.item.h };
+        if (onMap(prevAnchor) && distToBox(spec.item.ax, spec.item.ay, box) >= MIN_ANCHOR_GAP_PX) {
+          shiftedLast.set(spec.item.id, shifted);
+        }
+      } else if (prev) {
+        shiftedLast.set(spec.item.id, prev);
+      }
+    }
+
     const placed = placeTrafficLabels(
       labelSpecs.map((s) => s.item),
       w,
       h,
-      this.lastLabels,
+      shiftedLast,
     );
     this.lastLabels = placed;
+    this.lastAnchors = new Map(labelSpecs.map((s) => [s.item.id, { ax: s.item.ax, ay: s.item.ay }]));
     const boxes = new Map<string, LabelBox>();
 
     for (const spec of labelSpecs) {
       const pos = placed.get(spec.item.id);
       if (!pos) continue;
       const { w: bw, h: bh, ax, ay } = spec.item;
-      boxes.set(spec.item.id, { x: pos.x, y: pos.y, w: bw, h: bh });
+      const rx = Math.round(pos.x * dpr) / dpr;
+      const ry = Math.round(pos.y * dpr) / dpr;
+      boxes.set(spec.item.id, { x: rx, y: ry, w: bw, h: bh });
       const border = borderColour(spec.label.tone);
 
       // Leader line from nearest point on label box to aircraft nose
-      const lx = Math.max(pos.x, Math.min(pos.x + bw, ax));
-      const ly = Math.max(pos.y, Math.min(pos.y + bh, ay));
+      const lx = Math.max(rx, Math.min(rx + bw, ax));
+      const ly = Math.max(ry, Math.min(ry + bh, ay));
       g.save();
       g.strokeStyle = border;
       g.lineWidth = 1;
@@ -436,11 +462,11 @@ export class GroundTrafficView {
 
       // Label box
       g.fillStyle = 'rgba(13,20,34,0.88)';
-      roundRect(g, pos.x, pos.y, bw, bh, 3);
+      roundRect(g, rx, ry, bw, bh, 3);
       g.fill();
       g.strokeStyle = border;
       g.lineWidth = 1;
-      roundRect(g, pos.x, pos.y, bw, bh, 3);
+      roundRect(g, rx, ry, bw, bh, 3);
       g.stroke();
 
       // Label text
@@ -449,7 +475,7 @@ export class GroundTrafficView {
       g.textAlign = 'left';
       g.textBaseline = 'top';
       spec.label.lines.forEach((line, i) => {
-        g.fillText(line, pos.x + PAD_X, pos.y + PAD_Y + i * LINE_H + 1);
+        g.fillText(line, rx + PAD_X, ry + PAD_Y + i * LINE_H + 1);
       });
       g.restore();
     }
