@@ -217,9 +217,15 @@ export function paintedHold(
   };
 }
 
-/** Pan by screen pixels. */
+/**
+ * Pan by screen pixels, inside the base view. A frame that already lies outside it (frameBoth in groundview.ts)
+ * may come back or stay, never go further out, so the map doesn't jump at the first drag.
+ */
 export function panFrame(base: MapFrame, f: MapFrame, dx: number, dy: number): MapFrame {
-  return clampCentre(base, { ...f, cx: f.cx - dx / f.scale, cy: f.cy - dy / f.scale });
+  const to = { ...f, cx: f.cx - dx / f.scale, cy: f.cy - dy / f.scale };
+  const inside = clampCentre(base, to);
+  const between = (v: number, a: number, b: number) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), v));
+  return { ...to, cx: between(to.cx, inside.cx, f.cx), cy: between(to.cy, inside.cy, f.cy) };
 }
 
 function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {

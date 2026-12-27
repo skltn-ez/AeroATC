@@ -25,6 +25,8 @@ export function RouteHelp(p: {
   setDraft: (d: RouteDraft) => void;
   onSend: (cmd: GroundCommand) => void;
   onCancel: () => void;
+  /** Shown while the goal the route should use is off the map. */
+  showGoal?: { label: string; onShow: () => void } | null;
 }) {
   const { ac, draft, step, session, map, runways, setDraft } = p;
   const usual =
@@ -48,12 +50,15 @@ export function RouteHelp(p: {
 
   return (
     <div class="gp-actions">
-      <span class="gp-draft-text">
-        {touchText(draftText(draft)) || touchText('Click stand, taxiways or hold on the map')}
-      </span>
+      {!empty && <span class="gp-draft-text">{touchText(draftText(draft))}</span>}
       <span id={nextId} class={`gp-next ${step.tone}`} role="status">
         {touchText(step.text)}
       </span>
+      {p.showGoal && (
+        <button type="button" class="btn small" onClick={p.showGoal.onShow}>
+          {p.showGoal.label}
+        </button>
+      )}
       <button type="button" class="btn small" disabled={empty} onClick={() => setDraft(undoPick(draft))}>
         Undo
       </button>

@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { GROUND_MAPS, VNKT } from '../src/core';
 import type { GroundAircraft } from '../src/core/ground/types';
-import { fitFrame, fromPx, toPx, zoomFrame } from '../src/render/groundmap';
+import { apronFrame, fitFrame, fromPx, toPx, zoomFrame } from '../src/render/groundmap';
 import {
   GroundTrafficView,
   edgeMarker,
@@ -356,6 +356,99 @@ describe('edgeMarker', () => {
     expect(m!.y).toBeGreaterThanOrEqual(inset);
     expect(m!.y).toBeLessThanOrEqual(h - inset);
     expect(m!.angle).toBeCloseTo(Math.atan2(-400 - 300, 1200 - 400), 5);
+  });
+});
+
+describe('GroundTrafficView advised goal', () => {
+  function makeHarness() {
+    vi.stubGlobal('window', { devicePixelRatio: 1 });
+    vi.stubGlobal(
+      'Path2D',
+      class {
+        moveTo() {}
+        lineTo() {}
+        closePath() {}
+      },
+    );
+    const rings: { x: number; y: number; r: number }[] = [];
+    const texts: string[] = [];
+    const ctx = {
+      setTransform() {},
+      clearRect() {},
+      save() {},
+      restore() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      stroke() {},
+      fill() {},
+      arcTo() {},
+      arc: (x: number, y: number, r: number) => void rings.push({ x, y, r }),
+      closePath() {},
+      fillText: (text: string) => void texts.push(text),
+      measureText: (s: string) => ({ width: s.length * 7 }),
+      font: '',
+      strokeStyle: '',
+      fillStyle: '',
+      lineWidth: 1,
+      lineCap: '',
+      lineJoin: '',
+      textAlign: '',
+      textBaseline: '',
+      globalAlpha: 1,
+      setLineDash() {},
+      translate() {},
+      rotate() {},
+      scale() {},
+      fillRect() {},
+    };
+    const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
+    const view = new GroundTrafficView(canvas);
+    const base = fitFrame(ap, map, 1000, 700);
+    const hold = map.holds.find((h) => h.id === 'L')!;
+    const pos = { x: (hold.a.x + hold.b.x) / 2, z: (hold.a.z + hold.b.z) / 2 };
+    const scene = (frame: typeof base): TrafficScene => ({
+      ap,
+      frame,
+      aircraft: [],
+      selected: null,
+      draft: null,
+      draftOk: true,
+      goals: [{ id: 'L', pos, state: 'advised' }],
+      time: 0,
+    });
+    return { view, base, scene, rings, texts };
+  }
+
+  test('draws the arrow label at the edge and no ring when the goal is out of view', () => {
+    const { view, base, scene, rings, texts } = makeHarness();
+    try {
+      const frame = apronFrame(ap, map, base);
+      view.draw(scene(frame));
+      expect(rings).toHaveLength(0);
+      expect(texts).toContain('\u2190 L, use this');
+      const box = view.edgeBox!;
+      expect(box).not.toBeNull();
+      expect(box.id).toBe('L');
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.w).toBeLessThanOrEqual(frame.w);
+      expect(box.y + box.h).toBeLessThanOrEqual(frame.h);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('draws the ring and "use this" when the goal is in view', () => {
+    const { view, base, scene, rings, texts } = makeHarness();
+    try {
+      view.draw(scene(base));
+      expect(rings).toHaveLength(2);
+      expect(texts).toContain('use this');
+      expect(view.edgeBox).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

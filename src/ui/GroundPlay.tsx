@@ -18,7 +18,7 @@ import {
 } from '../render/groundmap';
 import { MapGesture } from '../render/gesture';
 import { GroundScenery, type GroundContext } from '../render/groundscene';
-import { GroundTrafficView, pickAircraft } from '../render/groundtraffic';
+import { GroundTrafficView, inEdgeBox, pickAircraft } from '../render/groundtraffic';
 import type { VoiceState } from '../speech/voice';
 import contextData from '../../data/ground/VNKT-context.json';
 import { addPick, draftCommand, emptyDraft, pickPlace, undoPick, type RouteDraft } from './groundBuild';
@@ -54,6 +54,8 @@ import {
 import './groundplay.css';
 import { RouteHelp } from './RouteHelp';
 import { routeState, type RouteState } from './groundBuild';
+import { frameBoth, inView, type Insets } from '../render/groundview';
+import { measureInsets, useMapFrame } from './useMapFrame';
 
 const AP = AIRPORTS.VNKT!;
 const MAP: GroundMap = GROUND_MAPS.VNKT!;
@@ -447,6 +449,40 @@ export function GroundPlay(p: {
   routeStateRef.current = routeStateNow;
   draftGoalRef.current = routeDraft?.goal != null;
 
+  // The place the route should end at must be on the map: moved into view once when a route is started, and
+  // again only when the player asks (the label at the edge, or the Show button).
+  const mover = useMapFrame(frameRef, () => bumpFrame((n) => n + 1));
+  const insetsRef = useRef<Insets>({ top: 0, right: 0, bottom: 0, left: 0 });
+  const goalNow =
+    routeStateNow?.goals.find((g) => g.state === 'advised' || selectedAc?.kind === 'arrival') ?? null;
+  const goalHidden =
+    goalNow !== null && frameRef.current !== null
+      ? !inView(AP, frameRef.current, goalNow.pos, insetsRef.current, 14)
+      : false;
+  const showGoal = () => {
+    const canvas = trafficCanvasRef.current;
+    const base = baseRef.current;
+    const frame = frameRef.current;
+    if (!canvas || !base || !frame || !goalNow || !selectedAc) return;
+    insetsRef.current = measureInsets(canvas);
+    const to = frameBoth(AP, base, frame, selectedAc.pos, goalNow.pos, insetsRef.current);
+    if (to !== frame) mover.moveTo(to);
+  };
+  const showGoalRef = useRef(showGoal);
+  showGoalRef.current = showGoal;
+  const routeFor = routeDraft?.callsign ?? null;
+  useEffect(() => {
+    if (!routeFor) return;
+    // two frames later the action area has its new height, and so has the map
+    let id = requestAnimationFrame(() => {
+      id = requestAnimationFrame(() => showGoalRef.current());
+    });
+    return () => cancelAnimationFrame(id);
+  }, [routeFor]);
+  useEffect(() => {
+    if (routeFor && trafficCanvasRef.current) insetsRef.current = measureInsets(trafficCanvasRef.current);
+  });
+
   // Tick every second while running so waiting times on strips count up.
   useEffect(() => {
     if (session.paused || session.finished) return;
@@ -500,6 +536,8 @@ export function GroundPlay(p: {
       const w = Math.floor(entry.contentRect.width);
       const h = Math.floor(entry.contentRect.height);
       if (w <= 0 || h <= 0) return;
+      const moving = mover.moving();
+      mover.stop();
       const prev = sizeRef.current;
       sizeRef.current = { w, h };
       const base = fitFrame(AP, MAP, w, h);
@@ -507,16 +545,20 @@ export function GroundPlay(p: {
       if (frameRef.current && prev.w > 0 && prev.h > 0) {
         const old = frameRef.current;
         const zoom = old.scale / (fitFrame(AP, MAP, prev.w, prev.h).scale || 1);
-        frameRef.current = panFrame(
+        // zoom by 1: only keeps it inside the base view
+        frameRef.current = zoomFrame(
           base,
           { ...base, scale: base.scale * zoom, cx: old.cx, cy: old.cy },
-          0,
-          0,
+          1,
+          w / 2,
+          h / 2,
         );
       } else {
         frameRef.current = apronFrame(AP, MAP, base);
       }
       bumpFrame((n) => n + 1);
+      // a move that was under way aims at the old size: start it again
+      if (moving) showGoalRef.current();
     });
     ro.observe(canvas);
     return () => ro.disconnect();
@@ -549,6 +591,7 @@ export function GroundPlay(p: {
             draftOk: draftPreviewRef.current.ok,
             draftGoal: draftGoalRef.current,
             goals: routeStateRef.current?.goals,
+            insets: insetsRef.current,
             time: session.sim.time,
           });
         }
@@ -572,6 +615,7 @@ export function GroundPlay(p: {
     if (!canvas) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      mover.stop();
       const base = baseRef.current;
       const frame = frameRef.current;
       if (!base || !frame) return;
@@ -623,6 +667,7 @@ export function GroundPlay(p: {
   }, [routeDraft, pickingGiveWayFor, session]);
 
   function doZoom(k: number, px?: number, py?: number) {
+    mover.stop();
     const base = baseRef.current;
     const frame = frameRef.current;
     if (!base || !frame) return;
@@ -631,6 +676,7 @@ export function GroundPlay(p: {
   }
 
   function doPan(dx: number, dy: number) {
+    mover.stop();
     const base = baseRef.current;
     const frame = frameRef.current;
     if (!base || !frame) return;
@@ -639,18 +685,21 @@ export function GroundPlay(p: {
   }
 
   function doFit() {
+    mover.stop();
     if (!baseRef.current) return;
     frameRef.current = baseRef.current;
     bumpFrame((n) => n + 1);
   }
 
   function doApron() {
+    mover.stop();
     if (!baseRef.current) return;
     frameRef.current = apronFrame(AP, MAP, baseRef.current);
     bumpFrame((n) => n + 1);
   }
 
   function onPointerDown(e: PointerEvent) {
+    mover.stop();
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     dragRef.current.down(e.pointerId, e.clientX, e.clientY, e.pointerType === 'touch');
   }
@@ -675,6 +724,12 @@ export function GroundPlay(p: {
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
     const touch = e.pointerType === 'touch';
+
+    const edge = trafficViewRef.current?.edgeBox;
+    if (routeDraft && edge && inEdgeBox(edge, px, py, touch)) {
+      showGoal();
+      return;
+    }
 
     if (routeDraft && selectedAc) {
       const groundPt = fromPx(AP, frame, px, py);
@@ -1129,7 +1184,7 @@ export function GroundPlay(p: {
           {phone && lessonCard}
           {selectedAc && (
             <section class="gp-action-area" aria-label="Selected aircraft actions">
-              {adviceCmd && advicePhrase && (
+              {adviceCmd && advicePhrase && !(phone && routeStateNow) && (
                 <div class="gp-help-line">
                   <span>Say: "{advicePhrase}"</span>
                   <button
@@ -1141,7 +1196,7 @@ export function GroundPlay(p: {
                   </button>
                 </div>
               )}
-              {adviceWaitText && (
+              {adviceWaitText && !(phone && routeStateNow) && (
                 <div class="gp-help-line">
                   <span>{adviceWaitText}</span>
                 </div>
@@ -1161,6 +1216,7 @@ export function GroundPlay(p: {
                     setRouteDraft(null);
                   }}
                   onCancel={() => setRouteDraft(null)}
+                  showGoal={goalNow && goalHidden ? { label: `Show ${goalNow.id}`, onShow: showGoal } : null}
                 />
               ) : pickingGiveWayFor === selectedAc.callsign ? (
                 <div class="gp-actions">

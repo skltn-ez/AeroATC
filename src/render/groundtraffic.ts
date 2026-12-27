@@ -7,6 +7,7 @@ import { sizeFor } from '../core/aircraft/size';
 import type { P2 } from '../core/ground/graph';
 import type { GroundAircraft, WaitReason } from '../core/ground/types';
 import { detailAt, toPx, toRunway, type Detail, type MapFrame } from './groundmap';
+import { edgeLabel, inView, type Insets } from './groundview';
 import { drawPlane } from './planform';
 
 export interface SceneGoal {
@@ -29,7 +30,24 @@ export interface TrafficScene {
   draftGoal?: boolean;
   /** Holding points and stands the route can end at, while no goal is picked. */
   goals?: readonly SceneGoal[];
+  /** Pixels of the canvas covered by buttons and panels. */
+  insets?: Insets;
   time: number;
+}
+
+export interface EdgeBox {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Is a press on the edge label? A finger gets at least 44 x 44 px around its centre. */
+export function inEdgeBox(b: EdgeBox, px: number, py: number, touch: boolean): boolean {
+  const w = touch ? Math.max(44, b.w) : b.w;
+  const h = touch ? Math.max(44, b.h) : b.h;
+  return Math.abs(px - (b.x + b.w / 2)) <= w / 2 && Math.abs(py - (b.y + b.h / 2)) <= h / 2;
 }
 
 export type LabelTone = 'normal' | 'warn' | 'alert';
@@ -385,12 +403,18 @@ export class GroundTrafficView {
   private lastLabels = new Map<string, { x: number; y: number }>();
   private lastAnchors = new Map<string, { ax: number; ay: number }>();
   private labelBoxes = new Map<string, LabelBox>();
+  private lastEdgeBox: EdgeBox | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {}
 
   /** Placed label boxes from the most recent draw, keyed by callsign. */
   get labels(): ReadonlyMap<string, LabelBox> {
     return this.labelBoxes;
+  }
+
+  /** The edge label that points at an advised goal outside the view, if there is one. */
+  get edgeBox(): EdgeBox | null {
+    return this.lastEdgeBox;
   }
 
   draw(scene: TrafficScene): void {
@@ -464,7 +488,13 @@ export class GroundTrafficView {
     }
 
     // Goals the route can end at, under the aircraft
+    const insets = scene.insets ?? { top: 0, right: 0, bottom: 0, left: 0 };
+    const edgeGoals: SceneGoal[] = [];
     for (const goal of scene.goals ?? []) {
+      if (goal.state === 'advised' && !inView(ap, frame, goal.pos, insets, 14)) {
+        edgeGoals.push(goal);
+        continue;
+      }
       const at = p2(goal.pos);
       g.save();
       if (goal.state === 'refused') {
@@ -644,6 +674,37 @@ export class GroundTrafficView {
       g.restore();
     }
     this.labelBoxes = boxes;
+
+    // Advised goal out of view: its words wait at the edge with an arrow instead of a ring
+    let edge: EdgeBox | null = null;
+    for (const goal of edgeGoals) {
+      if (edge) break;
+      const measure = (dir: string) => {
+        g.font = `bold 12px ${FONT}`;
+        const text = `${dir} ${goal.id}, use this`;
+        return { text, w: Math.ceil(g.measureText(text).width) + 12, h: 18 };
+      };
+      let spec = measure('\u2192');
+      let at = edgeLabel(ap, frame, goal.pos, insets, { w: spec.w, h: spec.h });
+      if (!at) continue;
+      spec = measure(at.dir);
+      at = edgeLabel(ap, frame, goal.pos, insets, { w: spec.w, h: spec.h }) ?? at;
+      g.save();
+      g.fillStyle = COLOUR.panel;
+      roundRect(g, at.x, at.y, spec.w, spec.h, 3);
+      g.fill();
+      g.strokeStyle = COLOUR.amber;
+      g.lineWidth = 1.5;
+      roundRect(g, at.x, at.y, spec.w, spec.h, 3);
+      g.stroke();
+      g.fillStyle = COLOUR.text;
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.fillText(spec.text, at.x + 6, at.y + spec.h / 2 + 0.5);
+      g.restore();
+      edge = { id: goal.id, x: at.x, y: at.y, w: spec.w, h: spec.h };
+    }
+    this.lastEdgeBox = edge;
 
     // Off-screen arrow for the heard aircraft (its label is already kept inside the canvas)
     if (scene.heard) {

@@ -296,6 +296,56 @@ describe('no fixed colours in the page', () => {
   });
 });
 
+describe('disabled buttons', () => {
+  const rules = cssRules(readFileSync('src/ui/styles.css', 'utf8'));
+  const disabled = rules.find((r) =>
+    r.selector
+      .split(',')
+      .map((s) => s.trim())
+      .includes('.btn:disabled'),
+  );
+
+  test('a disabled .btn is dim, flat and the same size in every variant', () => {
+    expect(disabled).toBeDefined();
+    const body = disabled!.body;
+    expect(body).toContain('background: var(--raised)');
+    expect(body).toContain('color: var(--dim)');
+    expect(body).toContain('border: 1px solid var(--line)');
+    expect(body).toContain('cursor: default');
+    expect(body).not.toContain('opacity');
+    // after the base, primary, warn and small rules, so it overrides them
+    for (const selector of ['.btn.primary', '.btn.warn', '.btn.small', '.btn:hover']) {
+      const base = rules.findIndex((r) =>
+        r.selector
+          .split(',')
+          .map((s) => s.trim())
+          .includes(selector),
+      );
+      expect(rules.indexOf(disabled!), selector).toBeGreaterThan(base);
+    }
+  });
+
+  test('nothing makes a disabled .btn bright again', () => {
+    for (const file of cssFiles) {
+      const src = readFileSync(join('src/ui', file), 'utf8');
+      for (const rule of cssRules(src)) {
+        const selectors = rule.selector.split(',').map((s) => s.trim());
+        if (!selectors.some((s) => /\.btn[^\s]*:disabled/.test(s))) continue;
+        if (file === 'styles.css' && selectors.includes('.btn:disabled')) continue;
+        expect(rule.body, `${file}: ${rule.selector}`).not.toMatch(/(background|color|opacity)\s*:/);
+      }
+    }
+  });
+
+  test('disabled button text has enough contrast in every theme', () => {
+    for (const id of IDS)
+      expect(
+        contrast(PALETTES[id].css.dim, PALETTES[id].css.raised),
+        `${id} dim on raised`,
+      ).toBeGreaterThanOrEqual(id === 'contrast' ? 7 : 4.5);
+  });
+});
+
 test('the page font is Inter except the Realistic display', () => {
   const styles = readFileSync('src/ui/styles.css', 'utf8');
   const fontName = /Inter|Atkinson/;

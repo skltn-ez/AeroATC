@@ -240,6 +240,13 @@ svg.pattern,
   padding: 0 10px;
   border-radius: 6px;
 }
+.btn:disabled,
+.btn:hover:disabled {
+  background: var(--raised);
+  color: var(--dim);
+  border: 1px solid var(--line);
+  cursor: default;
+}
 .body {
   flex: 1 1 auto;
   min-height: 0;
