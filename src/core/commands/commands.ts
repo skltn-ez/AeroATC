@@ -29,6 +29,8 @@ export type Command =
   | { type: 'handoff'; to: 'tower' | 'radar' | 'ground' | 'departure' }
   | { type: 'goAround' }
   | { type: 'sayAgain' }
+  /** "Standby": wait, I will call you. No state change. */
+  | { type: 'standby' }
   // tower
   | { type: 'land'; runway: string }
   | { type: 'continueApproach' }

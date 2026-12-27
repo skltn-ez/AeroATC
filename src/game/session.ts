@@ -958,7 +958,11 @@ export class Session {
       return v.ok ? undefined : v.reason;
     });
     const accepted = r.commands.filter((_, i) => !refusals[i]);
+    const hasStandby = r.commands.some((c) => c.type === 'standby');
+    const onlyStandby = hasStandby && accepted.every((c) => c.type === 'standby');
     const req = this.requests.get(cs);
+    // standby keeps the request open and restarts its waiting time
+    if (req && hasStandby) req.at = this.sim.time;
     if (
       req &&
       accepted.some((c) =>
@@ -976,6 +980,7 @@ export class Session {
     let error: ReturnType<typeof corruptReadback> = null;
     const drill = this.scenario.drill === 'readback';
     if (
+      !onlyStandby &&
       ((this.mode === 'pro' && !this.lesson) || drill) &&
       !refusals.some(Boolean) &&
       !pending &&

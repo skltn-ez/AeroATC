@@ -34,7 +34,9 @@ export type GroundCommand =
   | { type: 'contactTower' }
   /** A tug pulls the aircraft back to clear a jam (a game action, not a phrase). */
   | { type: 'towBack' }
-  | { type: 'sayAgain' };
+  | { type: 'sayAgain' }
+  /** "Standby": wait, I will call you. No state change. */
+  | { type: 'standby' };
 
 export type GroundPhase =
   /** Landing roll, Tower's. */

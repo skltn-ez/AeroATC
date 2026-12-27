@@ -672,7 +672,15 @@ export class GroundSession implements GroundSessionApi {
     );
     this.stats.readbackErrors -= before - this.pendingErrors.length;
 
+    const hasStandby = accepted.some((c) => c.type === 'standby');
+    const onlyStandby = hasStandby && accepted.every((c) => c.type === 'standby');
+    // "Standby, hold position" is still a promise to answer later.
+    const stillOpen =
+      hasStandby &&
+      accepted.every((c) => ['standby', 'holdPosition', 'holdShort', 'giveWay'].includes(c.type));
+
     const error =
+      !onlyStandby &&
       this.mode === 'pro' &&
       this.readbackErrorRate > 0 &&
       !this.pendingErrors.some((p) => p.callsign === callsign) &&
@@ -696,6 +704,11 @@ export class GroundSession implements GroundSessionApi {
     }
     const phrase = groundReadback(callsign, accepted, ctx);
     this.pilotSays(callsign, phrase, 500);
+    if (stillOpen) {
+      const call = this.pendingCalls.get(callsign);
+      if (call) call.nextAt = this.sim.time + 180;
+      return false;
+    }
     return true;
   }
 

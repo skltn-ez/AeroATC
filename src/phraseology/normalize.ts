@@ -166,6 +166,8 @@ const PHRASE_FIX: [RegExp, string][] = [
   [/\bthank you\b/g, ' '],
   [/\bgood (morning|afternoon|evening|day|night)\b/g, ' '],
   [/\bhold short\b/g, 'holdshort'],
+  [/\b(stand|stands|stan|start|spent|sand|stamp)\s+(by|bye|buy|bi)\b/g, 'standby'],
+  [/\bstand\s+away\b/g, 'standby'],
 ];
 
 const FILLER = new Set([

@@ -627,6 +627,8 @@ export class GroundSim implements GroundSimApi {
         return this.pushbackCommand(rec, cmd.facing);
       case 'sayAgain':
         return { ok: true };
+      case 'standby':
+        return { ok: true };
       case 'contactTower': {
         if (rec.ac.kind === 'arrival') return { ok: false, text: 'unable, we are looking for our stand' };
         if (rec.ac.waiting === 'runwayHold') {

@@ -77,6 +77,7 @@ const CMD_START = new Set([
   'give',
   'contact',
   'say',
+  'standby',
   'cleared',
   'route',
   'line',
@@ -276,6 +277,7 @@ function consumeUntilCmd(ws: readonly string[], i: number): number {
       w === 'taxi' ||
       w === 'holdshort' ||
       w === 'say' ||
+      w === 'standby' ||
       w === 'contact' ||
       w === 'give' ||
       w === 'stop' ||
@@ -408,6 +410,8 @@ function groundPhraseOne(
       return contactTowerPhrase(ctx);
     case 'sayAgain':
       return both('say again');
+    case 'standby':
+      return both('standby');
     case 'towBack':
       return both('tow back');
   }
@@ -493,6 +497,8 @@ function groundReadbackOne(
       return both(`${ctx.towerName} ${ctx.towerMhz}`, `${ctx.towerName} ${spell(ctx.towerMhz)}`);
     case 'sayAgain':
       return both('Say again');
+    case 'standby':
+      return both('Standing by');
     case 'towBack':
       return both('Tow back');
   }
@@ -562,6 +568,8 @@ export function groundChip(cmd: GroundCommand): string {
       return 'CONTINUE';
     case 'sayAgain':
       return 'SAY AGAIN';
+    case 'standby':
+      return 'STANDBY';
     case 'towBack':
       return 'TOW';
   }
@@ -829,6 +837,12 @@ function parseOne(
   callsign: string,
 ): Hit | null {
   const w = rest[i]!;
+
+  // standby
+  if (w === 'standby') {
+    // what follows ("for pushback") is filtered in parseGround, so "hold position" still counts
+    return { cmd: { type: 'standby' }, issues: [], next: i + 1 };
+  }
 
   // say again
   if (w === 'say' && rest[i + 1] === 'again') {
@@ -1142,6 +1156,8 @@ export function parseGround(text: string, ctx: GroundParseContext): GroundParseR
   const unknown: string[] = [];
   const towerNameLower = ctx.towerName.toLowerCase().split(/\s+/)[0] ?? '';
 
+  const collected: { cmd: GroundCommand; issueStart: number; issueEnd: number; qualified: boolean }[] = [];
+  let standbyAt = -1;
   let i = 0;
   while (i < rest.length) {
     const w = rest[i]!;
@@ -1165,15 +1181,71 @@ export function parseGround(text: string, ctx: GroundParseContext): GroundParseR
 
     const hit = parseOne(rest, i, idx, ctx, callsign);
     if (hit) {
-      if (hit.cmds) commands.push(...hit.cmds);
-      else if (hit.cmd) commands.push(hit.cmd);
+      const slice = rest.slice(i, hit.next);
+      const hasApprovedOrCleared = slice.includes('approved') || slice.includes('cleared');
+      const clearedIdx = slice.indexOf('cleared');
+      const isClearedTo =
+        clearedIdx >= 0 &&
+        (slice[clearedIdx + 1] === 'to' ||
+          slice[clearedIdx + 1] === 'too' ||
+          slice[clearedIdx + 1] === 'for');
+      const cmds = hit.cmds ?? (hit.cmd ? [hit.cmd] : []);
+      const issueStart = issues.length;
       issues.push(...hit.issues);
+      const issueEnd = issues.length;
+      for (const cmd of cmds) {
+        const qualified =
+          cmd.type === 'clearance'
+            ? isClearedTo
+            : cmd.type === 'startup' || cmd.type === 'pushback'
+              ? hasApprovedOrCleared
+              : true;
+        if (cmd.type === 'standby' && standbyAt === -1) standbyAt = collected.length;
+        collected.push({ cmd, issueStart, issueEnd, qualified });
+      }
       i = hit.next;
       continue;
     }
 
     unknown.push(w);
     i++;
+  }
+
+  if (standbyAt !== -1) {
+    const keepIssues = new Set<number>();
+    const out: GroundCommand[] = [];
+    for (let k = 0; k < collected.length; k++) {
+      const c = collected[k]!;
+      if (c.cmd.type === 'standby') {
+        if (!out.some((x) => x.type === 'standby')) {
+          out.push(c.cmd);
+          for (let j = c.issueStart; j < c.issueEnd; j++) keepIssues.add(j);
+        }
+        continue;
+      }
+      if (k < standbyAt) {
+        // before standby: drop startup/pushback unless approved/cleared; drop clearance unless "cleared to ..."
+        if (
+          (c.cmd.type === 'startup' || c.cmd.type === 'pushback' || c.cmd.type === 'clearance') &&
+          !c.qualified
+        )
+          continue;
+        out.push(c.cmd);
+        for (let j = c.issueStart; j < c.issueEnd; j++) keepIssues.add(j);
+      } else {
+        // after standby: keep only holdPosition and holdShort
+        if (c.cmd.type === 'holdPosition' || c.cmd.type === 'holdShort') {
+          out.push(c.cmd);
+          for (let j = c.issueStart; j < c.issueEnd; j++) keepIssues.add(j);
+        }
+      }
+    }
+    const filteredIssues = issues.filter((_, idx) => keepIssues.has(idx));
+    issues.length = 0;
+    issues.push(...filteredIssues);
+    commands.push(...out);
+  } else {
+    for (const c of collected) commands.push(c.cmd);
   }
 
   // If we got nothing but have unknowns, that's fine - unknown reported.

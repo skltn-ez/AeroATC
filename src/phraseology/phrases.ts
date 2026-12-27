@@ -178,6 +178,8 @@ function element(cmd: Command, env: PhraseEnv, ac?: AcContext, readback = false)
       return both(readback ? 'going around' : 'go around');
     case 'sayAgain':
       return both('say again');
+    case 'standby':
+      return both(readback ? 'standing by' : 'standby');
     case 'land':
       return clearance(cmd.runway, 'cleared to land', env, readback);
     case 'continueApproach':
@@ -332,6 +334,8 @@ export function chip(cmd: Command, approach: 'ILS' | 'VOR' = 'ILS'): string {
       return 'GO AROUND';
     case 'sayAgain':
       return 'SAY AGAIN';
+    case 'standby':
+      return 'STANDBY';
     case 'land':
       return `LAND ${cmd.runway}`;
     case 'continueApproach':
