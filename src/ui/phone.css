@@ -1,0 +1,885 @@
+/* Phone layout and touch behaviour. Every selector is gated so a computer is untouched. */
+
+html.phone body {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html.phone .app,
+html.phone .gp-app {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--app-top);
+  height: var(--app-h);
+}
+
+/* ------------------------------------------------------------------ touch */
+
+html.touch button,
+html.touch a,
+html.touch .card {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html.touch button {
+  touch-action: manipulation;
+}
+
+html.touch .btn,
+html.touch .btn.small,
+html.touch .chipbtn,
+html.touch .seg button,
+html.touch .listen,
+html.touch .strip,
+html.touch .gp-strip,
+html.touch .help button,
+html.touch .form-row select,
+html.touch .ground-taxiway {
+  min-height: 44px;
+}
+
+html.touch input,
+html.touch select,
+html.touch textarea {
+  font-size: 16px;
+}
+
+html.touch .app,
+html.touch .gp-app {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html.touch .app .log,
+html.touch .gp-app .log,
+html.touch .dialog.learn,
+html.touch .dialog.learn *,
+html.touch input,
+html.touch textarea,
+html.touch select {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+html.touch .mic,
+html.touch .gp-ptt-btn,
+html.touch .phone-mic {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html.touch .scope canvas,
+html.touch .gp-canvas,
+html.touch .ground-map-canvas {
+  touch-action: none;
+}
+
+html.touch .left .strip > svg {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ overlays */
+
+html.phone .overlay {
+  padding: 8px;
+}
+
+html.phone .dialog {
+  padding: 16px;
+  max-height: 100%;
+  overscroll-behavior: contain;
+}
+
+html.phone .dialog-actions {
+  flex-wrap: wrap;
+}
+
+html.phone .dialog table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+html.phone .dialog.menu {
+  width: 100%;
+}
+
+html.phone .dialog.menu .cards {
+  grid-template-columns: 1fr;
+}
+
+html.phone .dialog.menu .menu-head {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+html.phone .dialog.menu .menu-tabs {
+  flex-wrap: wrap;
+}
+
+html.phone .dialog.menu button {
+  min-height: 44px;
+}
+
+html.phone .overlay.menu-backdrop {
+  background: var(--bg);
+}
+
+html.phone .overlay.menu-backdrop::before {
+  display: none;
+}
+
+html.phone .dialog.learn {
+  height: 100%;
+  padding: 0;
+}
+
+html.phone .dialog.learn .learn-head {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+}
+
+html.phone .dialog.learn .learn-body {
+  flex-direction: column;
+  overflow: hidden;
+}
+
+html.phone .dialog.learn .learn-nav {
+  width: auto;
+  flex: 0 0 auto;
+  flex-direction: row;
+  overflow-x: auto;
+  border-right: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 8px;
+}
+
+html.phone .dialog.learn .learn-nav button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 44px;
+}
+
+html.phone .dialog.learn .learn-content {
+  padding: 12px;
+}
+
+/* ------------------------------------------------------------------ shared phone parts */
+
+html.phone .phone-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 48px;
+  padding: 0 4px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+html.phone .phone-bar .btn {
+  height: 44px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 8px;
+  flex: 0 0 auto;
+}
+
+html.phone .phone-bar .phone-facts {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+html.phone .phone-facts > span {
+  flex: 0 0 auto;
+}
+
+html.phone .phone-call {
+  height: 36px;
+  min-height: 36px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--text2);
+  font-size: 12px;
+  text-align: left;
+  overflow: hidden;
+}
+
+html.phone .phone-call-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.phone .phone-tabs {
+  display: flex;
+  height: 44px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+html.phone .phone-tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+html.phone .phone-tabs button[aria-selected='true'] {
+  color: var(--blue-text);
+  border-bottom-color: var(--blue);
+}
+
+html.phone .phone-tabs .phone-badge {
+  padding: 0 5px;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--blue);
+  color: #06131f;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+html.phone:not(.phone-wide) .phone-tabs button[data-tab='lesson'] {
+  display: none;
+}
+
+html.phone .phone-menu {
+  width: 100%;
+}
+
+html.phone .phone-menu-head h2 {
+  margin: 0;
+  font-size: 18px;
+  color: var(--text);
+  letter-spacing: 0;
+}
+
+html.phone .phone-menu-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 12px;
+  color: var(--text2);
+}
+
+html.phone .phone-menu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+html.phone .phone-menu-legend ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text2);
+  font-size: 12px;
+}
+
+html.phone .phone-menu-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+html.phone .phone-menu-legend i {
+  width: 10px;
+  height: 10px;
+  display: inline-block;
+  flex: 0 0 10px;
+}
+
+html.phone .phone-menu-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+html.phone .phone-menu-grid .btn {
+  min-height: 44px;
+}
+
+/* ------------------------------------------------------------------ radar phone game */
+
+html.phone .app.phone-game {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 48px minmax(0, 1fr) auto 36px 44px auto;
+  grid-template-areas:
+    'bar'
+    'scope'
+    'lesson'
+    'call'
+    'tabs'
+    'talk';
+  overflow: hidden;
+}
+
+html.phone .app.phone-game .body {
+  display: contents;
+}
+
+html.phone .app.phone-game .phone-bar {
+  grid-area: bar;
+}
+
+html.phone .app.phone-game .phone-call {
+  grid-area: call;
+}
+
+html.phone .app.phone-game .phone-tabs {
+  grid-area: tabs;
+}
+
+html.phone .app.phone-game .scope {
+  grid-area: scope;
+  min-width: 0;
+  min-height: 0;
+}
+
+html.phone .app.phone-game .phone-lesson {
+  grid-area: lesson;
+  min-height: 0;
+  max-height: calc(var(--app-h) * 0.3);
+  overflow-y: auto;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+html.phone .app.phone-game .phone-lesson .tutorial {
+  position: static;
+  width: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+html.phone .app.phone-game .left,
+html.phone .app.phone-game .right,
+html.phone .app.phone-game .phone-help {
+  display: none;
+  grid-area: scope;
+  align-self: end;
+  width: auto;
+  flex: none;
+  max-height: 62%;
+  overflow-y: auto;
+  border-radius: 14px 14px 0 0;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  z-index: 5;
+}
+
+html.phone .app.phone-game .phone-help {
+  padding: 4px 0;
+}
+
+html.phone .app.phone-game .phone-help .help {
+  position: static;
+  width: auto;
+  border: 0;
+  background: transparent;
+}
+
+html.phone .app.phone-game[data-panel='aircraft'] .left {
+  display: flex;
+}
+
+html.phone .app.phone-game[data-panel='radio'] .right {
+  display: flex;
+}
+
+html.phone .app.phone-game[data-panel='help'] .phone-help {
+  display: flex;
+  flex-direction: column;
+}
+
+html.phone.phone-wide .app.phone-game {
+  grid-template-columns: minmax(0, 1fr) clamp(250px, 35vw, 300px);
+  grid-template-rows: 48px 36px 44px minmax(0, 1fr) auto;
+  grid-template-areas:
+    'scope bar'
+    'scope call'
+    'scope tabs'
+    'scope panel'
+    'scope talk';
+}
+
+html.phone.phone-wide .app.phone-game .scope {
+  grid-area: scope;
+}
+
+html.phone.phone-wide .app.phone-game .left,
+html.phone.phone-wide .app.phone-game .right,
+html.phone.phone-wide .app.phone-game .phone-help,
+html.phone.phone-wide .app.phone-game .phone-lesson {
+  grid-area: panel;
+  align-self: stretch;
+  max-height: none;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+  z-index: auto;
+}
+
+html.phone.phone-wide .app.phone-game .phone-lesson {
+  display: none;
+  overflow-y: auto;
+}
+
+html.phone.phone-wide .app.phone-game[data-panel='none'] .phone-lesson {
+  display: block;
+}
+
+/* scope tools, toasts and the sheet on the radar phone */
+
+html.phone .app.phone-game .scope-tools {
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  gap: 4px;
+  flex-wrap: nowrap;
+  z-index: 2;
+}
+
+html.phone .app.phone-game .scope-tools .chipbtn {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+html.phone .app.phone-game .scope-tools kbd {
+  display: none;
+}
+
+html.phone .app.phone-game .scope .toast,
+html.phone .app.phone-game .scope .toast.notice {
+  left: 8px;
+  right: 8px;
+  top: 60px;
+  bottom: auto;
+  transform: none;
+  max-width: none;
+  white-space: normal;
+  text-align: left;
+  z-index: 3;
+}
+
+html.phone .app.phone-game .scope .toast.notice {
+  flex-wrap: wrap;
+}
+
+/* ------------------------------------------------------------------ talk bar (both games) */
+
+html.phone .phone-game .pttbar {
+  grid-area: talk;
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-height: 0;
+  padding: 4px 8px 6px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+html.phone .phone-game .pttbar .ptt-mid {
+  order: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 2px;
+}
+
+html.phone .phone-game .pttbar .ptt-line {
+  gap: 6px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+html.phone .phone-game .pttbar .ptt-line .progress {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 40px;
+}
+
+html.phone .phone-game .pttbar form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+html.phone .phone-game .pttbar .cmd-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 48px;
+  padding: 0 10px;
+  font-size: 16px;
+}
+
+html.phone .phone-game .pttbar .phone-send {
+  height: 48px;
+  min-height: 48px;
+  padding: 0 14px;
+  flex: 0 0 auto;
+}
+
+html.phone .phone-game .pttbar .transcript {
+  min-height: 48px;
+  max-height: 48px;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 48px;
+}
+
+html.phone .phone-game .pttbar .mic,
+html.phone .phone-game .pttbar .gp-ptt-btn {
+  order: 2;
+  width: 64px;
+  height: 64px;
+  min-width: 64px;
+  flex: 0 0 64px;
+  padding: 0;
+  border-radius: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html.phone .phone-game .pttbar .conf,
+html.phone .phone-game .pttbar .chips {
+  display: none;
+}
+
+html.phone .phone-game .pttbar .phone-preview {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+/* keyboard open: keep the map and the typing box */
+
+html.phone.kb .app.phone-game,
+html.phone.kb .gp-app.phone-game {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+html.phone.kb .app.phone-game {
+  grid-template-areas:
+    'scope'
+    'call'
+    'talk';
+  grid-template-rows: minmax(0, 1fr) 36px auto;
+}
+
+html.phone.kb .phone-game .phone-bar,
+html.phone.kb .phone-game .phone-tabs,
+html.phone.kb .phone-game .left,
+html.phone.kb .phone-game .right,
+html.phone.kb .phone-game .phone-help,
+html.phone.kb .phone-game .phone-lesson,
+html.phone.kb .phone-game .gp-left,
+html.phone.kb .phone-game .gp-right {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------------ ground phone game */
+
+html.phone .gp-app.phone-game {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 48px minmax(0, 1fr) auto auto 36px 44px auto;
+  grid-template-areas:
+    'bar'
+    'map'
+    'lesson'
+    'action'
+    'call'
+    'tabs'
+    'talk';
+  overflow: hidden;
+}
+
+html.phone .gp-app.phone-game .gp-body,
+html.phone .gp-app.phone-game .gp-center {
+  display: contents;
+}
+
+html.phone .gp-app.phone-game .phone-bar {
+  grid-area: bar;
+}
+
+html.phone .gp-app.phone-game .phone-call {
+  grid-area: call;
+}
+
+html.phone .gp-app.phone-game .phone-tabs {
+  grid-area: tabs;
+}
+
+html.phone .gp-app.phone-game .gp-map-wrap {
+  grid-area: map;
+  min-width: 0;
+  min-height: 0;
+}
+
+html.phone .gp-app.phone-game .gp-action-area {
+  grid-area: action;
+  max-height: calc(var(--app-h) * 0.3);
+  overflow-y: auto;
+  padding: 8px;
+  flex: none;
+}
+
+html.phone .gp-app.phone-game .gp-action-area .btn {
+  min-height: 44px;
+}
+
+html.phone .gp-app.phone-game .gp-actions {
+  gap: 6px;
+}
+
+html.phone .gp-app.phone-game .gp-left,
+html.phone .gp-app.phone-game .gp-right {
+  display: none;
+  grid-area: map;
+  align-self: end;
+  width: auto;
+  flex: none;
+  max-height: 62%;
+  overflow-y: auto;
+  border-radius: 14px 14px 0 0;
+  border-top: 1px solid var(--line);
+  border-left: 0;
+  border-right: 0;
+  background: var(--panel);
+  z-index: 5;
+}
+
+html.phone .gp-app.phone-game[data-panel='aircraft'] .gp-left,
+html.phone .gp-app.phone-game[data-panel='runway'] .gp-left,
+html.phone .gp-app.phone-game[data-panel='radio'] .gp-right {
+  display: flex;
+}
+
+html.phone .gp-app.phone-game[data-panel='runway'] .gp-left > :not(.gp-runway) {
+  display: none;
+}
+
+html.phone .gp-app.phone-game[data-panel='aircraft'] .gp-left .gp-runway {
+  display: none;
+}
+
+html.phone .app.ground-page .phone-map-tools,
+html.phone .gp-app.phone-game .phone-map-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  background: rgba(13, 20, 34, 0.85);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+html.phone .app.ground-page .phone-map-tools button,
+html.phone .gp-app.phone-game .phone-map-tools button {
+  height: 44px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text2);
+}
+
+html.phone .gp-app.phone-game .gp-paused-banner {
+  top: 60px;
+}
+
+html.phone .gp-app.phone-game .gp-attribution {
+  left: 8px;
+  bottom: 6px;
+  padding: 2px 6px;
+  font-size: 10px;
+  white-space: nowrap;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.phone .gp-app.phone-game .gp-lesson-card {
+  position: static;
+  width: auto;
+  max-height: calc(var(--app-h) * 0.3);
+  overflow-y: auto;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  z-index: auto;
+}
+
+html.phone .gp-app.phone-game .phone-lesson {
+  grid-area: lesson;
+  min-height: 0;
+}
+
+html.phone.phone-wide .gp-app.phone-game {
+  grid-template-columns: minmax(0, 1fr) clamp(250px, 35vw, 300px);
+  grid-template-rows: 48px 36px 44px minmax(0, 1fr) auto;
+  grid-template-areas:
+    'map bar'
+    'map call'
+    'map tabs'
+    'map panel'
+    'action talk';
+}
+
+html.phone.phone-wide .gp-app.phone-game .gp-map-wrap {
+  grid-area: map;
+}
+
+html.phone.phone-wide .gp-app.phone-game .gp-action-area {
+  grid-area: action;
+}
+
+html.phone.phone-wide .gp-app.phone-game .gp-left,
+html.phone.phone-wide .gp-app.phone-game .gp-right,
+html.phone.phone-wide .gp-app.phone-game .phone-lesson {
+  grid-area: panel;
+  align-self: stretch;
+  max-height: none;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+  z-index: auto;
+}
+
+html.phone.phone-wide .gp-app.phone-game .phone-lesson {
+  display: none;
+  overflow-y: auto;
+}
+
+html.phone.phone-wide .gp-app.phone-game[data-panel='none'] .phone-lesson {
+  display: block;
+}
+
+html.phone.kb .gp-app.phone-game {
+  grid-template-areas:
+    'map'
+    'action'
+    'call'
+    'talk';
+  grid-template-rows: minmax(0, 1fr) auto 36px auto;
+}
+
+/* ------------------------------------------------------------------ ground map page */
+
+html.phone .app.ground-page {
+  display: grid;
+  grid-template-rows: 48px 38% minmax(0, 1fr);
+  grid-template-areas:
+    'bar'
+    'map'
+    'panel';
+  overflow: hidden;
+}
+
+html.phone .app.ground-page .topbar {
+  grid-area: bar;
+  height: 48px;
+  padding: 0 8px;
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+html.phone .app.ground-page .topbar .brand-name {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.phone .app.ground-page .ground-layout {
+  display: contents;
+}
+
+html.phone .app.ground-page .ground-map-main {
+  grid-area: map;
+  min-width: 0;
+  min-height: 0;
+}
+
+html.phone .app.ground-page .ground-panel {
+  grid-area: panel;
+  width: auto;
+  flex: none;
+  min-height: 0;
+  max-height: none;
+  border-left: 0;
+  border-top: 1px solid var(--line);
+  padding: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+html.phone.phone-wide .app.ground-page {
+  grid-template-columns: minmax(0, 1fr) 45%;
+  grid-template-rows: 48px minmax(0, 1fr);
+  grid-template-areas:
+    'bar bar'
+    'map panel';
+}

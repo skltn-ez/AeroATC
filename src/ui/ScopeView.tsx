@@ -7,8 +7,8 @@ import { MapGesture } from '../render/gesture';
 import { drawModern } from '../render/modern/scope';
 import { sounds } from '../sound/sounds';
 import { drawRealistic, type RealisticOptions } from '../render/realistic/scope';
-import { isTouch } from './phone';
 import { touchText } from './touchText';
+import { isTouch, usePhone } from './phone';
 
 interface Props {
   session: Session;
@@ -145,6 +145,7 @@ export function ScopeView({
   };
 
   const count = session.sim.aircraft.length;
+  const phone = usePhone();
   const touch = isTouch();
   return (
     <>
@@ -159,72 +160,76 @@ export function ScopeView({
         onLostPointerCapture={onCancel}
         onWheel={onWheel}
       />
-      {!realistic && (
-        <>
-          <div class="scope-legend" aria-hidden="true">
-            <span>
-              <i style="background:#5CC8FF" />
-              Selected / heard
-            </span>
-            <span>
-              <i style="background:#7AD7A8" />
-              Established {approachName(runwayById(AIRPORT, AIRPORT.config.landing))}
-            </span>
-            <span>
-              <i style="background:#F5B04C" />
-              Conflict
-            </span>
-            <span>
-              <i style="height:0;width:14px;border-top:1px dashed #8B97AB" />
-              Cleared route
-            </span>
-            <span>▼ Departure</span>
-          </div>
-          <div class="scope-tools">
-            <button type="button" class="chipbtn" onClick={onCycleRange} title="Change range and re-centre">
-              Range {range} NM
-            </button>
-            <button
-              type="button"
-              class="chipbtn"
-              disabled={session.selectedId === null}
-              aria-pressed={session.selectedId !== null && session.halos.has(session.selectedId)}
-              onClick={() => session.selectedId !== null && session.toggleHalo(session.selectedId)}
-              title={touchText(
-                `${AIRPORT.separationNm ?? 3} NM separation ring around the selected aircraft (key H)`,
-              )}
-            >
-              {touch ? (
-                'Halo'
-              ) : (
-                <>
-                  Halo <kbd>H</kbd>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              class="chipbtn"
-              aria-pressed={session.settings.showHeadings}
-              onClick={onToggleHeadings}
-              title={touchText(
-                'Compass rose around the selected aircraft, or the airport, and headings in the data blocks (key C)',
-              )}
-            >
-              {touch ? (
-                'Headings'
-              ) : (
-                <>
-                  Headings <kbd>C</kbd>
-                </>
-              )}
-            </button>
-            <span class="chipbtn">QNH {session.sim.qnh}</span>
-            <span class="chipbtn">
-              Wind {String(session.sim.env.wind.dir).padStart(3, '0')}/{session.sim.env.wind.speed}
-            </span>
-          </div>
-        </>
+      {!realistic && !phone && (
+        <div class="scope-legend" aria-hidden="true">
+          <span>
+            <i style="background:#5CC8FF" />
+            Selected / heard
+          </span>
+          <span>
+            <i style="background:#7AD7A8" />
+            Established {approachName(runwayById(AIRPORT, AIRPORT.config.landing))}
+          </span>
+          <span>
+            <i style="background:#F5B04C" />
+            Conflict
+          </span>
+          <span>
+            <i style="height:0;width:14px;border-top:1px dashed #8B97AB" />
+            Cleared route
+          </span>
+          <span>▼ Departure</span>
+        </div>
+      )}
+      {(!realistic || phone) && (
+        <div class="scope-tools">
+          <button type="button" class="chipbtn" onClick={onCycleRange} title="Change range and re-centre">
+            Range {range} NM
+          </button>
+          <button
+            type="button"
+            class="chipbtn"
+            disabled={session.selectedId === null}
+            aria-pressed={session.selectedId !== null && session.halos.has(session.selectedId)}
+            onClick={() => session.selectedId !== null && session.toggleHalo(session.selectedId)}
+            title={touchText(
+              `${AIRPORT.separationNm ?? 3} NM separation ring around the selected aircraft (key H)`,
+            )}
+          >
+            {touch ? (
+              'Halo'
+            ) : (
+              <>
+                Halo <kbd>H</kbd>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            class="chipbtn"
+            aria-pressed={session.settings.showHeadings}
+            onClick={onToggleHeadings}
+            title={touchText(
+              'Compass rose around the selected aircraft, or the airport, and headings in the data blocks (key C)',
+            )}
+          >
+            {touch ? (
+              'Headings'
+            ) : (
+              <>
+                Headings <kbd>C</kbd>
+              </>
+            )}
+          </button>
+          {!phone && (
+            <>
+              <span class="chipbtn">QNH {session.sim.qnh}</span>
+              <span class="chipbtn">
+                Wind {String(session.sim.env.wind.dir).padStart(3, '0')}/{session.sim.env.wind.speed}
+              </span>
+            </>
+          )}
+        </div>
       )}
     </>
   );

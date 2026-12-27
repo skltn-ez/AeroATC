@@ -22,6 +22,7 @@ import { GroundGame } from './GroundGame';
 import { groundInfoAt, type GroundInfo } from './groundInfo';
 import { examplePlanes, formatRoute, routeInfo } from './groundRoute';
 import { touchText } from './touchText';
+import { usePhone } from './phone';
 import contextData from '../../data/ground/VNKT-context.json';
 import './groundmappage.css';
 
@@ -158,6 +159,7 @@ function MapViewer({
   onClose: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const phone = usePhone();
   const viewRef = useRef<GroundMapView | null>(null);
   const frameRef = useRef<MapFrame | null>(null);
   const baseRef = useRef<MapFrame | null>(null);
@@ -423,32 +425,48 @@ function MapViewer({
   return (
     <div class="app ground-page">
       <header class="topbar">
-        <div class="brand">
-          <h1 class="brand-name" style="margin:0">
-            Kathmandu ground map
-          </h1>
-        </div>
-        <span class="dim">
-          {MAP.json.finished ? 'With the expansion finished' : `Airport as of ${formatDate(MAP.json.date)}`}
-        </span>
-        <span class="spacer" />
-        <div class="seg" role="group" aria-label="Zoom">
-          <button type="button" class="btn" aria-label="Zoom out" onClick={() => doZoom(1 / 1.2)}>
-            −
-          </button>
-          <button type="button" class="btn" aria-label="Zoom in" onClick={() => doZoom(1.2)}>
-            +
-          </button>
-          <button type="button" class="btn" onClick={doFit}>
-            Fit
-          </button>
-          <button type="button" class="btn" onClick={doApron}>
-            Apron
-          </button>
-        </div>
-        <button type="button" class="btn" onClick={onClose}>
-          Back to menu
-        </button>
+        {phone ? (
+          <>
+            <h1 class="brand-name" style="margin:0">
+              Kathmandu ground
+            </h1>
+            <span class="spacer" />
+            <button type="button" class="btn" onClick={onClose}>
+              Back to menu
+            </button>
+          </>
+        ) : (
+          <>
+            <div class="brand">
+              <h1 class="brand-name" style="margin:0">
+                Kathmandu ground map
+              </h1>
+            </div>
+            <span class="dim">
+              {MAP.json.finished
+                ? 'With the expansion finished'
+                : `Airport as of ${formatDate(MAP.json.date)}`}
+            </span>
+            <span class="spacer" />
+            <div class="seg" role="group" aria-label="Zoom">
+              <button type="button" class="btn" aria-label="Zoom out" onClick={() => doZoom(1 / 1.2)}>
+                −
+              </button>
+              <button type="button" class="btn" aria-label="Zoom in" onClick={() => doZoom(1.2)}>
+                +
+              </button>
+              <button type="button" class="btn" onClick={doFit}>
+                Fit
+              </button>
+              <button type="button" class="btn" onClick={doApron}>
+                Apron
+              </button>
+            </div>
+            <button type="button" class="btn" onClick={onClose}>
+              Back to menu
+            </button>
+          </>
+        )}
       </header>
       <div class="ground-layout">
         <main class="ground-map-main">
@@ -474,6 +492,22 @@ function MapViewer({
             }}
             onKeyDown={onKeyDown}
           />
+          {phone && (
+            <div class="seg phone-map-tools" role="group" aria-label="Map zoom">
+              <button type="button" aria-label="Zoom out" onClick={() => doZoom(1 / 1.2)}>
+                −
+              </button>
+              <button type="button" aria-label="Zoom in" onClick={() => doZoom(1.2)}>
+                +
+              </button>
+              <button type="button" onClick={doFit}>
+                Fit
+              </button>
+              <button type="button" onClick={doApron}>
+                Apron
+              </button>
+            </div>
+          )}
           {info && (
             <div
               class="ground-tip"

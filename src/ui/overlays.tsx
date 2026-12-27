@@ -20,8 +20,8 @@ import type { Settings } from '../game/settings';
 import { RULE_TEXT, canonicalTransmission } from '../phraseology/phrases';
 import { asrFor } from '../speech/models';
 import { SILENT_RMS, webGpuHint, type VoiceState } from '../speech/voice';
-import { isPhoneDevice } from './phone';
 import { touchText } from './touchText';
+import { isPhoneDevice, usePhone } from './phone';
 
 /** Modal behaviour: focus moves into the dialog, Tab stays inside, Escape closes, focus returns afterwards. */
 export function useDialog(onClose?: () => void) {
@@ -134,6 +134,7 @@ export function Menu({
   onSound: (on: boolean) => void;
 }) {
   const ref = useDialog();
+  const phone = usePhone();
   const tabs = menuTabs(PLAYABLE, !!GROUND_MAPS[AIRPORT.icao]);
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>(tabs[0]?.id ?? 'radar');
   const group = (title: string, list: Scenario[]) => {
@@ -258,6 +259,9 @@ export function Menu({
         )}
         {tab === 'tower' && (
           <>
+            {phone && (
+              <p>The tower view is made for a computer. It may be slow and hard to use on a phone.</p>
+            )}
             {group(
               'Lessons',
               PLAYABLE.filter((s) => s.view === 'tower' && s.lesson),
@@ -289,7 +293,10 @@ export function Menu({
             'Professional scenarios',
             PLAYABLE.filter((s) => !s.lesson && !s.view && s.mode === 'pro'),
           )}
-        <div style="display:flex;gap:8px;justify-content:space-between;align-items:center">
+        <div
+          class="dialog-actions"
+          style="display:flex;gap:8px;justify-content:space-between;align-items:center"
+        >
           <span style="display:flex;gap:8px">
             <button type="button" class="btn" onClick={onLearn}>
               Learn the radio
@@ -578,7 +585,7 @@ export function SettingsDialog({ settings: s, voice, onChange, onClose }: Settin
           'Compass rose around the selected aircraft, or the airport, and headings in the data blocks (key C).',
         )}
 
-        <div style="display:flex;justify-content:flex-end">
+        <div class="dialog-actions" style="display:flex;justify-content:flex-end">
           <button type="button" class="btn primary" onClick={onClose}>
             Done
           </button>
@@ -940,7 +947,7 @@ export function Debrief({
             ))}
           </>
         )}
-        <div style="display:flex;gap:8px;justify-content:flex-end">
+        <div class="dialog-actions" style="display:flex;gap:8px;justify-content:flex-end">
           <button type="button" class="btn" onClick={onMenu}>
             Menu
           </button>
