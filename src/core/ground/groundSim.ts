@@ -960,24 +960,27 @@ export class GroundSim implements GroundSimApi {
     for (const to of goals) {
       const way = this.previewWay(callsign, to, via);
       if (!way.ok) continue;
-      const s = this.reaches(way.points, last);
+      const s = this.reaches(way.points, via);
       if (s !== null) return trimTo(way.points, Math.min(s + 60, polyLength(way.points)));
     }
     // The last one named leads nowhere from here: keep the part that works.
     return this.previewVia(callsign, via.slice(0, -1));
   }
 
-  /** Metres along a way to where it turns onto a taxiway. */
-  private reaches(pts: readonly P2[], name: string): number | null {
+  /** Metres along a way to where it turns onto the last of these taxiways, met in this order (Papa comes twice). */
+  private reaches(pts: readonly P2[], names: readonly string[]): number | null {
     const { nodes, adj } = this.map.graph;
+    const on = (mid: P2, name: string) =>
+      nodes.some((node, n) =>
+        adj[n]!.some((e) => e.ref === name && n < e.to && nearestOnSegment(mid, node, nodes[e.to]!).d < 1),
+      );
     let s = 0;
+    let k = 0;
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1]!;
       const b = pts[i]!;
       const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-      for (let n = 0; n < nodes.length; n++)
-        for (const e of adj[n]!)
-          if (e.ref === name && n < e.to && nearestOnSegment(mid, nodes[n]!, nodes[e.to]!).d < 1) return s;
+      while (on(mid, names[k]!)) if (++k === names.length) return s;
       s += dist(a, b);
     }
     return null;

@@ -197,3 +197,14 @@ test('the line drawn before a goal is picked leaves a domestic stand by U1, as t
     }
   }
 });
+
+test('naming one more taxiway never makes the drawn line shorter, although the way meets Papa twice', () => {
+  const sim = new GroundSim(map, VNKT.runways);
+  sim.add({ callsign: 'BHA903', type: 'AT72', kind: 'departure', stand: 'D5' });
+  const len = (via: string[]) =>
+    sim
+      .previewVia('BHA903', via)!
+      .reduce((s, p, i, a) => (i ? s + Math.hypot(p.x - a[i - 1]!.x, p.z - a[i - 1]!.z) : 0), 0);
+  expect(len(['F', 'P'])).toBeGreaterThan(len(['F']) + 100);
+  expect(len(['P', 'F', 'P'])).toBeCloseTo(len(['F', 'P']), 0);
+});
