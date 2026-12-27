@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { AIRPORTS, EHAM, runwayById } from '../src/core';
 import { SCENARIOS, scenariosFor } from '../src/game/scenarios';
-import { menuTabs } from '../src/ui/overlays';
+import { positionsAt, waysToPlay } from '../src/ui/menuModel';
 
 test('EHAM can play every scenario, in order', () => {
   expect(scenariosFor(EHAM)).toEqual(SCENARIOS);
@@ -15,12 +15,36 @@ test('an airport without lessons or a tower keeps only free play and the Pro sce
   expect(scenariosFor(bare).map((s) => s.id)).toEqual(['free', 'pro-light', 'pro-medium', 'pro-peak']);
 });
 
-test('the menu shows every tab at EHAM', () => {
-  expect(menuTabs(scenariosFor(EHAM)).map((t) => t.id)).toEqual(['radar', 'tower', 'free', 'pro']);
+test('EHAM offers radar with lessons, drill, free play and Pro, and tower with lessons, free play and Pro', () => {
+  const list = scenariosFor(EHAM);
+  expect(positionsAt(EHAM)).toEqual(['radar', 'tower']);
+  const radar = waysToPlay(EHAM, 'radar', list);
+  expect(radar.lessons.length).toBeGreaterThan(0);
+  expect(radar.drill).not.toBeNull();
+  expect(radar.free).not.toBeNull();
+  expect(radar.pro.length).toBeGreaterThan(0);
+  const tower = waysToPlay(EHAM, 'tower', list);
+  expect(tower.lessons.length).toBeGreaterThan(0);
+  expect(tower.free).not.toBeNull();
+  expect(tower.pro.length).toBeGreaterThan(0);
+  expect(tower.drill).toBeNull();
+  expect(positionsAt(EHAM)).not.toContain('ground');
 });
 
-test('the menu shows only free play and Professional where there are no lessons or tower', () => {
-  expect(menuTabs(scenariosFor(bare)).map((t) => t.id)).toEqual(['free', 'pro']);
+test('the bare airport offers only radar, with free play and Pro', () => {
+  const list = scenariosFor(bare);
+  expect(positionsAt(bare)).toEqual(['radar']);
+  const radar = waysToPlay(bare, 'radar', list);
+  expect(radar.lessons).toEqual([]);
+  expect(radar.drill).toBeNull();
+  expect(radar.free).not.toBeNull();
+  expect(radar.pro.length).toBeGreaterThan(0);
+  expect(waysToPlay(bare, 'tower', list)).toEqual({
+    lessons: [],
+    free: null,
+    pro: [],
+    drill: null,
+  });
 });
 
 test('scenariosFor turns winds to the landing runway heading', () => {

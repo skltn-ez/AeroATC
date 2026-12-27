@@ -1750,33 +1750,14 @@ dl.defs dd {
   margin: 4px 0 8px;
   padding-left: 18px;
 }
-.menu-start {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.menu-start .btn {
-  font-size: 15px;
-  padding: 10px 18px;
-}
-.menu-airport {
-  justify-content: flex-start;
-}
-.menu-tabs {
-  align-self: flex-start;
-  flex-wrap: wrap;
-  margin-top: 6px;
-}
-.menu-tabs button {
-  font-size: 14px;
-  padding: 8px 14px;
-}
-/* top-aligned so switching tabs doesn't make the menu jump */
+/* top-aligned so switching position doesn't make the menu jump */
 .dialog.menu {
   align-self: flex-start;
   margin-top: 4vh;
   max-height: calc(100% - 4vh);
+  width: min(1080px, 100%);
+  padding: 20px 24px;
+  gap: 12px;
 }
 /* the menu over a blurred still of the central tower view at dusk (public/menu-backdrop.jpg, pre-blurred) */
 .overlay.menu-backdrop {
@@ -1801,12 +1782,11 @@ dl.defs dd {
   }
 }
 .dialog.menu {
-  background: rgba(13, 20, 34, 0.6);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
   backdrop-filter: blur(8px);
 }
-.dialog.menu .card,
-.dialog.menu .seg {
-  background: rgba(17, 26, 43, 0.6);
+.dialog.menu .card {
+  background: color-mix(in srgb, var(--card) 88%, transparent);
 }
 .menu-head {
   display: flex;
@@ -1815,7 +1795,7 @@ dl.defs dd {
   gap: 12px;
 }
 .menu-sound {
-  font-size: 12px;
+  font-size: 12.5px;
   white-space: nowrap;
 }
 .dialog h1.menu-title {
@@ -1832,28 +1812,111 @@ dl.defs dd {
   text-transform: uppercase;
   margin-top: 2px;
 }
-.dialog p.menu-tagline {
-  font-size: 21px;
-  font-weight: 700;
-  color: var(--text);
+.dialog.menu h2 {
+  font-size: 12.5px;
 }
-.dialog p.menu-about {
-  font-size: 13px;
+.menu-top {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 12px;
 }
-.dialog .credits p {
-  margin: 8px 0 0;
+.menu-box {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
 }
-.menu-progress {
-  display: inline-flex;
+.menu-box .btn {
+  align-self: flex-start;
+  font-size: 14px;
+}
+.menu-continue-blurb {
+  font-size: 12.5px;
+  color: var(--text2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu-voice-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text2);
+}
+.menu-voice-progress {
+  display: flex;
   align-items: center;
   gap: 8px;
-  margin-left: 12px;
-  text-transform: none;
-  letter-spacing: 0;
-  font-weight: 400;
+  font-size: 12.5px;
+  color: var(--text2);
 }
-.menu-progress progress {
-  width: 90px;
+.menu-voice-progress progress {
+  flex: 1 1 auto;
+  height: 6px;
+  appearance: none;
+  border: 0;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.menu-voice-progress progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.menu-voice-progress progress::-webkit-progress-value {
+  background: var(--blue);
+}
+.menu-voice-progress progress::-moz-progress-bar {
+  background: var(--blue);
+}
+.menu-grid,
+.menu-ways {
+  display: grid;
+  gap: 10px;
+}
+.menu-grid {
+  grid-template-columns: repeat(3, 1fr);
+}
+.menu-ways {
+  grid-template-columns: repeat(4, 1fr);
+}
+.menu-ways.three {
+  grid-template-columns: repeat(3, 1fr);
+}
+.menu-grid > *,
+.menu-ways > *,
+.dialog.menu .cards > * {
+  min-width: 0;
+}
+.dialog.menu .cards {
+  grid-template-columns: repeat(3, 1fr);
+}
+.dialog.menu .card {
+  padding: 8px 12px;
+  gap: 3px;
+}
+.dialog.menu .card span {
+  font-size: 12.5px;
+}
+.dialog.menu .card[aria-pressed='true'] {
+  border-color: var(--blue);
+  background: var(--blue-bg);
+}
+.dialog.menu .card.away {
+  border-style: dashed;
+}
+.dialog.menu .card.away span {
+  color: var(--text2);
+}
+.menu-bar {
+  display: flex;
+  width: 100%;
+}
+.menu-bar progress {
+  width: 100%;
   height: 4px;
   appearance: none;
   border: 0;
@@ -1861,16 +1924,31 @@ dl.defs dd {
   background: var(--line);
   overflow: hidden;
 }
-.menu-progress progress::-webkit-progress-bar {
+.menu-bar progress::-webkit-progress-bar {
   background: var(--line);
 }
-.menu-progress progress::-webkit-progress-value {
-  background: var(--green, #7ad7a8);
+.menu-bar progress::-webkit-progress-value {
+  background: var(--green);
 }
-.menu-progress progress::-moz-progress-bar {
-  background: var(--green, #7ad7a8);
+.menu-bar progress::-moz-progress-bar {
+  background: var(--green);
 }
-
+.menu-foot {
+  display: flex;
+  gap: 8px;
+}
+.dialog .credits p {
+  margin: 8px 0 0;
+}
+@media (max-width: 700px) {
+  .menu-top,
+  .menu-grid,
+  .menu-ways,
+  .menu-ways.three,
+  .dialog.menu .cards {
+    grid-template-columns: 1fr;
+  }
+}
 .mic-meter {
   display: inline-block;
   width: 120px;

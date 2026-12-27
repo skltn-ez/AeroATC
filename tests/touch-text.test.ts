@@ -3,6 +3,7 @@ import { PHRASE_TASKS } from '../src/game/drills';
 import { GROUND_LESSONS } from '../src/game/groundLessons';
 import { LESSONS } from '../src/game/tutorials';
 import { SCENARIOS } from '../src/game/scenarios';
+import { howToSend, voiceBox } from '../src/ui/menuModel';
 import { touchText } from '../src/ui/touchText';
 
 const hasKeyboardWords = (text: string) =>
@@ -13,7 +14,10 @@ describe('touch wording', () => {
     const desktop = [
       'Click an aircraft to select it, drag to pan, scroll or use plus and minus to zoom, arrow keys to pan.',
       'Talk to pilots by voice (hold Space) or type.',
-      'Hold Space and speak, or press Enter and type.',
+      'Hold Space and say it, or press Enter and type it. Then watch the aircraft.',
+      'Press Enter and type it, then Enter again to send. Then watch the aircraft.',
+      'Voice is ready. Hold Space to talk.',
+      'Talk to pilots with your own voice. The speech model is about 41 to 206 MB, downloaded once. Your voice never leaves this device.',
       'Drag to reorder, or focus a strip and press Alt+Up / Alt+Down',
       'Download the model on first use (41 to 206 MB, depending on the model and your browser), then works offline.',
       'Click, then press the key you want.',
@@ -36,8 +40,22 @@ describe('touch wording', () => {
   it('uses tap words on touch screens', () => {
     expect(touchText('hold Space to talk', true)).toBe('hold the microphone button to talk');
     expect(touchText('press Enter to type', true)).toBe('tap the box to type');
-    expect(touchText('Hold Space and speak, or press Enter and type.', true)).toBe(
-      'Hold the microphone button and speak, or tap the box and type.',
+    expect(touchText(howToSend('ready'), true)).toBe(
+      'Hold the microphone button and say it, or tap the box and type it. Then watch the aircraft.',
+    );
+    expect(touchText(howToSend('off'), true)).toBe(
+      'Tap the box and type it, then tap Send. Then watch the aircraft.',
+    );
+    expect(touchText('Voice is ready. Hold Space to talk.', true)).toBe(
+      'Voice is ready. Hold the microphone button to talk.',
+    );
+    expect(
+      touchText(
+        voiceBox({ status: 'off', progress: 0, partial: '' }, { voice: false, asr: 'whisper-base' }).text,
+        true,
+      ),
+    ).toBe(
+      'Talk to pilots with your own voice. The speech model is about 41 to 206 MB, downloaded once. Your voice never leaves this device.',
     );
     expect(touchText('Send it (Enter), then watch the aircraft.', true)).toBe(
       'Tap Send, then watch the aircraft.',

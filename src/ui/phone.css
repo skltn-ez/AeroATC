@@ -116,11 +116,6 @@ html.phone .form-row > span:first-child {
   min-width: 55%;
 }
 
-html.phone .menu-airport > span:first-child {
-  flex: none;
-  min-width: 0;
-}
-
 html.phone .dialog-actions {
   flex-wrap: wrap;
 }
@@ -138,8 +133,14 @@ html.phone .dialog table {
 
 html.phone .dialog.menu {
   width: 100%;
+  margin-top: 0;
+  max-height: 100%;
 }
 
+html.phone .dialog.menu .menu-top,
+html.phone .dialog.menu .menu-grid,
+html.phone .dialog.menu .menu-ways,
+html.phone .dialog.menu .menu-ways.three,
 html.phone .dialog.menu .cards {
   grid-template-columns: 1fr;
 }
@@ -147,10 +148,6 @@ html.phone .dialog.menu .cards {
 html.phone .dialog.menu .menu-head {
   flex-wrap: wrap;
   gap: 8px;
-}
-
-html.phone .dialog.menu .menu-tabs {
-  flex-wrap: wrap;
 }
 
 html.phone .dialog.menu button {

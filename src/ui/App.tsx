@@ -12,7 +12,9 @@ import { VoiceInput } from '../speech/voiceInput';
 import { useSession, useWide } from './hooks';
 import { asrFor } from '../speech/models';
 import { Learn } from './learn';
-import { Debrief, HelpCard, Menu, SettingsDialog, TutorialCard, type Progress } from './overlays';
+import { Debrief, HelpCard, SettingsDialog, TutorialCard } from './overlays';
+import { Menu } from './Menu';
+import type { GroundStart, Progress } from './menuModel';
 import { PttBar, RadioPanel, Strips, TopBar } from './panels';
 import { PriorityBanner } from './PriorityBanner';
 import { CommandDock, type DockControl } from './DockPanel';
@@ -38,6 +40,7 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showLearn, setShowLearn] = useState(false);
   const [showGround, setShowGround] = useState(false);
+  const [groundStart, setGroundStart] = useState<GroundStart | null>(null);
   const [GroundComp, setGroundComp] = useState<
     | ((p: {
         settings: Settings;
@@ -46,10 +49,12 @@ export function App() {
         onSettings: () => void;
         onEnableVoice: () => void;
         onClose: () => void;
+        start?: GroundStart;
       }) => JSX.Element)
     | null
   >(null);
-  const openGround = () => {
+  const openGround = (start?: GroundStart) => {
+    setGroundStart(start ?? null);
     setShowGround(true);
     if (!GroundComp)
       void import('./GroundMapPage').then(
@@ -273,6 +278,7 @@ export function App() {
             onSettings={() => setShowSettings(true)}
             onEnableVoice={() => patch({ voice: true })}
             onClose={() => setShowGround(false)}
+            start={groundStart ?? undefined}
           />
           {showSettings && (
             <SettingsDialog
@@ -289,10 +295,13 @@ export function App() {
       <div class="app">
         <Menu
           progress={progress}
+          voice={voice.state}
+          settings={settings}
           onStart={start}
           onSettings={() => setShowSettings(true)}
           onLearn={openLearn}
           onGround={openGround}
+          onEnableVoice={() => patch({ voice: true })}
           sound={settings.menuSound}
           onSound={(on) => {
             patch({ menuSound: on });
@@ -530,7 +539,11 @@ function Game(p: GameProps) {
         {!realistic && !tower && (
           <Strips
             session={session}
-            top={lessonInLeft ? <TutorialCard session={session} onInsert={p.insert} /> : undefined}
+            top={
+              lessonInLeft ? (
+                <TutorialCard session={session} voice={p.voice.state} onInsert={p.insert} />
+              ) : undefined
+            }
           />
         )}
         <div class="center">
@@ -573,7 +586,7 @@ function Game(p: GameProps) {
             )}
             {!realistic && !realTower && !session.finished && <PriorityBanner session={session} />}
             {!lessonInLeft && session.lesson && !session.finished && (
-              <TutorialCard session={session} onInsert={p.insert} />
+              <TutorialCard session={session} voice={p.voice.state} onInsert={p.insert} />
             )}
             {!realistic && !realTower && !session.lesson && session.mode === 'beginner' && !showDock && (
               <HelpCard session={session} onInsert={p.insert} />

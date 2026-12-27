@@ -286,7 +286,7 @@ export function PhoneRadar({
       </div>
       {session.lesson && !session.finished && (
         <div class="phone-lesson">
-          <TutorialCard session={session} onInsert={insertPhrase} />
+          <TutorialCard session={session} voice={p.voice.state} onInsert={insertPhrase} />
         </div>
       )}
       <PhoneCall call={call} onOpen={() => setPanel('radio')} />

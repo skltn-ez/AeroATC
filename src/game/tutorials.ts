@@ -65,7 +65,7 @@ export const LESSONS: Record<string, Lesson> = {
     title: 'Headings',
     steps: [
       {
-        text: `${STUDENT} is flying west. Every transmission starts with the callsign. Give a heading as three digits, with the direction of turn. Hold Space and speak, or press Enter and type.`,
+        text: `${STUDENT} is flying west. Every transmission starts with the callsign. Give a heading as three digits, with the direction of turn.`,
         say: `${STUDENT}, turn left heading 180`,
         done: (s) => hdg(s, 180),
       },

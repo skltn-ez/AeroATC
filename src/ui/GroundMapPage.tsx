@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AIRPORTS, GROUND_MAPS, type GroundMap } from '../core';
 import { STAND_SIZES } from '../core/ground/map';
 import { GROUND_LESSONS, type GroundLesson } from '../game/groundLessons';
+import { loadDoneLessons, saveDoneLessons } from '../game/groundProgress';
 import type { Settings } from '../game/settings';
+import type { GroundStart } from './menuModel';
 import {
   GroundMapView,
   apronFrame,
@@ -52,27 +54,6 @@ function formatDate(iso: string): string {
   return `${d} ${months[m - 1]} ${y}`;
 }
 
-const LESSON_KEY = 'vectors.groundLessons';
-
-function loadDoneLessons(): string[] {
-  try {
-    const raw = localStorage.getItem(LESSON_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveDoneLessons(ids: string[]) {
-  try {
-    localStorage.setItem(LESSON_KEY, JSON.stringify(ids));
-  } catch {
-    /* storage unavailable: lesson progress is not kept */
-  }
-}
-
 /** The map viewer, or the game once a mode or lesson is chosen. */
 export function GroundMapPage(p: {
   settings: Settings;
@@ -81,9 +62,16 @@ export function GroundMapPage(p: {
   onSettings: () => void;
   onEnableVoice: () => void;
   onClose: () => void;
+  start?: GroundStart;
 }) {
-  const [playing, setPlaying] = useState<'beginner' | 'pro' | null>(null);
-  const [lesson, setLesson] = useState<GroundLesson | null>(null);
+  const start = p.start;
+  const [playing, setPlaying] = useState<'beginner' | 'pro' | null>(() =>
+    !start ? null : 'mode' in start ? start.mode : 'beginner',
+  );
+  const [lesson, setLesson] = useState<GroundLesson | null>(() => {
+    if (!start || !('lesson' in start)) return null;
+    return GROUND_LESSONS.find((l) => l.id === start.lesson) ?? null;
+  });
   const [gameKey, setGameKey] = useState(0);
   const [doneLessons, setDoneLessons] = useState<string[]>(() => loadDoneLessons());
 
@@ -139,8 +127,11 @@ export function GroundMapPage(p: {
           : undefined
       }
       onQuit={() => {
-        setLesson(null);
-        setPlaying(null);
+        if (p.start) p.onClose();
+        else {
+          setLesson(null);
+          setPlaying(null);
+        }
       }}
       onAgain={() => setGameKey((k) => k + 1)}
     />

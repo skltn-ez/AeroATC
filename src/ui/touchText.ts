@@ -11,9 +11,11 @@ const REPLACEMENTS: [from: string, to: string][] = [
     'Tap an aircraft to select it, drag to pan, pinch or use plus and minus to zoom, arrow keys to pan.',
   ],
   [
-    'Hold Space and speak, or press Enter and type.',
-    'Hold the microphone button and speak, or tap the box and type.',
+    'Hold Space and say it, or press Enter and type it.',
+    'Hold the microphone button and say it, or tap the box and type it.',
   ],
+  ['Press Enter and type it, then Enter again to send.', 'Tap the box and type it, then tap Send.'],
+  ['Hold Space to talk', 'Hold the microphone button to talk'],
   ['Drag to reorder, or focus a strip and press Alt+Up / Alt+Down', 'Drag to reorder.'],
   ['Click, then press the key you want.', 'Tap, then choose the key you want.'],
   [

@@ -1,25 +1,14 @@
 import { approachAdvice } from '../game/advice';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import {
-  DEG,
-  approachName,
-  isOnGround,
-  runwayById,
-  typeName,
-  AIRPORTS,
-  GROUND_MAPS,
-  type Aircraft,
-  type Command,
-  type PlayerRole,
-} from '../core';
-import { AIRPORT, bestKey, hasTower, saveAirport, stationPlace } from '../game/airport';
-import { scenariosFor, type Scenario } from '../game/scenarios';
+import { DEG, isOnGround, runwayById, typeName, type Aircraft, type Command, type PlayerRole } from '../core';
+import { AIRPORT } from '../game/airport';
 import { phraseologyPct, weightsFor } from '../game/scoring';
 import type { ReplayFrame, Session } from '../game/session';
 import type { Settings } from '../game/settings';
 import { RULE_TEXT, canonicalTransmission } from '../phraseology/phrases';
 import { asrFor } from '../speech/models';
 import { SILENT_RMS, webGpuHint, type VoiceState } from '../speech/voice';
+import { howToSend } from './menuModel';
 import { touchText } from './touchText';
 import { isPhoneDevice, usePhone } from './phone';
 
@@ -34,7 +23,7 @@ export function useDialog(onClose?: () => void) {
     const focusable = () => [
       ...el.querySelectorAll<HTMLElement>('button, input, select, [tabindex]:not([tabindex="-1"])'),
     ];
-    focusable()[0]?.focus();
+    (el.querySelector<HTMLElement>('[data-autofocus]') ?? focusable()[0])?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && close.current) {
         e.stopPropagation();
@@ -61,287 +50,40 @@ export function useDialog(onClose?: () => void) {
   return ref;
 }
 
-export interface Progress {
-  /** Completed tutorial lesson ids. */
-  lessons: string[];
-  /** Best score per scenario id. */
-  best: Record<string, number>;
-}
-
-// ------------------------------------------------------------------ menu
-
-const TABS = [
-  {
-    id: 'radar',
-    label: 'Radar training',
-    hint: `Start here: guide arrivals onto the ${approachName(runwayById(AIRPORT, AIRPORT.config.landing))}, one short lesson at a time.`,
-  },
-  { id: 'tower', label: 'Tower', hint: 'Clear aircraft to land and take off, from the tower cab.' },
-  {
-    id: 'ground',
-    label: 'Ground',
-    hint: 'Taxi arrivals to their stands and departures to the runway, seen from above.',
-  },
-  {
-    id: 'free',
-    label: 'Free play',
-    hint: hasTower(AIRPORT)
-      ? 'No penalties: play radar or tower for as long as you like.'
-      : 'No penalties: play for as long as you like.',
-  },
-  { id: 'pro', label: 'Professional', hint: 'Real separation rules and penalties, scored.' },
-] as const;
-
-/**
- * The tabs that have something to show at this airport: radar training needs a lesson or a drill, tower a lesson or
- * a Pro scenario, ground a ground map, and free play and Pro a non-tower beginner or Pro scenario. Order follows TABS.
- */
-export function menuTabs(list: Scenario[], ground = false): (typeof TABS)[number][] {
-  return TABS.filter((t) => {
-    switch (t.id) {
-      case 'radar':
-        return list.some((s) => !s.view && (s.lesson || s.drill));
-      case 'tower':
-        return list.some((s) => s.view === 'tower' && (s.lesson || s.mode === 'pro'));
-      case 'ground':
-        return ground;
-      case 'free':
-        return list.some((s) => !s.lesson && !s.drill && s.mode === 'beginner');
-      case 'pro':
-        return list.some((s) => !s.lesson && !s.view && s.mode === 'pro');
-    }
-  });
-}
-
-/** What this airport can play; computed once, as the airport needs a reload to change. */
-const PLAYABLE = scenariosFor(AIRPORT);
-
-export function Menu({
-  progress,
-  onStart,
-  onSettings,
-  onLearn,
-  onGround,
-  sound,
-  onSound,
-}: {
-  progress: Progress;
-  onStart: (s: Scenario) => void;
-  onSettings: () => void;
-  onLearn: () => void;
-  onGround: () => void;
-  sound: boolean;
-  onSound: (on: boolean) => void;
-}) {
-  const ref = useDialog();
-  const phone = usePhone();
-  const tabs = menuTabs(PLAYABLE, !!GROUND_MAPS[AIRPORT.icao]);
-  const [tab, setTab] = useState<(typeof TABS)[number]['id']>(tabs[0]?.id ?? 'radar');
-  const group = (title: string, list: Scenario[]) => {
-    if (list.length === 0) return null;
-    const lessons = list.filter((s) => s.lesson);
-    const done = lessons.filter((s) => progress.lessons.includes(s.lesson!)).length;
-    return (
-      <>
-        <h2>
-          {title}
-          {lessons.length > 0 && (
-            <span class="menu-progress">
-              {done} of {lessons.length} done
-              <progress value={done} max={lessons.length} aria-hidden="true" />
-            </span>
-          )}
-        </h2>
-        <div class="cards">
-          {list.map((s) => {
-            const best = progress.best[bestKey(AIRPORT, s.id)];
-            return (
-              <button type="button" class="card" key={s.id} onClick={() => onStart(s)}>
-                <b>
-                  {s.name}
-                  {s.lesson && progress.lessons.includes(s.lesson) ? ' ✓' : ''}
-                </b>
-                <span>{s.blurb}</span>
-                {s.minutes && <span class="mono">About {s.minutes} min</span>}
-                {best !== undefined && <span class="mono">Best {best.toLocaleString('en')}</span>}
-              </button>
-            );
-          })}
-        </div>
-      </>
-    );
-  };
-  // one obvious first click: the next unfinished lesson, then free play
-  const lessons = PLAYABLE.filter((s) => s.lesson && !s.view);
-  const next = lessons.find((s) => !progress.lessons.includes(s.lesson!));
-  const start = next ?? PLAYABLE.find((s) => s.id === 'free')!;
-  const startLabel = !next
-    ? 'Play: Radar free play'
-    : `${next === lessons[0] ? 'Start the tutorial' : 'Continue'}: ${next.name.replace(/^\d+ · /, '')}, about ${next.minutes} min`;
+/** The About and credits block at the foot of the menu. */
+export function MenuCredits() {
   return (
-    <div
-      class="overlay menu-backdrop"
-      onMouseMove={(e) => {
-        // -1…1 from the centre of the screen; CSS turns it into a small shift of the backdrop
-        const el = e.currentTarget;
-        el.style.setProperty('--px', ((e.clientX / innerWidth) * 2 - 1).toFixed(3));
-        el.style.setProperty('--py', ((e.clientY / innerHeight) * 2 - 1).toFixed(3));
-      }}
-    >
-      <div ref={ref} class="dialog menu" role="dialog" aria-modal="true" aria-labelledby="menu-title">
-        <div class="menu-head">
-          <div>
-            <h1 id="menu-title" class="menu-title">
-              AeroATC
-            </h1>
-            <div class="menu-sub">
-              {AIRPORT.frequencies.approach.name}
-              {hasTower(AIRPORT) ? ' & Tower' : ''}
-            </div>
-          </div>
-          <button
-            type="button"
-            class="btn menu-sound"
-            aria-pressed={sound}
-            title="Radar room sounds on the menu"
-            onClick={() => onSound(!sound)}
-          >
-            <span aria-hidden="true">{sound ? '🔊' : '🔈'}</span> Sound {sound ? 'on' : 'off'}
-          </button>
-        </div>
-        <p class="menu-tagline">Bring them in to {stationPlace(AIRPORT)}, by voice.</p>
-        <p class="menu-about">
-          Guide aircraft through your airspace on the radar
-          {hasTower(AIRPORT) ? ', or watch them land and take off from the tower' : ''}.{' '}
-          {touchText('Talk to pilots by voice (hold Space) or type. Everything stays in your browser.')}
-        </p>
-        <p class="menu-start">
-          <button type="button" class="btn primary" onClick={() => onStart(start)}>
-            {startLabel} →
-          </button>
-          <span class="dim">or choose below</span>
-        </p>
-        <label class="form-row menu-airport">
-          <span>Airport</span>
-          <select
-            value={AIRPORT.icao}
-            onChange={(e) => {
-              saveAirport((e.target as HTMLSelectElement).value);
-              location.reload();
-            }}
-          >
-            {Object.values(AIRPORTS).map((ap) => (
-              <option value={ap.icao}>
-                {ap.name} ({ap.icao})
-              </option>
-            ))}
-          </select>
-        </label>
-        <div class="seg menu-tabs" role="group" aria-label="What to play">
-          {tabs.map((t) => (
-            <button type="button" key={t.id} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
-              {t.label}
-            </button>
-          ))}
-        </div>
-        <p class="dim">{tabs.find((t) => t.id === tab)?.hint ?? ''}</p>
-        {tab === 'radar' && (
-          <>
-            {group(
-              'Lessons',
-              PLAYABLE.filter((s) => s.lesson && !s.view),
-            )}
-            {group(
-              'Practice',
-              PLAYABLE.filter((s) => s.drill),
-            )}
-          </>
-        )}
-        {tab === 'tower' && (
-          <>
-            {phone && (
-              <p>The tower view is made for a computer. It may be slow and hard to use on a phone.</p>
-            )}
-            {group(
-              'Lessons',
-              PLAYABLE.filter((s) => s.view === 'tower' && s.lesson),
-            )}
-            {group(
-              'Professional scenarios',
-              PLAYABLE.filter((s) => s.view === 'tower' && !s.lesson && s.mode === 'pro'),
-            )}
-          </>
-        )}
-        {tab === 'ground' && (
-          <>
-            <h2>Ground</h2>
-            <div class="cards">
-              <button type="button" class="card" onClick={onGround}>
-                <b>Kathmandu Ground</b>
-                <span>Play Kathmandu Ground (Beginner or Professional), or look around the map.</span>
-              </button>
-            </div>
-          </>
-        )}
-        {tab === 'free' &&
-          group(
-            'Free play',
-            PLAYABLE.filter((s) => !s.lesson && !s.drill && s.mode === 'beginner'),
-          )}
-        {tab === 'pro' &&
-          group(
-            'Professional scenarios',
-            PLAYABLE.filter((s) => !s.lesson && !s.view && s.mode === 'pro'),
-          )}
-        <div
-          class="dialog-actions"
-          style="display:flex;gap:8px;justify-content:space-between;align-items:center"
-        >
-          <span style="display:flex;gap:8px">
-            <button type="button" class="btn" onClick={onLearn}>
-              Learn the radio
-            </button>
-            <button type="button" class="btn" onClick={onSettings}>
-              Settings
-            </button>
-          </span>
-        </div>
-        <details class="credits">
-          <summary>About and credits</summary>
-          <p>Free and open source (GPL-3.0). A game, not for real-world training.</p>
-          <p>
-            AeroATC is a changed version of{' '}
-            <a href="https://github.com/omeiirr/glideslope" target="_blank" rel="noopener">
-              Glideslope
-            </a>
-            , © 2026 Omeir. Changes © 2026 skltn-ez. It comes with no warranty.
-          </p>
-          <ul>
-            <li>Airport and surroundings: © OpenStreetMap contributors (ODbL 1.0)</li>
-            <li>
-              Airport data: openScope (MIT) and OurAirports (public domain); Kathmandu from facts in Nepal’s
-              AIP
-            </li>
-            <li>Pilot voices: Piper, trained on the VCTK corpus (University of Edinburgh, CC BY 4.0)</li>
-            <li>Phonemizer: espeak-ng (GPL-3.0)</li>
-            <li>
-              Speech recognition: OpenAI Whisper via Transformers.js (Apache-2.0) and ONNX Runtime (MIT)
-            </li>
-            <li>Pavement textures: Poly Haven (CC0)</li>
-            <li>
-              3D: three.js (MIT) · UI: Preact (MIT) · Fonts: Atkinson Hyperlegible Next and Mono (SIL OFL 1.1)
-            </li>
-          </ul>
-          <p>
-            Full list and licences: THIRD_PARTY.md in the{' '}
-            <a href="https://github.com/skltn-ez/AeroATC" target="_blank" rel="noopener">
-              source code
-            </a>
-            .
-          </p>
-        </details>
-      </div>
-    </div>
+    <details class="credits">
+      <summary>About and credits</summary>
+      <p>Free and open source (GPL-3.0). A game, not for real-world training.</p>
+      <p>
+        AeroATC is a changed version of{' '}
+        <a href="https://github.com/omeiirr/glideslope" target="_blank" rel="noopener">
+          Glideslope
+        </a>
+        , © 2026 Omeir. Changes © 2026 skltn-ez. It comes with no warranty.
+      </p>
+      <ul>
+        <li>Airport and surroundings: © OpenStreetMap contributors (ODbL 1.0)</li>
+        <li>
+          Airport data: openScope (MIT) and OurAirports (public domain); Kathmandu from facts in Nepal’s AIP
+        </li>
+        <li>Pilot voices: Piper, trained on the VCTK corpus (University of Edinburgh, CC BY 4.0)</li>
+        <li>Phonemizer: espeak-ng (GPL-3.0)</li>
+        <li>Speech recognition: OpenAI Whisper via Transformers.js (Apache-2.0) and ONNX Runtime (MIT)</li>
+        <li>Pavement textures: Poly Haven (CC0)</li>
+        <li>
+          3D: three.js (MIT) · UI: Preact (MIT) · Fonts: Atkinson Hyperlegible Next and Mono (SIL OFL 1.1)
+        </li>
+      </ul>
+      <p>
+        Full list and licences: THIRD_PARTY.md in the{' '}
+        <a href="https://github.com/skltn-ez/AeroATC" target="_blank" rel="noopener">
+          source code
+        </a>
+        .
+      </p>
+    </details>
   );
 }
 
@@ -976,7 +718,15 @@ export function Debrief({
 
 // ------------------------------------------------------------------ in-scope cards
 
-export function TutorialCard({ session, onInsert }: { session: Session; onInsert: (text: string) => void }) {
+export function TutorialCard({
+  session,
+  voice,
+  onInsert,
+}: {
+  session: Session;
+  voice: VoiceState;
+  onInsert: (text: string) => void;
+}) {
   const lesson = session.lesson!;
   const step = lesson.steps[session.lessonStep];
   if (!step) return null;
@@ -1002,9 +752,9 @@ export function TutorialCard({ session, onInsert }: { session: Session; onInsert
           </button>
         </>
       )}
-      <div class="dim" style="font-size:11.5px">
-        {touchText(step.say ? 'Send it (Enter), then watch the aircraft. ' : '')}The next step appears by
-        itself once it's done.
+      <div class="dim" style="font-size:12.5px">
+        {touchText(step.say ? `${howToSend(voice.status)} ` : '')}The next step appears by itself once it's
+        done.
       </div>
     </div>
   );

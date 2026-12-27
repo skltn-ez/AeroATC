@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { GROUND_MAPS, VNKT, llToGround } from '../src/core';
+import { GROUND_MAPS, EHAM, VNKT, llToGround } from '../src/core';
 import {
   detailAt,
   fitFrame,
@@ -11,8 +11,7 @@ import {
   zoomFrame,
 } from '../src/render/groundmap';
 import { routeInfo } from '../src/ui/groundRoute';
-import { menuTabs } from '../src/ui/overlays';
-import { scenariosFor } from '../src/game/scenarios';
+import { positionsAt } from '../src/ui/menuModel';
 
 const ap = VNKT;
 const map = GROUND_MAPS.VNKT!;
@@ -134,14 +133,10 @@ describe('ground map', () => {
     expect(routeInfo(map, '5', 'E', false)!.names).toEqual(['F', 'E']);
   });
 
-  test("menuTabs shows 'ground' only with the flag", () => {
-    const list = scenariosFor(ap);
-    const ids = (ground: boolean) => menuTabs(list, ground).map((t) => t.id);
-    expect(ids(false)).not.toContain('ground');
-    expect(ids(true)).toContain('ground');
-    // ground appears after tower
-    const withGround = ids(true);
-    expect(withGround.indexOf('ground')).toBe(withGround.indexOf('tower') + 1);
+  test('ground is offered only where there is a ground map, after tower', () => {
+    expect(positionsAt(VNKT)).toContain('ground');
+    expect(positionsAt(EHAM)).not.toContain('ground');
+    expect(positionsAt({ ...EHAM, icao: 'VNKT' })).toEqual(['radar', 'tower', 'ground']);
   });
 
   test('zoomed out the map says less: one name per group of stands', () => {

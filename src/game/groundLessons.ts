@@ -2,6 +2,7 @@ import { GROUND_MAPS, VNKT } from '../core';
 import type { P2 } from '../core/ground/graph';
 import { GroundWorld } from '../core/ground/groundWorld';
 import type { GroundSessionApi } from './groundSessionApi';
+import { GROUND_LESSON_LIST } from './groundLessonList';
 
 export interface GroundLessonStep {
   /** What to do and why. */
@@ -90,12 +91,9 @@ function landedAt(type: string, stand: string): { pos: P2; headingDeg: number } 
   throw new Error(`No landing for stand ${stand}`);
 }
 
-/** Five guided lessons for Kathmandu Ground. */
-export const GROUND_LESSONS: GroundLesson[] = [
-  {
-    id: 'departure',
-    title: 'A departure leaves its stand',
-    about: 'Clear, start and push an A320 from stand 5.',
+/** The parts of each lesson beyond the shared list: its setup and its steps. */
+const BODIES: Record<string, Pick<GroundLesson, 'setup' | 'steps'>> = {
+  departure: {
     setup(world) {
       world.sim.add({
         callsign: 'HIM101',
@@ -133,10 +131,7 @@ export const GROUND_LESSONS: GroundLesson[] = [
       },
     ],
   },
-  {
-    id: 'taxi',
-    title: 'Taxi to the runway',
-    about: 'Take a departure to holding point L and hand it to Tower.',
+  taxi: {
     setup(world) {
       const start = onTaxiway('F', 'south', 0.5);
       world.sim.add({
@@ -163,10 +158,7 @@ export const GROUND_LESSONS: GroundLesson[] = [
       },
     ],
   },
-  {
-    id: 'arrival',
-    title: 'An arrival',
-    about: 'Land an ATR 72 at Bravo and park it on stand D2.',
+  arrival: {
     setup(world) {
       world.final.push({ callsign: 'BHA555', type: 'AT72', eta: 40, stand: 'D2' });
     },
@@ -186,10 +178,7 @@ export const GROUND_LESSONS: GroundLesson[] = [
       },
     ],
   },
-  {
-    id: 'lane',
-    title: 'Two aircraft, one lane',
-    about: 'Keep a departure and an arrival apart at the junction of F.',
+  lane: {
     setup(world) {
       // The arrival stands where an ATR for D2 stops after landing.
       const at = landedAt('AT72', 'D2');
@@ -232,10 +221,7 @@ export const GROUND_LESSONS: GroundLesson[] = [
       },
     ],
   },
-  {
-    id: 'nose',
-    title: 'Nose to nose',
-    about: 'Untangle two aircraft stuck face to face on F.',
+  nose: {
     setup(world) {
       world.sim.add({
         callsign: 'HIM505',
@@ -282,4 +268,10 @@ export const GROUND_LESSONS: GroundLesson[] = [
       },
     ],
   },
-];
+};
+
+/** Five guided lessons for Kathmandu Ground, in list order. */
+export const GROUND_LESSONS: GroundLesson[] = GROUND_LESSON_LIST.map((l) => ({
+  ...l,
+  ...BODIES[l.id]!,
+}));
