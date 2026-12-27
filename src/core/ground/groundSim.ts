@@ -768,6 +768,7 @@ export class GroundSim implements GroundSimApi {
     rec.trail = [tail, nose];
     rec.s = rec.size.len;
     rec.backing = false;
+    rec.pushing = false;
     rec.speed = 0;
     ac.phase = 'taxi';
     ac.stand = null;
@@ -1152,7 +1153,7 @@ export class GroundSim implements GroundSimApi {
     snapB: Snap,
     tol: number,
     maxDist: number,
-    anyAngle = false,
+    anyAngle: boolean | 'square' = false,
   ): number | null {
     const pts = snapA.ahead;
     const ds = snapA.dists;
@@ -1167,7 +1168,7 @@ export class GroundSim implements GroundSimApi {
       const alongDir = unit(sub(b, a));
       // Crossing traffic is handled by the claims below, not by following.
       const angle = angleBetween(alongDir, bodyDir);
-      if (!anyAngle && angle > 50) continue;
+      if (angle > 50 && (!anyAngle || (anyAngle === 'square' && angle > 130))) continue;
       // Past the nose of one standing square to the way, only this one's own wing has to clear it.
       const clear = angle > 50 && angle < 130 ? Math.min(tol, snapA.span / 2 + 1.5) : tol;
       const steps = Math.max(1, Math.ceil(d / 2));
@@ -1179,7 +1180,8 @@ export class GroundSim implements GroundSimApi {
         if (along < 2) continue;
         const near = nearestOnSegment(p, bodyA, bodyB);
         // The same past the nose of one that stands waiting: its wings are well behind it.
-        const past = anyAngle && angle > 50 && near.t > 0.99 ? Math.min(clear, snapA.span / 2 + 6) : clear;
+        const past =
+          anyAngle === true && angle > 50 && near.t > 0.99 ? Math.min(clear, snapA.span / 2 + 6) : clear;
         if (near.d >= past) continue;
         if (dot(sub(near.q, snapA.nose), alongDir) <= 0) continue;
         return along;
@@ -1194,6 +1196,8 @@ export class GroundSim implements GroundSimApi {
    */
   private goesFirst(a: Snap, b: Snap, tol: number, look: number): boolean {
     if (b.rec.goal === null || b.ac.phase === 'tow' || b.ahead.length < 2) return false;
+    // Only past one that stands still: else it moves into the way.
+    if (b.speed > 0.2) return false;
     if (this.firstNearBody(b, a, tol, look) === null) return false;
     const room = (x: Snap, y: Snap) => {
       let m = Infinity;
@@ -1491,7 +1495,11 @@ export class GroundSim implements GroundSimApi {
         if (a.rec.headOnWith === b.ac.id) continue;
         if (b.rec.giveWay?.to === a.ac.id) continue;
         const tol = (a.span + b.span) / 2 + 3;
-        const d = this.firstNearBody(a, b, tol, look, b.rec.goal === null || b.ac.phase === 'tow');
+        // One whose nose is past the crossing can still have its tail in it: wait for that too,
+        // unless it waits for this one.
+        const square = b.ac.waitingFor === a.ac.callsign ? false : 'square';
+        const still = b.rec.goal === null || b.ac.phase === 'tow';
+        const d = this.firstNearBody(a, b, tol, look, still || square);
         if (d === null || this.goesFirst(a, b, tol, look)) continue;
         following.add(`${a.ac.id}:${b.ac.id}`);
         this.applyCap(c, d - 25, 'traffic', b.ac.id);
@@ -1862,6 +1870,7 @@ export class GroundSim implements GroundSimApi {
     rec.holdingCalledS = null;
     rec.queuedTaxi = null;
     rec.backing = false;
+    rec.pushing = false;
     rec.drive = null;
     const heavy = rec.size.span > 55;
     rec.drive = {

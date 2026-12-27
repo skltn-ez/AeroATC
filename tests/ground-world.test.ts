@@ -646,3 +646,23 @@ test('an A320 for stand 6 still lands and parks', () => {
   expect(find()?.phase).toBe('parked');
   expect(find()?.stand).toBe('6');
 });
+
+// 2: a pushback into an aircraft behind it. 45: two leaving neighbouring stands.
+test.each([2, 45])(
+  'busy hours without aircraft touching (seed %i)',
+  (seed) => {
+    const world = new GroundWorld(map, VNKT, {
+      seed,
+      arrivalsPerHour: 12,
+      departuresPerHour: 12,
+      startParked: 2,
+      landing: '02',
+    });
+    for (let i = 0; i < 10800; i++) {
+      world.step();
+      bot(world);
+      if (overlapCount(world.sim)) throw new Error(`t ${world.time}: ${overlapPairs(world.sim).join()}`);
+    }
+  },
+  120000,
+);
