@@ -31,6 +31,7 @@ export function asrPrompt(ctx: ParseContext): string {
           `runway ${departure}, line up and wait`,
           `${wind}, runway ${departure}, cleared for take-off`,
           'continue approach',
+          'standby',
           exit ? `vacate ${exit.side === 'L' ? 'left' : 'right'} via ${exit.name}` : 'vacate',
           'go around',
           `contact Ground ${f.ground.mhz}`,
@@ -46,6 +47,7 @@ export function asrPrompt(ctx: ParseContext): string {
           'resume normal speed',
           ...[...new Set(ap.stars.map((s) => s.iaf))].map((fix) => `proceed direct ${fix}`),
           'hold as published',
+          'standby',
           `cleared ${approachName(runwayById(ap, landing))} approach runway ${landing}`,
           `contact Tower ${f.tower.mhz}`,
           'go around',
@@ -78,18 +80,32 @@ const GROUND_TAXIWAYS = [
 
 /** Prompt for Whisper when controlling Kathmandu Ground. */
 export function groundPrompt(session: Pick<GroundSessionApi, 'sim'>): string {
-  const calls = session.sim.aircraft
-    .filter((a) => a.comms === 'ground' && a.type !== 'none')
-    .slice(0, MAX_CALLSIGNS)
-    .map((a) => spokenCallsign(a.callsign, VNKT.airlines));
+  const onGround = session.sim.aircraft.filter((a) => a.comms === 'ground' && a.type !== 'none');
+  const calls = onGround.slice(0, MAX_CALLSIGNS).map((a) => spokenCallsign(a.callsign, VNKT.airlines));
+
+  const destLines: string[] = [];
+  const seenDest = new Set<string>();
+  for (const a of onGround) {
+    if (a.kind !== 'departure' || a.phase !== 'parked') continue;
+    const dest = a.destination;
+    if (!dest || seenDest.has(dest.toLowerCase())) continue;
+    seenDest.add(dest.toLowerCase());
+    destLines.push(
+      `${spokenCallsign(a.callsign, VNKT.airlines)}, cleared to ${dest}, departure runway zero two.`,
+    );
+    if (destLines.length >= 2) break;
+  }
+
   const phrases = [
     `taxi to holding point Lima runway zero two via ${GROUND_TAXIWAYS.slice(0, 6).join(', ')}`,
     `taxi to stand five via ${GROUND_TAXIWAYS.slice(6).join(', ')}`,
     'start up approved',
+    'standby',
     'pushback approved, facing south',
     'hold short of Papa two',
     'hold position',
     'continue taxi',
+    'give way to the A330',
     `contact Kathmandu Tower ${VNKT.frequencies.tower.mhz}`,
   ];
   const n = calls.length ? Math.max(phrases.length, calls.length) : phrases.length;
@@ -97,7 +113,7 @@ export function groundPrompt(session: Pick<GroundSessionApi, 'sim'>): string {
     const phrase = phrases[i % phrases.length]!;
     return calls.length ? `${calls[i % calls.length]}, ${phrase}.` : `${phrase}.`;
   });
-  return `${VNKT.frequencies.ground.name}. ${lines.join(' ')}`;
+  return `${VNKT.frequencies.ground.name}. ${[...destLines, ...lines].join(' ')}`;
 }
 
 const norm = (s: string) =>

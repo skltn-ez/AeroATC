@@ -438,6 +438,11 @@
   {
    "icao": "RNA",
    "telephony": "Royal Nepal",
+   "aliases": [
+    "Nepal Air",
+    "Nepal Airlines",
+    "Nepal"
+   ],
    "weight": 5,
    "types": [
     "A320",

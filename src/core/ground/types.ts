@@ -34,7 +34,9 @@ export type GroundCommand =
   | { type: 'contactTower' }
   /** A tug pulls the aircraft back to clear a jam (a game action, not a phrase). */
   | { type: 'towBack' }
-  | { type: 'sayAgain' };
+  | { type: 'sayAgain' }
+  /** "Standby": wait, I will call you. No state change. */
+  | { type: 'standby' };
 
 export type GroundPhase =
   /** Landing roll, Tower's. */
@@ -140,6 +142,8 @@ export interface GroundSimApi {
     via: readonly string[],
     holdShort?: string,
   ): { ok: true; points: P2[] } | { ok: false; text: string };
+  /** The way as far as it is given, before a goal is picked; null when nothing can be reached. */
+  previewVia?(callsign: string, via: readonly string[]): P2[] | null;
   /** The taxiway names of the shortest way it could be given now, or none. */
   wayNames?(callsign: string, to: TaxiGoal): string[];
   command(callsign: string, cmd: GroundCommand): GroundResult;

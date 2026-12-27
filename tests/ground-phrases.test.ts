@@ -507,7 +507,7 @@ describe('ground parsing cases', () => {
       callsign: 'BHA205',
       commands: [{ type: 'taxi', to: { kind: 'hold', id: 'U' }, via: ['F', 'H', 'P'] }],
     },
-    { text: 'Buddha Air 205 cleared to Pokhara', callsign: 'BHA205', commands: [{ type: 'clearance' }] },
+    { text: 'Buddha Air 205 clear to Delhi', callsign: 'BHA205', commands: [{ type: 'clearance' }] },
     {
       text: 'Buddha Air 205 contact kathmandu tower 118 decimal 1',
       callsign: 'BHA205',

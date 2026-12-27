@@ -23,6 +23,8 @@ const GROUND_OK = new Set<Command['type']>([
   'expediteVacate',
   'trafficInfo',
   'acknowledge',
+  'sayAgain',
+  'standby',
 ]);
 const LATERAL = new Set<Command['type']>(['heading', 'presentHeading', 'direct', 'hold', 'ils']);
 /** Metres past the landing threshold. */
@@ -219,6 +221,8 @@ export function applyCommand(ac: Aircraft, cmd: Command, env: Env): CommandResul
       startGoAround(ac, env);
       break;
     case 'sayAgain':
+      break;
+    case 'standby':
       break;
     case 'land':
       ac.landClear = true;

@@ -44,6 +44,8 @@ export interface Frequency {
 export interface Airline {
   icao: string;
   telephony: string;
+  /** Extra spoken names accepted by the callsign matcher (recognition only). */
+  aliases?: string[];
   weight: number;
   types: string[];
 }

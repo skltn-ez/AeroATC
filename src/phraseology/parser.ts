@@ -132,6 +132,13 @@ const sayAgain: Matcher = (c) => {
   return null;
 };
 
+const standby: Matcher = (c) => {
+  if (!c.w(c.i, 'standby')) return null;
+  const i = c.i + 1;
+  if (c.w(i, 'for', 'on')) return { next: c.t.length, cmd: { type: 'standby' } };
+  return { next: i, cmd: { type: 'standby' } };
+};
+
 const goAround: Matcher = (c) =>
   c.w(c.i, 'go') && c.w(c.i + 1, 'around') ? { next: c.i + 2, cmd: { type: 'goAround' } } : null;
 
@@ -867,6 +874,7 @@ const MATCHERS: Matcher[] = [
   identify,
   acknowledge,
   sayAgain,
+  standby,
   goAround,
   expectInfo,
   ils,
@@ -964,6 +972,21 @@ export function parse(text: string, ctx: ParseContext): ParseResult {
     const key = pending[i]!.cmd.type;
     if (seen.has(key)) pending.splice(i, 1);
     seen.add(key);
+  }
+  // standby: keep only one; in tower mode drop lineUp/takeoff/land after it (for/on already swallowed rest)
+  const standbyIdx = pending.findIndex((p) => p.cmd.type === 'standby');
+  if (standbyIdx !== -1) {
+    for (let i = pending.length - 1; i >= 0; i--) {
+      if (pending[i]!.cmd.type === 'standby' && i !== standbyIdx) pending.splice(i, 1);
+    }
+    const sb = pending.find((p) => p.cmd.type === 'standby');
+    if (sb && ctx.role === 'tower') {
+      for (let i = pending.length - 1; i >= 0; i--) {
+        const p = pending[i]!;
+        if (p.at > sb.at && (p.cmd.type === 'lineUp' || p.cmd.type === 'takeoff' || p.cmd.type === 'land'))
+          pending.splice(i, 1);
+      }
+    }
   }
   if (c.cond) {
     const all = c.said(0, c.t.length);

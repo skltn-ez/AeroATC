@@ -166,6 +166,14 @@ const PHRASE_FIX: [RegExp, string][] = [
   [/\bthank you\b/g, ' '],
   [/\bgood (morning|afternoon|evening|day|night)\b/g, ' '],
   [/\bhold short\b/g, 'holdshort'],
+  [/\b(stand|stands|stan|start|spent|sand|stamp)\s+(by|bye|buy|bi)\b/g, 'standby'],
+  // "stand bay", "stand B": heard from synthetic voices; no stand has a bare letter
+  [/(?<!\bto )\bstand (?:away|bay|b|be|pie)\b/g, 'standby'],
+  [/\bstand before\b/g, 'standby for'],
+  [/\b(?:one with|one way|on new|one new|run with)(?= (?:zero two|02|0 2)\b)/g, 'runway'],
+  [/\b(?:give go|give weigh|give a way)\b/g, 'give way'],
+  [/\bh ?(3(?:20|21|30))\b/g, 'a$1'],
+  [/\bone one (?:it is more|its more|eight more)\b/g, 'one one eight decimal'],
 ];
 
 const FILLER = new Set([
@@ -329,4 +337,26 @@ export function compact(ws: readonly string[], spell: boolean): string {
     else s += w;
   });
   return s;
+}
+
+/** Collapse a transmission that is the same thing twice in a row ("X. X.") to one. */
+export function onceOnly(text: string): string {
+  const clean = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+  const parts = clean ? clean.split(' ') : [];
+  if (parts.length < 8 || parts.length % 2 !== 0) return text;
+  const half = parts.length / 2;
+  if (half < 4) return text;
+  if (parts.slice(0, half).join(' ') !== parts.slice(half).join(' ')) return text;
+  let count = 0;
+  const re = /[A-Za-z0-9]+/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    count++;
+    if (count === half) return text.slice(0, m.index + m[0].length).trim();
+  }
+  return text;
 }

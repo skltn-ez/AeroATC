@@ -2,8 +2,9 @@ import type { Airline } from '../core';
 import type { GroundCommand, Facing, TaxiGoal } from '../core/ground/types';
 import type { GroundMap } from '../core/ground/map';
 import { typeMatches, typeName } from '../core/commands/apply';
+import { ALL_DESTINATIONS } from '../core/ground/groundTraffic';
 import { matchCallsign, spell, spokenCallsign } from './callsign';
-import { DIGITS, PHONETIC, words } from './normalize';
+import { DIGITS, PHONETIC, similarity, words } from './normalize';
 import type { Issue } from './parser';
 import type { Phrase } from './phrases';
 
@@ -31,6 +32,8 @@ export interface GroundParseResult {
   issues: Issue[];
   unknown: string[];
   negative: boolean;
+  /** The destination sounded wrong; the session should confirm before clearing. */
+  confirmDestination?: boolean;
 }
 
 const PHONETIC_LETTER: Record<string, string> = {
@@ -77,6 +80,7 @@ const CMD_START = new Set([
   'give',
   'contact',
   'say',
+  'standby',
   'cleared',
   'route',
   'line',
@@ -276,6 +280,7 @@ function consumeUntilCmd(ws: readonly string[], i: number): number {
       w === 'taxi' ||
       w === 'holdshort' ||
       w === 'say' ||
+      w === 'standby' ||
       w === 'contact' ||
       w === 'give' ||
       w === 'stop' ||
@@ -303,6 +308,7 @@ interface Hit {
   cmds?: GroundCommand[];
   issues: Issue[];
   next: number;
+  confirmDestination?: boolean;
 }
 
 function resolveGiveWay(target: string[], ctx: GroundParseContext, self: string): string | null {
@@ -408,6 +414,8 @@ function groundPhraseOne(
       return contactTowerPhrase(ctx);
     case 'sayAgain':
       return both('say again');
+    case 'standby':
+      return both('standby');
     case 'towBack':
       return both('tow back');
   }
@@ -493,6 +501,8 @@ function groundReadbackOne(
       return both(`${ctx.towerName} ${ctx.towerMhz}`, `${ctx.towerName} ${spell(ctx.towerMhz)}`);
     case 'sayAgain':
       return both('Say again');
+    case 'standby':
+      return both('Standing by');
     case 'towBack':
       return both('Tow back');
   }
@@ -562,6 +572,8 @@ export function groundChip(cmd: GroundCommand): string {
       return 'CONTINUE';
     case 'sayAgain':
       return 'SAY AGAIN';
+    case 'standby':
+      return 'STANDBY';
     case 'towBack':
       return 'TOW';
   }
@@ -830,6 +842,12 @@ function parseOne(
 ): Hit | null {
   const w = rest[i]!;
 
+  // standby
+  if (w === 'standby') {
+    // what follows ("for pushback") is filtered in parseGround, so "hold position" still counts
+    return { cmd: { type: 'standby' }, issues: [], next: i + 1 };
+  }
+
   // say again
   if (w === 'say' && rest[i + 1] === 'again') {
     return { cmd: { type: 'sayAgain' }, issues: [], next: i + 2 };
@@ -877,6 +895,16 @@ function parseOne(
     }
     // bare "start up" / "startup" - accept
     return { cmd: { type: 'startup' }, issues: [], next: j };
+  }
+  // ASR garbles of "start up approved" (only when "approved" follows directly)
+  if (w === 'started' && rest[i + 1] === 'approved') {
+    return { cmd: { type: 'startup' }, issues: [], next: i + 2 };
+  }
+  if (w === 'instead' && rest[i + 1] === 'of' && rest[i + 2] === 'approved') {
+    return { cmd: { type: 'startup' }, issues: [], next: i + 3 };
+  }
+  if (w === 'start' && (rest[i + 1] === 'of' || rest[i + 1] === 'a') && rest[i + 2] === 'approved') {
+    return { cmd: { type: 'startup' }, issues: [], next: i + 3 };
   }
 
   // pushback
@@ -997,11 +1025,54 @@ function parseOne(
     }
     // route clearance
     let j = i + 1;
-    if (w === 'route') j = i + 2; // past "route clearance"
-    // skip "to" for "cleared to ..."
-    if (w === 'cleared' && (rest[j] === 'to' || rest[j] === 'too' || rest[j] === 'for')) j++;
-    j = consumeUntilCmd(rest, j);
-    return { cmd: { type: 'clearance' }, issues: [], next: j };
+    if (w === 'route') j = i + 2; // past "route clearance" / "route cleared"
+    let hasTo = false;
+    if (rest[j] === 'to' || rest[j] === 'too' || rest[j] === 'for') {
+      hasTo = true;
+      j++;
+    }
+    const destStart = j;
+    let destEnd = destStart;
+    while (destEnd < rest.length) {
+      const dw = rest[destEnd]!;
+      if (dw === 'departure' || dw === 'runway' || dw === 'via') break;
+      if (isCmdStart(dw)) break;
+      destEnd++;
+    }
+    const destWords = rest.slice(destStart, destEnd);
+    const endJ = consumeUntilCmd(rest, j);
+
+    if (hasTo && destWords.length > 0) {
+      const destText = destWords.join(' ').toLowerCase().trim();
+      if (!['as filed', 'filed', 'destination'].includes(destText)) {
+        const ac = ctx.aircraft.find((a) => a.callsign === callsign);
+        const ownDest = ac?.destination;
+        if (ownDest) {
+          const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
+          const saidFull = norm(destWords.join(''));
+          const saidFirst = norm(destWords[0] ?? '');
+          const saidTwo = norm(destWords.slice(0, 2).join(''));
+          const scoreAgainst = (dest: string) => {
+            const d = norm(dest);
+            let best = similarity(saidFull, d);
+            if (saidFirst) best = Math.max(best, similarity(saidFirst, d));
+            if (destWords.length >= 2 && saidTwo) best = Math.max(best, similarity(saidTwo, d));
+            return best;
+          };
+          const ownScore = scoreAgainst(ownDest);
+          let bestOther = 0;
+          for (const d of ALL_DESTINATIONS) {
+            if (norm(d) === norm(ownDest)) continue;
+            const s = scoreAgainst(d);
+            if (s > bestOther) bestOther = s;
+          }
+          if (ownScore < 0.4 || (bestOther >= 0.75 && bestOther > ownScore)) {
+            return { issues: [], next: endJ, confirmDestination: true };
+          }
+        }
+      }
+    }
+    return { cmd: { type: 'clearance' }, issues: [], next: endJ };
   }
 
   // taxi
@@ -1124,7 +1195,15 @@ export function parseGround(text: string, ctx: GroundParseContext): GroundParseR
       k++;
     const w = ws[k];
     const startsInstruction =
-      w !== undefined && (CMD_START.has(w) || w === 'via' || w === 'stand' || w === 'push');
+      w !== undefined &&
+      (CMD_START.has(w) ||
+        w === 'via' ||
+        w === 'stand' ||
+        w === 'push' ||
+        w === 'affirm' ||
+        w === 'affirmative' ||
+        w === 'correct' ||
+        w === 'confirmed');
     if (startsInstruction) {
       callsign = ctx.defaultCallsign;
       confidence = 1;
@@ -1142,6 +1221,9 @@ export function parseGround(text: string, ctx: GroundParseContext): GroundParseR
   const unknown: string[] = [];
   const towerNameLower = ctx.towerName.toLowerCase().split(/\s+/)[0] ?? '';
 
+  const collected: { cmd: GroundCommand; issueStart: number; issueEnd: number; qualified: boolean }[] = [];
+  let standbyAt = -1;
+  let confirmDestination = false;
   let i = 0;
   while (i < rest.length) {
     const w = rest[i]!;
@@ -1165,9 +1247,33 @@ export function parseGround(text: string, ctx: GroundParseContext): GroundParseR
 
     const hit = parseOne(rest, i, idx, ctx, callsign);
     if (hit) {
-      if (hit.cmds) commands.push(...hit.cmds);
-      else if (hit.cmd) commands.push(hit.cmd);
+      if (hit.confirmDestination) confirmDestination = true;
+      const slice = rest.slice(i, hit.next);
+      const hasApprovedOrCleared = slice.includes('approved') || slice.includes('cleared');
+      const clearedIdx = slice.indexOf('cleared');
+      const isClearedTo =
+        clearedIdx >= 0 &&
+        (slice[clearedIdx + 1] === 'to' ||
+          slice[clearedIdx + 1] === 'too' ||
+          slice[clearedIdx + 1] === 'for');
+      const cmds = hit.cmds ?? (hit.cmd ? [hit.cmd] : []);
+      const issueStart = issues.length;
       issues.push(...hit.issues);
+      const issueEnd = issues.length;
+      // "… for pushback" with words that made no sense before it is no approval: that takes the word "approved"
+      const doubtful = unknown.length > 0 || rest[i - 1] === 'for';
+      for (const cmd of cmds) {
+        if (doubtful && !hasApprovedOrCleared && (cmd.type === 'startup' || cmd.type === 'pushback'))
+          continue;
+        const qualified =
+          cmd.type === 'clearance'
+            ? isClearedTo
+            : cmd.type === 'startup' || cmd.type === 'pushback'
+              ? hasApprovedOrCleared
+              : true;
+        if (cmd.type === 'standby' && standbyAt === -1) standbyAt = collected.length;
+        collected.push({ cmd, issueStart, issueEnd, qualified });
+      }
       i = hit.next;
       continue;
     }
@@ -1176,7 +1282,53 @@ export function parseGround(text: string, ctx: GroundParseContext): GroundParseR
     i++;
   }
 
+  if (standbyAt !== -1) {
+    const keepIssues = new Set<number>();
+    const out: GroundCommand[] = [];
+    for (let k = 0; k < collected.length; k++) {
+      const c = collected[k]!;
+      if (c.cmd.type === 'standby') {
+        if (!out.some((x) => x.type === 'standby')) {
+          out.push(c.cmd);
+          for (let j = c.issueStart; j < c.issueEnd; j++) keepIssues.add(j);
+        }
+        continue;
+      }
+      if (k < standbyAt) {
+        // before standby: drop startup/pushback unless approved/cleared; drop clearance unless "cleared to ..."
+        if (
+          (c.cmd.type === 'startup' || c.cmd.type === 'pushback' || c.cmd.type === 'clearance') &&
+          !c.qualified
+        )
+          continue;
+        out.push(c.cmd);
+        for (let j = c.issueStart; j < c.issueEnd; j++) keepIssues.add(j);
+      } else {
+        // after standby: keep only holdPosition and holdShort
+        if (c.cmd.type === 'holdPosition' || c.cmd.type === 'holdShort') {
+          out.push(c.cmd);
+          for (let j = c.issueStart; j < c.issueEnd; j++) keepIssues.add(j);
+        }
+      }
+    }
+    const filteredIssues = issues.filter((_, idx) => keepIssues.has(idx));
+    issues.length = 0;
+    issues.push(...filteredIssues);
+    commands.push(...out);
+  } else {
+    for (const c of collected) commands.push(c.cmd);
+  }
+
   // If we got nothing but have unknowns, that's fine - unknown reported.
   // Filter unknowns that are just stray numbers/letters already handled? keep simple.
-  return { callsign, confidence, ambiguous, commands, issues, unknown, negative };
+  return {
+    callsign,
+    confidence,
+    ambiguous,
+    commands,
+    issues,
+    unknown,
+    negative,
+    ...(confirmDestination && standbyAt === -1 ? { confirmDestination: true } : {}),
+  };
 }
