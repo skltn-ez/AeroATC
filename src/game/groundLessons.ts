@@ -25,21 +25,12 @@ const MAP = GROUND_MAPS.VNKT!;
 
 const ac = (s: GroundSessionApi, callsign: string) => s.sim.aircraft.find((a) => a.callsign === callsign);
 
-/** True when the player's latest transmission was this instruction. */
-function lastSaid(s: GroundSessionApi, callsign: string, chip: string): boolean {
-  for (let i = s.log.length - 1; i >= 0; i--) {
-    const e = s.log[i]!;
-    if (e.kind !== 'you') continue;
-    return e.callsign === callsign && e.chips.includes(chip);
-  }
-  return false;
-}
-
-/** A point in the middle of a taxiway, facing along it. */
+/** A point on a taxiway, facing along it: `share` picks the piece from north to south, `along` the place on it. */
 function onTaxiway(
   ref: string,
   direction: 'north' | 'south',
   share: number,
+  along = 0.5,
 ): { pos: P2; headingDeg: number } {
   const edges: { a: P2; b: P2 }[] = [];
   for (let i = 0; i < MAP.graph.nodes.length; i++) {
@@ -55,9 +46,27 @@ function onTaxiway(
   const edge = edges[Math.floor((edges.length - 1) * share)]!;
   const [from, to] = direction === 'south' ? [edge.a, edge.b] : [edge.b, edge.a];
   return {
-    pos: { x: (edge.a.x + edge.b.x) / 2, z: (edge.a.z + edge.b.z) / 2 },
+    pos: { x: from.x + (to.x - from.x) * along, z: from.z + (to.z - from.z) * along },
     headingDeg: ((Math.atan2(to.x - from.x, -(to.z - from.z)) * 180) / Math.PI + 360) % 360,
   };
+}
+
+/** Where an arrival for this stand stops after its landing roll. */
+function landedAt(type: string, stand: string): { pos: P2; headingDeg: number } {
+  const world = new GroundWorld(MAP, VNKT, {
+    seed: 1,
+    arrivalsPerHour: 0,
+    departuresPerHour: 0,
+    startParked: 0,
+    landing: '02',
+  });
+  world.final.push({ callsign: 'BHA404', type, eta: 1, stand });
+  for (let i = 0; i < 1000; i++) {
+    world.step();
+    const a = world.sim.aircraft[0];
+    if (a?.waiting === 'clearance') return { pos: { ...a.pos }, headingDeg: a.headingDeg };
+  }
+  throw new Error(`No landing for stand ${stand}`);
 }
 
 /** Five guided lessons for Kathmandu Ground. */
@@ -162,45 +171,27 @@ export const GROUND_LESSONS: GroundLesson[] = [
     title: 'Two aircraft, one lane',
     about: 'Keep a departure and an arrival apart at the junction of F.',
     setup(world) {
-      // Arrival: where a real AT72 for D2 stops after landing on 02 and leaving at B.
-      const probe = new GroundWorld(MAP, VNKT, {
-        seed: 1,
-        arrivalsPerHour: 0,
-        departuresPerHour: 0,
-        startParked: 0,
-        landing: '02',
-      });
-      probe.final.push({ callsign: 'PROBE', type: 'AT72', eta: 1, stand: 'D2' });
-      let landed: { pos: P2; headingDeg: number } | null = null;
-      for (let i = 0; i < 4000; i++) {
-        probe.step();
-        const a = probe.sim.aircraft.find((x) => x.callsign === 'PROBE');
-        if (a?.waiting === 'clearance') {
-          landed = { pos: { ...a.pos }, headingDeg: a.headingDeg };
-          break;
-        }
-      }
-      world.sim.add({
-        callsign: 'BHA404',
-        type: 'AT72',
-        kind: 'arrival',
-        stand: 'D2',
-        at: landed ?? { pos: { x: 23, z: -677 }, headingDeg: 351 },
-      });
-
-      // Departure further north on F, going south. It reaches the junction around the same time as the arrival.
-      const depStart = onTaxiway('F', 'south', 0.05);
+      // The arrival stands where an ATR for D2 stops after landing.
+      const at = landedAt('AT72', 'D2');
+      world.sim.add({ callsign: 'BHA404', type: 'AT72', kind: 'arrival', stand: 'D2', at });
       world.sim.add({
         callsign: 'HIM404',
         type: 'A320',
         kind: 'departure',
-        at: { pos: depStart.pos, headingDeg: depStart.headingDeg },
+        at: onTaxiway('F', 'south', 0, 0.1),
       });
       world.command('HIM404', { type: 'taxi', to: { kind: 'hold', id: 'L' }, via: ['F', 'P'] });
     },
     steps: [
       {
-        text: 'The ATR 72 is waiting on B for stand D2. The A320 is coming south on F to holding point L. Clear the arrival to stand D2 via B and H.',
+        text: 'The A320 comes south on F while the ATR 72 waits at Bravo to cross its way. Stop the A320 first.',
+        say: 'HIM404 hold position',
+        callsign: 'HIM404',
+        // Too late to stop it before the junction: at the holding point it is out of the way as well.
+        done: (s) => ['told', 'runwayHold'].includes(ac(s, 'HIM404')?.waiting ?? ''),
+      },
+      {
+        text: 'Now the junction is free, and the ATR still blocks the runway. Send it to stand D2 via B and H.',
         say: 'BHA404 taxi to stand D2 via Bravo, Hotel',
         callsign: 'BHA404',
         done: (s) => {
@@ -209,14 +200,17 @@ export const GROUND_LESSONS: GroundLesson[] = [
         },
       },
       {
-        text: 'They will meet at the junction. Make the departure give way to the arrival.',
-        say: 'HIM404 give way to BHA404',
-        callsign: 'HIM404',
-        done: (s) => lastSaid(s, 'HIM404', 'GIVE WAY BHA404'),
+        text: 'Let the ATR go through the junction and into its stand.',
+        done: (s) => ac(s, 'BHA404')?.phase === 'parked',
       },
       {
-        text: 'The arrival passes the junction first. The departure follows when the lane is clear.',
-        done: (s) => ac(s, 'BHA404')?.phase === 'parked' && ac(s, 'HIM404')?.waiting === 'runwayHold',
+        text: 'The lane is clear. Let the A320 go on to holding point L.',
+        say: 'HIM404 continue taxi',
+        callsign: 'HIM404',
+        done: (s) => {
+          const a = ac(s, 'HIM404');
+          return !!a && (a.waiting === null || a.waiting === 'runwayHold') && a.goal?.id === 'L';
+        },
       },
     ],
   },
