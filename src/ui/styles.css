@@ -1815,6 +1815,19 @@ dl.defs dd {
 .dialog.menu h2 {
   font-size: 12.5px;
 }
+.dialog.menu > section,
+.menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.menu-list {
+  margin-top: 5px;
+}
+.dialog.menu h3 {
+  margin: 0;
+  font-size: 14px;
+}
 .menu-top {
   display: grid;
   grid-template-columns: 3fr 2fr;
@@ -1900,16 +1913,19 @@ dl.defs dd {
 }
 .dialog.menu .card span {
   font-size: 12.5px;
+  color: var(--text2);
 }
-.dialog.menu .card[aria-pressed='true'] {
+.dialog.menu .card[aria-pressed='true'],
+.dialog.menu .card[aria-expanded='true'] {
   border-color: var(--blue);
   background: var(--blue-bg);
 }
 .dialog.menu .card.away {
   border-style: dashed;
 }
+.dialog.menu .card.away b,
 .dialog.menu .card.away span {
-  color: var(--text2);
+  color: var(--dim);
 }
 .menu-bar {
   display: flex;

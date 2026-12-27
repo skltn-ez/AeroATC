@@ -40,6 +40,8 @@ export const WHISPER = {
   tiny: { repo: 'Xenova/whisper-tiny.en', device: 'wasm', dtype: 'q8' },
 } as const;
 export type WhisperModel = keyof typeof WHISPER;
+/** Download sizes, for telling the player before it starts. */
+export const WHISPER_MB: Record<WhisperModel, number> = { base: 206, baseCpu: 77, tiny: 41 };
 export const WHISPER_NAME: Record<WhisperModel, string> = {
   base: 'Whisper base',
   baseCpu: 'Whisper base on the CPU',

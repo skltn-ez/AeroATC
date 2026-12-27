@@ -139,10 +139,44 @@ html.phone .dialog.menu {
 
 html.phone .dialog.menu .menu-top,
 html.phone .dialog.menu .menu-grid,
-html.phone .dialog.menu .menu-ways,
-html.phone .dialog.menu .menu-ways.three,
 html.phone .dialog.menu .cards {
   grid-template-columns: 1fr;
+}
+
+html.phone .dialog.menu .menu-ways,
+html.phone .dialog.menu .menu-ways.three {
+  grid-template-columns: 1fr 1fr;
+}
+
+html.phone.phone-wide .dialog.menu .menu-grid {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+/* upright: one compact row per airport and position, so How to play comes sooner */
+html.phone:not(.phone-wide) .dialog.menu .menu-grid {
+  gap: 6px;
+}
+
+html.phone:not(.phone-wide) .dialog.menu .menu-grid .card {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+}
+
+html.phone:not(.phone-wide) .dialog.menu .menu-grid .card b {
+  flex: none;
+}
+
+html.phone:not(.phone-wide) .dialog.menu .menu-grid .card span {
+  min-width: 0;
+  text-align: right;
+}
+
+html.phone:not(.phone-wide) .dialog.menu .menu-grid .menu-code,
+html.phone:not(.phone-wide) .dialog.menu .menu-grid .away .menu-hint {
+  display: none;
 }
 
 html.phone .dialog.menu .menu-head {

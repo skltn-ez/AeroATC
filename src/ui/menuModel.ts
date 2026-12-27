@@ -133,11 +133,18 @@ export function continueLabel(target: ContinueTarget): string {
   return scenario.view === 'tower' ? 'Play: Tower free play' : 'Play: Radar free play';
 }
 
-/** What the Voice box says and which button it offers. `size` is the download on this device. */
+/** Who the player is at this position, on the radio: "Kathmandu Ground". */
+export const stationAt = (ap: Airport, position: Position): string =>
+  ap.frequencies[position === 'radar' ? 'approach' : position].name;
+
+/** The speech model's download in words; `mb` is null until it is known which model this browser gets. */
+export const modelSize = (mb: number | null): string => (mb === null ? 'up to 206 MB' : `about ${mb} MB`);
+
+/** What the Voice box says and which button it offers. `size` is the download on this device (modelSize). */
 export function voiceBox(
   state: VoiceState,
   settings: { voice: boolean; asr: Settings['asr'] },
-  size = '41 to 206 MB',
+  size = modelSize(null),
 ): VoiceBox {
   if (state.status === 'off') {
     if (settings.voice) return { text: 'Voice is on. It loads when the game starts.', button: 'Load it now' };
@@ -147,7 +154,7 @@ export function voiceBox(
         button: 'Set up voice',
       };
     return {
-      text: `Talk to pilots with your own voice. The speech model is about ${size}, downloaded once. Your voice never leaves this device.`,
+      text: `Talk to pilots with your own voice. The speech model is ${size}, downloaded once. Your voice never leaves this device.`,
       button: 'Set up voice',
     };
   }

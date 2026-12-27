@@ -82,9 +82,8 @@ export class VoiceInput {
         return;
       }
       await this.initMic();
-      if (asr === 'whisper-tiny') this.loadWhisper('tiny');
-      else if (await hasWebGpu()) this.loadWhisper('base');
-      else this.loadWhisper(withoutGpu(), 'no-webgpu');
+      const model = await expectedModel(asr);
+      this.loadWhisper(model, asr === 'whisper-base' && model !== 'base' ? 'no-webgpu' : undefined);
     } catch (err) {
       const name = (err as Error)?.name;
       this.set({
@@ -331,6 +330,12 @@ const rms = (a: Float32Array) => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.
  */
 const withoutGpu = (): WhisperModel =>
   self.crossOriginIsolated && navigator.hardwareConcurrency >= 6 ? 'baseCpu' : 'tiny';
+
+/** The model this browser would load for a Whisper setting. */
+export async function expectedModel(asr: 'whisper-base' | 'whisper-tiny'): Promise<WhisperModel> {
+  if (asr === 'whisper-tiny') return 'tiny';
+  return (await hasWebGpu()) ? 'base' : withoutGpu();
+}
 
 async function hasWebGpu(): Promise<boolean> {
   try {

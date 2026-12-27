@@ -17,7 +17,7 @@ describe('touch wording', () => {
       'Hold Space and say it, or press Enter and type it. Then watch the aircraft.',
       'Press Enter and type it, then Enter again to send. Then watch the aircraft.',
       'Voice is ready. Hold Space to talk.',
-      'Talk to pilots with your own voice. The speech model is about 41 to 206 MB, downloaded once. Your voice never leaves this device.',
+      'Talk to pilots with your own voice. The speech model is up to 206 MB, downloaded once. Your voice never leaves this device.',
       'Drag to reorder, or focus a strip and press Alt+Up / Alt+Down',
       'Download the model on first use (41 to 206 MB, depending on the model and your browser), then works offline.',
       'Click, then press the key you want.',
@@ -55,7 +55,7 @@ describe('touch wording', () => {
         true,
       ),
     ).toBe(
-      'Talk to pilots with your own voice. The speech model is about 41 to 206 MB, downloaded once. Your voice never leaves this device.',
+      'Talk to pilots with your own voice. The speech model is up to 206 MB, downloaded once. Your voice never leaves this device.',
     );
     expect(touchText('Send it (Enter), then watch the aircraft.', true)).toBe(
       'Tap Send, then watch the aircraft.',

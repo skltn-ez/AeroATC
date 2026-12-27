@@ -10,9 +10,11 @@ import {
   continueLabel,
   continueTarget,
   howToSend,
+  modelSize,
   positionCards,
   positionsAt,
   startPosition,
+  stationAt,
   voiceBox,
   waysToPlay,
 } from '../src/ui/menuModel';
@@ -66,6 +68,14 @@ describe('positions', () => {
     expect(startPosition(EHAM, null)).toBe('radar');
     expect(startPosition(EGLL, 'tower')).toBe('radar');
     expect(startPosition(EGLL, 'ground')).toBe('radar');
+  });
+});
+
+describe('station', () => {
+  test('the name under the title follows the position', () => {
+    expect(stationAt(EHAM, 'radar')).toBe('Schiphol Approach');
+    expect(stationAt(EHAM, 'tower')).toBe('Schiphol Tower');
+    expect(stationAt(VNKT, 'ground')).toBe('Kathmandu Ground');
   });
 });
 
@@ -191,10 +201,10 @@ describe('voice', () => {
 
   test('off offers to set voice up, saying the download size', () => {
     expect(voiceBox(voice('off'), off)).toEqual({
-      text: 'Talk to pilots with your own voice. The speech model is about 41 to 206 MB, downloaded once. Your voice never leaves this device.',
+      text: 'Talk to pilots with your own voice. The speech model is up to 206 MB, downloaded once. Your voice never leaves this device.',
       button: 'Set up voice',
     });
-    expect(voiceBox(voice('off'), off, '41 MB').text).toBe(
+    expect(voiceBox(voice('off'), off, modelSize(41)).text).toBe(
       'Talk to pilots with your own voice. The speech model is about 41 MB, downloaded once. Your voice never leaves this device.',
     );
   });

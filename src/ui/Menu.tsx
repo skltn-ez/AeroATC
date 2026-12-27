@@ -2,19 +2,22 @@ import type { ComponentChild } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AIRPORTS, approachName, runwayById } from '../core';
 import type { Airport } from '../core';
-import { AIRPORT, bestKey, hasTower, saveAirport, stationPlace } from '../game/airport';
+import { AIRPORT, bestKey, saveAirport, stationPlace } from '../game/airport';
 import { GROUND_LESSON_LIST } from '../game/groundLessonList';
 import { loadDoneLessons } from '../game/groundProgress';
 import { scenariosFor, type Scenario } from '../game/scenarios';
 import { load, save, type Settings } from '../game/settings';
-import { asrFor } from '../speech/models';
+import { asrFor, WHISPER_MB } from '../speech/models';
 import type { VoiceState } from '../speech/voice';
+import { expectedModel } from '../speech/voiceInput';
 import {
   airportOffer,
   continueLabel,
   continueTarget,
+  modelSize,
   positionCards,
   startPosition,
+  stationAt,
   voiceBox,
   waysToPlay,
   type GroundStart,
@@ -94,9 +97,20 @@ export function Menu({
   };
 
   const asr = asrFor(settings, phoneDevice);
-  // which model a computer gets depends on its browser, so there the size is a range (speech/models.ts)
-  const size = asr === 'whisper-tiny' ? '41 MB' : '41 to 206 MB';
-  const voiceInfo = voiceBox(voice, { voice: settings.voice, asr }, size);
+  // which model a computer gets depends on its browser, which takes a moment to ask
+  const [modelMb, setModelMb] = useState<number | null>(null);
+  useEffect(() => {
+    if (asr === 'webspeech') return;
+    let gone = false;
+    setModelMb(null);
+    void expectedModel(asr).then((m) => {
+      if (!gone) setModelMb(WHISPER_MB[m]);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [asr]);
+  const voiceInfo = voiceBox(voice, { voice: settings.voice, asr }, modelSize(modelMb));
 
   const chooseAirport = (ap: Airport) => {
     if (ap.icao === AIRPORT.icao) return;
@@ -252,23 +266,27 @@ export function Menu({
     if (position === 'ground') {
       if (openList !== 'lessons') return null;
       return (
-        <div class="cards" id="menu-list" ref={listRef}>
-          {GROUND_LESSON_LIST.map((l) => (
-            <button type="button" class="card" key={l.id} onClick={() => onGround({ lesson: l.id })}>
-              <b>
-                {l.title}
-                {groundDone.includes(l.id) ? ' ✓' : ''}
-              </b>
-              <span>{l.about}</span>
-            </button>
-          ))}
+        <div class="menu-list" id="menu-list" ref={listRef}>
+          <h3>Lessons</h3>
+          <div class="cards">
+            {GROUND_LESSON_LIST.map((l) => (
+              <button type="button" class="card" key={l.id} onClick={() => onGround({ lesson: l.id })}>
+                <b>
+                  {l.title}
+                  {groundDone.includes(l.id) ? ' ✓' : ''}
+                </b>
+                <span>{l.about}</span>
+              </button>
+            ))}
+          </div>
         </div>
       );
     }
     const list = openList === 'lessons' ? ways.lessons : ways.pro;
     return (
-      <div class="cards" id="menu-list" ref={listRef}>
-        {list.map(scenarioCard)}
+      <div class="menu-list" id="menu-list" ref={listRef}>
+        <h3>{openList === 'lessons' ? 'Lessons' : 'Professional'}</h3>
+        <div class="cards">{list.map(scenarioCard)}</div>
       </div>
     );
   };
@@ -289,10 +307,7 @@ export function Menu({
             <h1 id="menu-title" class="menu-title">
               AeroATC
             </h1>
-            <div class="menu-sub">
-              {AIRPORT.frequencies.approach.name}
-              {hasTower(AIRPORT) ? ' & Tower' : ''}
-            </div>
+            <div class="menu-sub">{stationAt(AIRPORT, position)}</div>
           </div>
           <button
             type="button"
@@ -309,7 +324,7 @@ export function Menu({
           <section class="menu-box" aria-labelledby="menu-continue-title">
             <h2 id="menu-continue-title">Continue</h2>
             <button type="button" class="btn primary" data-autofocus onClick={startContinue}>
-              {continueLabel(target)} →
+              {`${continueLabel(target)}\u00a0→`}
             </button>
             <span class="menu-continue-blurb" title={targetBlurb}>
               {targetBlurb}
@@ -351,7 +366,7 @@ export function Menu({
                 onClick={() => chooseAirport(ap)}
               >
                 <b>{ap.name}</b>
-                <span class="mono">{ap.icao}</span>
+                <span class="mono menu-code">{ap.icao}</span>
                 <span>{airportOffer(ap)}</span>
               </button>
             ))}
@@ -370,7 +385,7 @@ export function Menu({
                 onClick={() => choosePosition(card)}
               >
                 <b>{cardInfo[card.id].label}</b>
-                <span>{cardInfo[card.id].hint}</span>
+                <span class="menu-hint">{cardInfo[card.id].hint}</span>
                 {!card.here && card.at && <span>At {stationPlace(card.at)}</span>}
               </button>
             ))}
