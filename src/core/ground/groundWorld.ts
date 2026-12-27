@@ -9,7 +9,7 @@ import { M_PER_NM, type P2 } from './graph';
 import { GroundSim, type GroundDrive } from './groundSim';
 import { GroundTraffic, type PlannedDeparture } from './groundTraffic';
 import type { GroundMap } from './map';
-import { alongRunway, exitPath, lineUpPath, pushbackPath, runwayExits } from './runwayPaths';
+import { alongRunway, exitPath, exitPaths, lineUpPath, pushbackPath, runwayExits } from './runwayPaths';
 import { routeLength, taxiRoute } from './taxiRoute';
 import type {
   GroundAircraft,
@@ -44,6 +44,8 @@ const GROUND_SIZE_LEN = 38;
 const OUT_OF_PLAY = new Set(['Q', 'R', 'J']);
 /** Types that fly the approach slow and stop early. */
 const TURBOPROPS = new Set(['AT72', 'DH8D', 'DH8C', 'DHC6', 'PC12', 'D228', 'SW4']);
+/** Domestic arrivals leave the runway here if they can (the owner's choice, 2026-12-27). */
+const DOMESTIC_EXIT = 'B';
 
 const dist = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
 const sub = (a: P2, b: P2): P2 => ({ x: a.x - b.x, z: a.z - b.z });
@@ -388,28 +390,40 @@ export class GroundWorld implements GroundSimApi {
   /** Rollout path, exit choice, hold-line distance and speed for one arrival. */
   private landingPlan(type: string, stand: string): LandingPlan | null {
     const kt = TURBOPROPS.has(type) ? 105 : 135;
+    const exits = this.exitsFor(kt);
+    if (this.map.stands.find((s) => s.id === stand)?.area === 'Domestic') {
+      // Only here is every branch of the exit tried: B's northern one leads straight onto H.
+      const exit = exits.find((e) => e.id === DOMESTIC_EXIT);
+      for (const ep of exit ? exitPaths(this.map, this.rwy, exit.id) : []) {
+        const plan = this.planAlong(ep, exit!, kt, stand);
+        if (this.reaches(plan, stand)) return plan;
+      }
+    }
     let first: LandingPlan | null = null;
-    for (const exit of this.exitsFor(kt)) {
-      const plan = this.planVia(exit, kt, stand);
-      if (!plan) continue;
+    for (const exit of exits) {
+      const ep = exitPath(this.map, this.rwy, exit.id);
+      if (!ep) continue;
+      const plan = this.planAlong(ep, exit, kt, stand);
       first ??= plan;
       // From some exits a stand lies behind the aircraft: then it rolls on to the next one.
-      const end = plan.path[plan.path.length - 1]!;
-      const before = plan.path[plan.path.length - 2]!;
-      const way = taxiRoute(
-        this.map,
-        { pos: end, headingDeg: headingOf(sub(end, before)) },
-        { to: { kind: 'stand', id: stand }, via: [] },
-        this.airport.runways,
-      );
-      if (way.ok) return plan;
+      if (this.reaches(plan, stand)) return plan;
     }
     return first;
   }
 
-  private planVia(exit: { id: string; along: number }, kt: number, stand: string): LandingPlan | null {
-    const ep = exitPath(this.map, this.rwy, exit.id);
-    if (!ep) return null;
+  /** Whether there is a way to the stand from where the landing ends. */
+  private reaches(plan: LandingPlan, stand: string): boolean {
+    const end = plan.path[plan.path.length - 1]!;
+    const before = plan.path[plan.path.length - 2]!;
+    return taxiRoute(
+      this.map,
+      { pos: end, headingDeg: headingOf(sub(end, before)) },
+      { to: { kind: 'stand', id: stand }, via: [] },
+      this.airport.runways,
+    ).ok;
+  }
+
+  private planAlong(ep: P2[], exit: { id: string; along: number }, kt: number, stand: string): LandingPlan {
     let turnIdx = 0;
     for (let i = 0; i < ep.length; i++) {
       if (Math.abs(alongRunway(this.rwy, ep[i]!).across) < 3) turnIdx = i;
@@ -453,7 +467,8 @@ export class GroundWorld implements GroundSimApi {
     if (r.ok) {
       const next = r.names.find((n) => n !== exitRef && !OUT_OF_PLAY.has(n));
       if (next) {
-        const segs = this.taxiwaySegments(next);
+        // F counts as well: B's northern branch joins H, but runs close to F before that.
+        const segs = [...this.taxiwaySegments(next), ...(next === 'F' ? [] : this.taxiwaySegments('F'))];
         if (segs.length) {
           const stop = this.pointGapBefore(r.points, segs);
           if (stop !== null) {

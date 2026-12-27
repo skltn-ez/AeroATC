@@ -556,9 +556,33 @@ export function lineUpPath(map: GroundMap, runway: Runway, holdId: string): P2[]
   return done ? normalise(done.path) : null;
 }
 
-export function exitPath(map: GroundMap, runway: Runway, exitId: string): P2[] | null {
+function buildExitPath(
+  map: GroundMap,
+  runway: Runway,
+  opt: ConnectorOption & { depart: P2; turn: number },
+): P2[] | null {
+  const f = frame(runway);
+  const t = f.along;
+  const runNode = opt.run[opt.run.length - 1]!;
+  const rr = alongRunway(runway, map.graph.nodes[runNode]!);
+  const node = map.graph.nodes[runNode]!;
+  let pts: P2[];
+  if (Math.abs(rr.across) < 3) {
+    pts = [add(node, mul(t, -60)), node];
+    for (const n of opt.run.slice(0, -1).reverse()) pushUnique(pts, map.graph.nodes[n]!);
+  } else {
+    const join = add(f.thr, mul(f.along, rr.along));
+    pts = [add(join, mul(t, -60)), join];
+    for (const n of opt.run.slice(0, -1).reverse()) pushUnique(pts, map.graph.nodes[n]!);
+  }
+  pushUnique(pts, opt.point);
+  return normalise(pts);
+}
+
+/** Every valid exit branch over a runway hold, best first. `exitPath()` returns the first. */
+export function exitPaths(map: GroundMap, runway: Runway, exitId: string): P2[][] {
   const hold = map.holds.find((h) => h.id === exitId);
-  if (!hold || hold.kind !== 'runway') return null;
+  if (!hold || hold.kind !== 'runway') return [];
   const f = frame(runway);
   const t = f.along;
 
@@ -570,23 +594,26 @@ export function exitPath(map: GroundMap, runway: Runway, exitId: string): P2[] |
     })
     .filter((o) => o.turn <= (38 * Math.PI) / 180)
     .sort((a, b) => a.turn - b.turn || a.cost - b.cost);
-  const best = opts[0];
-  if (!best) return null;
 
-  const runNode = best.run[best.run.length - 1]!;
-  const rr = alongRunway(runway, map.graph.nodes[runNode]!);
-  const node = map.graph.nodes[runNode]!;
-  let pts: P2[];
-  if (Math.abs(rr.across) < 3) {
-    pts = [add(node, mul(t, -60)), node];
-    for (const n of best.run.slice(0, -1).reverse()) pushUnique(pts, map.graph.nodes[n]!);
-  } else {
-    const join = add(f.thr, mul(f.along, rr.along));
-    pts = [add(join, mul(t, -60)), join];
-    for (const n of best.run.slice(0, -1).reverse()) pushUnique(pts, map.graph.nodes[n]!);
+  const out: P2[][] = [];
+  const seen = new Set<string>();
+  for (const opt of opts) {
+    const path = buildExitPath(map, runway, opt);
+    if (!path || path.length < 2) continue;
+    // Dedupe: same branch can appear via different connector options; the end point and
+    // the direction just after the hold line identify it.
+    const end = path[path.length - 1]!;
+    const after = path[path.length - 2]!;
+    const key = `${end.x.toFixed(1)},${end.z.toFixed(1)}|${after.x.toFixed(1)},${after.z.toFixed(1)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(path);
   }
-  pushUnique(pts, best.point);
-  return normalise(pts);
+  return out;
+}
+
+export function exitPath(map: GroundMap, runway: Runway, exitId: string): P2[] | null {
+  return exitPaths(map, runway, exitId)[0] ?? null;
 }
 
 /** Runway holds in play, with the along position where the landing exit leaves the centreline. */
