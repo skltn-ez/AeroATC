@@ -194,11 +194,11 @@ export function ScopeView({
                 `${AIRPORT.separationNm ?? 3} NM separation ring around the selected aircraft (key H)`,
               )}
             >
-              Halo
-              {!touch && (
+              {touch ? (
+                'Halo'
+              ) : (
                 <>
-                  {' '}
-                  <kbd>H</kbd>
+                  Halo <kbd>H</kbd>
                 </>
               )}
             </button>
@@ -211,11 +211,11 @@ export function ScopeView({
                 'Compass rose around the selected aircraft, or the airport, and headings in the data blocks (key C)',
               )}
             >
-              Headings
-              {!touch && (
+              {touch ? (
+                'Headings'
+              ) : (
                 <>
-                  {' '}
-                  <kbd>C</kbd>
+                  Headings <kbd>C</kbd>
                 </>
               )}
             </button>
