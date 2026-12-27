@@ -26,6 +26,7 @@ import {
   levelChoices,
   nudge,
   speedChoices,
+  withQnh,
 } from '../src/ui/commandDock';
 
 beforeEach(() => vi.useFakeTimers());
@@ -332,6 +333,17 @@ describe('canvas and text helpers', () => {
     expect(addToDraft([{ type: 'resumeSpeed' }], { type: 'speed', speed: 200 })).toEqual([
       { type: 'speed', speed: 200 },
     ]);
+  });
+
+  test('a draft left open takes the new QNH, and only on a level that says one', () => {
+    const d: Command[] = [
+      { type: 'heading', heading: 210, turn: 'left' },
+      { type: 'altitude', altitude: 3000, fl: false, qnh: 1013 },
+    ];
+    expect(withQnh(d, 1015)[1]).toEqual({ type: 'altitude', altitude: 3000, fl: false, qnh: 1015 });
+    expect(withQnh(d, 1015)[0]).toEqual(d[0]);
+    const fl: Command[] = [{ type: 'altitude', altitude: 7000, fl: true }];
+    expect(withQnh(fl, 1015)).toEqual(fl);
   });
 
   test('escapeStep: row, then draft, then deselect', () => {

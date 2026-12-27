@@ -329,6 +329,7 @@ export function GroundGame(p: {
         inputRef={inputRef}
         onPttDown={pttDown}
         onPttUp={pttUp}
+        pttKey={settings.pttKey}
         onEnableVoice={onEnableVoice}
         onSettings={onSettings}
         onEnd={handleEnd}

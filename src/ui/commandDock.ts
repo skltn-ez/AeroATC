@@ -172,6 +172,10 @@ export function headingCommand(
   return { type: 'heading', heading: h, turn: direction };
 }
 
+/** The draft with the QNH of now: it may have changed since the level was picked. */
+export const withQnh = (draft: Command[], qnh: number): Command[] =>
+  draft.map((c) => (c.type === 'altitude' && c.qnh !== undefined ? { ...c, qnh } : c));
+
 /** Move a heading by degrees, wrapped to 1–360. Steps of 10 and 30 land on whole tens: 215 + 10 is 220. */
 export const nudge = (heading: number, by: number): number => {
   const to = heading + by;

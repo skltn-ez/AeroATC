@@ -20,6 +20,7 @@ import {
   type DockButton,
   type DockButtonId,
   type DockRow,
+  withQnh,
 } from './commandDock';
 import { isTouch } from './phone';
 import { touchText } from './touchText';
@@ -55,7 +56,8 @@ export function CommandDock({
   const ac = selected && selected.comms === session.mine ? selected : undefined;
   const away = selected && selected.comms !== session.mine ? selected : undefined;
   const [row, setRow] = useState<DockRow | null>(null);
-  const [draft, setDraft] = useState<Command[]>([]);
+  const [picked, setDraft] = useState<Command[]>([]);
+  const draft = withQnh(picked, session.sim.qnh);
   const [heading, setHeading] = useState(360);
   const openerRefs = useRef<Partial<Record<DockButtonId, HTMLButtonElement | null>>>({});
   const buttonsRef = useRef<(HTMLButtonElement | null)[]>([]);

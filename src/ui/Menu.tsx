@@ -27,6 +27,7 @@ import {
 } from './menuModel';
 import { MenuCredits, useDialog } from './overlays';
 import { isPhoneDevice, usePhone } from './phone';
+import { pttText } from './pttText';
 import { touchText } from './touchText';
 import { nextTheme, themeName, type ThemeChoice } from './themes';
 
@@ -348,7 +349,7 @@ export function Menu({
           <section class="menu-box" aria-labelledby="menu-voice-title">
             <h2 id="menu-voice-title">Voice</h2>
             <p class="menu-voice-text" role="status">
-              {touchText(voiceInfo.text)}
+              {pttText(touchText(voiceInfo.text), settings.pttKey)}
             </p>
             {voiceInfo.progress !== undefined && (
               <div class="menu-voice-progress">

@@ -10,6 +10,7 @@ import type { VoiceState } from '../speech/voice';
 import { sounds } from '../sound/sounds';
 import { answerBadge, arrivalOrder, moveStrip, showConfidence } from './attention';
 import { hhmmss } from './hooks';
+import { pttText } from './pttText';
 import { touchText } from './touchText';
 import { isTouch, usePhone } from './phone';
 import { MicIcon } from './phoneParts';
@@ -177,6 +178,8 @@ export function Strips({
 }) {
   // Manual order (drag or Alt+arrows); aircraft the player has not placed follow in ETA order.
   const [order, setOrder] = useState<number[]>([]);
+  // a new session counts its aircraft from 1 again, so the old order would land on the wrong ones
+  useEffect(() => setOrder([]), [session]);
   const dragId = useRef<number | null>(null);
   const all = session.sim.aircraft;
   // Tower keeps a landed arrival's strip until it has vacated
@@ -621,13 +624,16 @@ export function PttBar({
         </span>
       )}
       <span>
-        {touchText(
-          voice.message ??
-            (voice.status === 'off'
-              ? 'click the mic to enable voice · press Enter to type'
-              : voice.status === 'ready'
-                ? 'hold Space to talk · press Enter to type'
-                : ''),
+        {pttText(
+          touchText(
+            voice.message ??
+              (voice.status === 'off'
+                ? 'click the mic to enable voice · press Enter to type'
+                : voice.status === 'ready'
+                  ? 'hold Space to talk · press Enter to type'
+                  : ''),
+          ),
+          session.settings.pttKey,
         )}
       </span>
     </>
@@ -681,7 +687,10 @@ export function PttBar({
     <button
       type="button"
       class={phone ? `${micClass} phone-mic` : micClass}
-      aria-label={touchText(voice.status === 'off' ? 'Enable voice input' : 'Push to talk (hold Space)')}
+      aria-label={pttText(
+        touchText(voice.status === 'off' ? 'Enable voice input' : 'Push to talk (hold Space)'),
+        session.settings.pttKey,
+      )}
       aria-pressed={voice.status === 'recording'}
       onPointerDown={(e) => {
         if (voice.status === 'off' || voice.status === 'error') return onEnableVoice();

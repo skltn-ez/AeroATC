@@ -9,6 +9,7 @@ import { RULE_TEXT, canonicalTransmission } from '../phraseology/phrases';
 import { asrFor } from '../speech/models';
 import { SILENT_RMS, webGpuHint, type VoiceState } from '../speech/voice';
 import { howToSend } from './menuModel';
+import { pttText } from './pttText';
 import { touchText } from './touchText';
 import { isPhoneDevice, usePhone } from './phone';
 import { PALETTES, THEMES, type ThemeChoice, type ThemeId } from './themes';
@@ -805,8 +806,8 @@ export function TutorialCard({
         </>
       )}
       <div class="dim" style="font-size:12.5px">
-        {touchText(step.say ? `${howToSend(voice.status)} ` : '')}The next step appears by itself once it's
-        done.
+        {pttText(touchText(step.say ? `${howToSend(voice.status)} ` : ''), session.settings.pttKey)}The next
+        step appears by itself once it's done.
       </div>
     </div>
   );

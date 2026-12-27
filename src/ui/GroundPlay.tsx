@@ -54,6 +54,7 @@ import {
 import './groundplay.css';
 import { RouteHelp } from './RouteHelp';
 import { routeState, type RouteState } from './groundBuild';
+import { pttText } from './pttText';
 import { frameBoth, inView, type Insets } from '../render/groundview';
 import { measureInsets, useMapFrame } from './useMapFrame';
 
@@ -261,6 +262,8 @@ export function GroundPlay(p: {
   inputRef: { current: HTMLInputElement | null };
   onPttDown: () => void;
   onPttUp: () => void;
+  /** The push-to-talk key's code, for the hints. */
+  pttKey: string;
   onEnableVoice: () => void;
   onSettings: () => void;
   onEnd: () => void;
@@ -608,6 +611,8 @@ export function GroundPlay(p: {
   useEffect(() => {
     if (!routeDraft && !pickingGiveWayFor) return;
     const onKey = (e: KeyboardEvent) => {
+      // a dialog on top (Settings) has its own keys
+      if (e.target instanceof Element && e.target.closest('.overlay')) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         setRouteDraft(null);
@@ -1334,13 +1339,16 @@ export function GroundPlay(p: {
               </span>
             )}
             <span>
-              {touchText(
-                voice.message ??
-                  (voice.status === 'off'
-                    ? 'voice is off · type an instruction below'
-                    : voice.status === 'ready'
-                      ? 'hold Space to talk · type below'
-                      : ''),
+              {pttText(
+                touchText(
+                  voice.message ??
+                    (voice.status === 'off'
+                      ? 'voice is off · type an instruction below'
+                      : voice.status === 'ready'
+                        ? 'hold Space to talk · type below'
+                        : ''),
+                ),
+                p.pttKey,
               )}
             </span>
             {session.heard && <span class="chip cs">{session.heard}</span>}
