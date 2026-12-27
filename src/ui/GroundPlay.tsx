@@ -295,6 +295,7 @@ export function GroundPlay(p: {
   const sizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const logRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<{ list: string[]; i: number; draft: string }>({ list: [], i: -1, draft: '' });
+  const shownRef = useRef<readonly Readonly<GroundAircraft>[]>(session.sim.aircraft);
 
   const [frameTick, bumpFrame] = useState(0);
   const [, bumpWait] = useState(0);
@@ -462,6 +463,8 @@ export function GroundPlay(p: {
       const dtS = prev === null ? 0 : Math.min(0.25, Math.max(0, (now - prev) / 1000));
       prev = now;
       session.frame(now);
+      const shown = session.shownAircraft();
+      shownRef.current = shown;
       const frame = frameRef.current;
       const canvas = trafficCanvasRef.current;
       if (frame) {
@@ -470,7 +473,7 @@ export function GroundPlay(p: {
           trafficViewRef.current.draw({
             ap: AP,
             frame,
-            aircraft: session.sim.aircraft,
+            aircraft: shown,
             selected: session.selected,
             heard: session.heard,
             draft: draftPreviewRef.current.points,
@@ -616,8 +619,8 @@ export function GroundPlay(p: {
     }
 
     const hit =
-      pickAircraft(AP, frame, session.sim.aircraft, px, py) ??
-      pickAircraft(AP, frame, session.sim.aircraft, px, py, trafficViewRef.current?.labels);
+      pickAircraft(AP, frame, shownRef.current, px, py) ??
+      pickAircraft(AP, frame, shownRef.current, px, py, trafficViewRef.current?.labels);
     if (pickingGiveWayFor) {
       if (hit && hit !== pickingGiveWayFor) {
         session.send(pickingGiveWayFor, [{ type: 'giveWay', to: hit }]);

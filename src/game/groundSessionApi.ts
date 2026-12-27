@@ -1,5 +1,5 @@
 /** Ground control: what the screen may use of a running game (GroundSession). */
-import type { GroundCommand, GroundEvent, GroundSimApi } from '../core/ground/types';
+import type { GroundAircraft, GroundCommand, GroundEvent, GroundSimApi } from '../core/ground/types';
 import type { Issue } from '../phraseology/parser';
 import type { Frequency } from '../radio/frequency';
 
@@ -71,6 +71,8 @@ export interface GroundSessionApi {
   listen(fn: (e: GroundEvent) => void): () => void;
   /** Move time on to an animation frame's timestamp. */
   frame(now: number): void;
+  /** Aircraft positions interpolated for the current frame. */
+  shownAircraft(): readonly Readonly<GroundAircraft>[];
   select(callsign: string | null): void;
   setPaused(p: boolean): void;
   setSpeed(s: number): void;

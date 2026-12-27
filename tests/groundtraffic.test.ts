@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { GROUND_MAPS, VNKT } from '../src/core';
 import type { GroundAircraft } from '../src/core/ground/types';
 import { fitFrame, fromPx, toPx, zoomFrame } from '../src/render/groundmap';
@@ -318,5 +318,147 @@ describe('edgeMarker', () => {
     expect(m!.y).toBeGreaterThanOrEqual(inset);
     expect(m!.y).toBeLessThanOrEqual(h - inset);
     expect(m!.angle).toBeCloseTo(Math.atan2(-400 - 300, 1200 - 400), 5);
+  });
+});
+
+describe('GroundTrafficView label follow', () => {
+  function makeTrafficHarness() {
+    vi.stubGlobal('window', { devicePixelRatio: 1 });
+    vi.stubGlobal(
+      'Path2D',
+      class {
+        moveTo() {}
+        lineTo() {}
+        closePath() {}
+      },
+    );
+    const rings: { x: number; y: number; r: number }[] = [];
+    const ctx = {
+      setTransform() {},
+      clearRect() {},
+      save() {},
+      restore() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      stroke() {},
+      fill() {},
+      arcTo() {},
+      arc: (x: number, y: number, r: number) => void rings.push({ x, y, r }),
+      closePath() {},
+      fillText() {},
+      measureText: (s: string) => ({ width: s.length * 7 }),
+      font: '',
+      strokeStyle: '',
+      fillStyle: '',
+      lineWidth: 1,
+      lineCap: '',
+      lineJoin: '',
+      textAlign: '',
+      textBaseline: '',
+      globalAlpha: 1,
+      setLineDash() {},
+      translate() {},
+      rotate() {},
+      scale() {},
+      fillRect() {},
+    };
+    const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
+    const view = new GroundTrafficView(canvas);
+    const frame = fitFrame(ap, map, 1200, 700);
+    const scene = (ac: GroundAircraft): TrafficScene => ({
+      ap,
+      frame,
+      aircraft: [ac],
+      selected: null,
+      draft: null,
+      draftOk: true,
+      time: 0,
+    });
+    return { view, frame, scene, rings };
+  }
+
+  test('label moves by the same amount as the aircraft', () => {
+    const { view, frame, scene } = makeTrafficHarness();
+    try {
+      const base = makeAc({ callsign: 'BHA205', pos: { x: 0, z: 0 }, phase: 'taxi' });
+
+      view.draw(scene(base));
+      const first = view.labels.get('BHA205')!;
+      expect(first).toBeDefined();
+
+      const moved = makeAc({ callsign: 'BHA205', pos: { x: 20, z: 0 }, phase: 'taxi' });
+      view.draw(scene(moved));
+      const second = view.labels.get('BHA205')!;
+      expect(second).toBeDefined();
+
+      const a1 = toPx(ap, frame, base.pos);
+      const a2 = toPx(ap, frame, moved.pos);
+      const dxAc = a2.x - a1.x;
+      const dyAc = a2.y - a1.y;
+      expect(Math.abs(second.x - first.x - dxAc)).toBeLessThanOrEqual(1);
+      expect(Math.abs(second.y - first.y - dyAc)).toBeLessThanOrEqual(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('the ring around the called aircraft travels with it', () => {
+    const { view, frame, scene, rings } = makeTrafficHarness();
+    try {
+      const centres = [0, 5, 10].map((x) => {
+        const ac = makeAc({ callsign: 'BHA205', pos: { x, z: 0 }, phase: 'taxi' });
+        rings.length = 0;
+        view.draw({ ...scene(ac), heard: 'BHA205' });
+        expect(rings).toHaveLength(1);
+        const nose = toPx(ap, frame, ac.pos);
+        return { dx: rings[0]!.x - nose.x, dy: rings[0]!.y - nose.y };
+      });
+      for (const c of centres) {
+        expect(c.dx).toBeCloseTo(centres[0]!.dx, 5);
+        expect(c.dy).toBeCloseTo(centres[0]!.dy, 5);
+      }
+      rings.length = 0;
+      view.draw(scene(makeAc({ callsign: 'BHA205', pos: { x: 10, z: 0 }, phase: 'taxi' })));
+      expect(rings).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('label is re-placed away from nose after entering the canvas', () => {
+    const { view, frame, scene } = makeTrafficHarness();
+    try {
+      // Move from 100 px left of the canvas to its middle in small steps.
+      const startPx = { x: -100, y: frame.h / 2 };
+      const endPx = { x: frame.w / 2, y: frame.h / 2 };
+      const steps = 40;
+      let checks = 0;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const px = startPx.x + (endPx.x - startPx.x) * t;
+        const py = startPx.y + (endPx.y - startPx.y) * t;
+        const pos = fromPx(ap, frame, px, py);
+        view.draw(scene(makeAc({ callsign: 'BHA205', pos, phase: 'taxi' })));
+
+        const nose = toPx(ap, frame, pos);
+        // Once the nose is 60 px or more inside, the label must not sit on it.
+        if (nose.x >= 60 && nose.x <= frame.w - 60 && nose.y >= 60 && nose.y <= frame.h - 60) {
+          const box = view.labels.get('BHA205')!;
+          expect(box).toBeDefined();
+          const nx = Math.max(box.x, Math.min(box.x + box.w, nose.x));
+          const ny = Math.max(box.y, Math.min(box.y + box.h, nose.y));
+          const dist = Math.hypot(nose.x - nx, nose.y - ny);
+          // 8 px gap, allow 1 px for rounding.
+          expect(dist).toBeGreaterThanOrEqual(7);
+          // nor hang far from it, as when it was waiting at the edge
+          expect(dist).toBeLessThanOrEqual(20);
+          checks++;
+        }
+      }
+      expect(checks).toBeGreaterThan(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
