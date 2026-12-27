@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AIRPORTS, GROUND_MAPS } from '../core';
 import { GroundWorld } from '../core/ground/groundWorld';
 import { GroundSession } from '../game/groundSession';
+import type { GroundLesson } from '../game/groundLessons';
 import type { Settings } from '../game/settings';
 import { GROUND_RULE_TEXT } from '../phraseology/ground';
 import { RULE_TEXT } from '../phraseology/phrases';
@@ -132,38 +133,84 @@ export function GroundGame(p: {
   settings: Settings;
   voice: VoiceInput;
   tts: Tts;
+  lesson?: GroundLesson;
   onSettings: () => void;
   onEnableVoice: () => void;
   onQuit: () => void;
   onAgain: () => void;
+  onLessonDone?: (id: string) => void;
+  onNextLesson?: () => void;
 }) {
-  const { mode, settings, voice, tts, onSettings, onEnableVoice, onQuit, onAgain } = p;
+  const {
+    mode,
+    settings,
+    voice,
+    tts,
+    lesson,
+    onSettings,
+    onEnableVoice,
+    onQuit,
+    onAgain,
+    onLessonDone,
+    onNextLesson,
+  } = p;
   const [draft, setDraft] = useState('');
   const [, bump] = useState(0);
+  const [lessonStep, setLessonStep] = useState(0);
+  const [lessonFinished, setLessonFinished] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
   const session = useMemo(() => {
-    const world = new GroundWorld(MAP, AP, {
-      seed: Date.now(),
-      arrivalsPerHour: mode === 'beginner' ? 4 : 9,
-      departuresPerHour: mode === 'beginner' ? 4 : 9,
-      landing: '02',
-    });
+    const world = lesson
+      ? new GroundWorld(MAP, AP, {
+          seed: 1,
+          arrivalsPerHour: 0,
+          departuresPerHour: 0,
+          startParked: 0,
+          landing: '02',
+        })
+      : new GroundWorld(MAP, AP, {
+          seed: Date.now(),
+          arrivalsPerHour: mode === 'beginner' ? 4 : 9,
+          departuresPerHour: mode === 'beginner' ? 4 : 9,
+          landing: '02',
+        });
+    lesson?.setup(world);
     const s = new GroundSession({
-      mode,
+      mode: lesson ? 'beginner' : mode,
       world,
       map: MAP,
       airport: AP,
       readbackErrorRate: settingsRef.current.readbackErrorRate,
       seed: Date.now(),
-      ...(mode === 'pro' ? { durationMin: 45 } : {}),
+      ...(!lesson && mode === 'pro' ? { durationMin: 45 } : {}),
     });
     s.radio.speak = tts.speak;
     s.radio.prepare = tts.prepare;
     return s;
-  }, [mode, tts]);
+  }, [lesson, mode, tts]);
+
+  // Advance the lesson through steps whose condition just became true.
+  useEffect(() => {
+    if (!lesson || lessonFinished) return;
+    let i = lessonStep;
+    while (i < lesson.steps.length && lesson.steps[i]!.done(session)) i++;
+    if (i >= lesson.steps.length) {
+      setLessonFinished(true);
+      onLessonDone?.(lesson.id);
+    } else if (i !== lessonStep) {
+      setLessonStep(i);
+    }
+  }, [session, session.version, lesson, lessonStep, lessonFinished, onLessonDone]);
+
+  // Select the aircraft a lesson step is about, so its actions are visible.
+  useEffect(() => {
+    if (!lesson || lessonFinished) return;
+    const cs = lesson.steps[lessonStep]?.callsign;
+    if (cs) session.select(cs);
+  }, [session, lesson, lessonStep, lessonFinished]);
 
   const groundSounds = useMemo(() => new GroundSounds(), []);
 
@@ -259,7 +306,7 @@ export function GroundGame(p: {
 
   const handleEnd = () => {
     if (voice.state.status === 'recording') void voice.stop();
-    if (session.mode === 'beginner' && isGroundSessionEmpty(session)) {
+    if (lesson || (session.mode === 'beginner' && isGroundSessionEmpty(session))) {
       onQuit();
     } else {
       session.finish();
@@ -280,8 +327,13 @@ export function GroundGame(p: {
         onSettings={onSettings}
         onEnd={handleEnd}
         onFrame={handleFrame}
+        lesson={lesson}
+        lessonStep={lessonStep}
+        lessonFinished={lessonFinished}
+        onLessonSay={(say) => session.transmit(say, 'typed')}
+        onNextLesson={onNextLesson}
       />
-      {session.finished && <GroundDebrief session={session} onAgain={onAgain} onQuit={onQuit} />}
+      {session.finished && !lesson && <GroundDebrief session={session} onAgain={onAgain} onQuit={onQuit} />}
     </>
   );
 }

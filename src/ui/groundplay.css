@@ -433,3 +433,56 @@
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+
+/* Lesson card over the map */
+.gp-lesson-card {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  width: min(380px, calc(100% - 32px));
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(13, 20, 34, 0.94);
+  border: 1px solid var(--blue-line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  line-height: 1.45;
+  z-index: 2;
+}
+
+.gp-lesson-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text2);
+}
+
+.gp-lesson-title {
+  margin: 0;
+  font-size: 14px;
+}
+
+.gp-lesson-text {
+  margin: 0;
+}
+
+.gp-lesson-say {
+  font-family: var(--mono);
+  color: var(--blue-text);
+  background: var(--blue-bg);
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.gp-lesson-card > .btn {
+  align-self: flex-start;
+}
+
+.gp-lesson-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

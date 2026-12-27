@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AIRPORTS, GROUND_MAPS, type GroundMap } from '../core';
 import { STAND_SIZES } from '../core/ground/map';
+import { GROUND_LESSONS, type GroundLesson } from '../game/groundLessons';
 import type { Settings } from '../game/settings';
 import {
   GroundMapView,
@@ -48,7 +49,28 @@ function formatDate(iso: string): string {
   return `${d} ${months[m - 1]} ${y}`;
 }
 
-/** The map viewer, or the game once a mode is chosen. */
+const LESSON_KEY = 'vectors.groundLessons';
+
+function loadDoneLessons(): string[] {
+  try {
+    const raw = localStorage.getItem(LESSON_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDoneLessons(ids: string[]) {
+  try {
+    localStorage.setItem(LESSON_KEY, JSON.stringify(ids));
+  } catch {
+    /* storage unavailable: lesson progress is not kept */
+  }
+}
+
+/** The map viewer, or the game once a mode or lesson is chosen. */
 export function GroundMapPage(p: {
   settings: Settings;
   voice: VoiceInput;
@@ -58,24 +80,81 @@ export function GroundMapPage(p: {
   onClose: () => void;
 }) {
   const [playing, setPlaying] = useState<'beginner' | 'pro' | null>(null);
+  const [lesson, setLesson] = useState<GroundLesson | null>(null);
   const [gameKey, setGameKey] = useState(0);
-  if (!playing) return <MapViewer onPlay={setPlaying} onClose={p.onClose} />;
+  const [doneLessons, setDoneLessons] = useState<string[]>(() => loadDoneLessons());
+
+  const finishLesson = (id: string) => {
+    setDoneLessons((cur) => {
+      if (cur.includes(id)) return cur;
+      const next = [...cur, id];
+      saveDoneLessons(next);
+      return next;
+    });
+  };
+
+  if (!playing && !lesson) {
+    return (
+      <MapViewer
+        onPlay={(mode) => {
+          setLesson(null);
+          setPlaying(mode);
+          setGameKey((k) => k + 1);
+        }}
+        onLesson={(l) => {
+          setPlaying('beginner');
+          setLesson(l);
+          setGameKey((k) => k + 1);
+        }}
+        doneLessons={doneLessons}
+        onClose={p.onClose}
+      />
+    );
+  }
+
+  const nextLesson = lesson
+    ? (GROUND_LESSONS[GROUND_LESSONS.findIndex((l) => l.id === lesson.id) + 1] ?? null)
+    : null;
+
   return (
     <GroundGame
       key={gameKey}
-      mode={playing}
+      mode={lesson ? 'beginner' : playing!}
+      lesson={lesson ?? undefined}
       settings={p.settings}
       voice={p.voice}
       tts={p.tts}
       onSettings={p.onSettings}
       onEnableVoice={p.onEnableVoice}
-      onQuit={() => setPlaying(null)}
+      onLessonDone={finishLesson}
+      onNextLesson={
+        nextLesson
+          ? () => {
+              setLesson(nextLesson);
+              setGameKey((k) => k + 1);
+            }
+          : undefined
+      }
+      onQuit={() => {
+        setLesson(null);
+        setPlaying(null);
+      }}
       onAgain={() => setGameKey((k) => k + 1)}
     />
   );
 }
 
-function MapViewer({ onPlay, onClose }: { onPlay: (mode: 'beginner' | 'pro') => void; onClose: () => void }) {
+function MapViewer({
+  onPlay,
+  onLesson,
+  doneLessons,
+  onClose,
+}: {
+  onPlay: (mode: 'beginner' | 'pro') => void;
+  onLesson: (lesson: GroundLesson) => void;
+  doneLessons: readonly string[];
+  onClose: () => void;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<GroundMapView | null>(null);
   const frameRef = useRef<MapFrame | null>(null);
@@ -411,6 +490,28 @@ function MapViewer({ onPlay, onClose }: { onPlay: (mode: 'beginner' | 'pro') => 
                 <strong>Professional</strong>
                 <span>Busier traffic, 45 minutes, no hints.</span>
               </button>
+            </div>
+
+            <h2>Learn</h2>
+            <div class="ground-mode-cards">
+              {GROUND_LESSONS.map((l) => {
+                const done = doneLessons.includes(l.id);
+                return (
+                  <button
+                    type="button"
+                    key={l.id}
+                    class="ground-mode-btn"
+                    aria-label={`${l.title}${done ? ', finished' : ''}. ${l.about}`}
+                    onClick={() => onLesson(l)}
+                  >
+                    <strong>
+                      {l.title}
+                      {done ? ' ✓' : ''}
+                    </strong>
+                    <span>{l.about}</span>
+                  </button>
+                );
+              })}
             </div>
           </section>
 

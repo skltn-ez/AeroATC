@@ -3,6 +3,7 @@ import { AIRPORTS, GROUND_MAPS, type GroundMap } from '../core';
 import { nearestNode, routeNodes, type P2 } from '../core/ground/graph';
 import { taxiRoute } from '../core/ground/taxiRoute';
 import type { GroundAircraft, GroundCommand } from '../core/ground/types';
+import type { GroundLesson } from '../game/groundLessons';
 import type { GroundLogEntry, GroundSessionApi } from '../game/groundSessionApi';
 import { GROUND_RULE_TEXT } from '../phraseology/ground';
 import { RULE_TEXT } from '../phraseology/phrases';
@@ -269,6 +270,11 @@ export function GroundPlay(p: {
   onSettings: () => void;
   onEnd: () => void;
   onFrame?: (frame: MapFrame, dtS: number) => void;
+  lesson?: GroundLesson;
+  lessonStep?: number;
+  lessonFinished?: boolean;
+  onLessonSay?: (text: string) => void;
+  onNextLesson?: () => void;
 }) {
   const {
     session,
@@ -282,6 +288,11 @@ export function GroundPlay(p: {
     onSettings,
     onEnd,
     onFrame,
+    lesson,
+    lessonStep = 0,
+    lessonFinished = false,
+    onLessonSay,
+    onNextLesson,
   } = p;
   useGroundSession(session);
 
@@ -322,7 +333,7 @@ export function GroundPlay(p: {
     (session.version !== adviceRef.current.version && now - adviceRef.current.at >= 500)
   ) {
     const m = new Map<string, GroundCommand | null>();
-    if (session.mode === 'beginner') {
+    if (!lesson && session.mode === 'beginner') {
       for (const ac of session.sim.aircraft) m.set(ac.callsign, session.advice(ac.callsign));
     }
     adviceRef.current = { session, version: session.version, at: now, map: m };
@@ -716,12 +727,15 @@ export function GroundPlay(p: {
   };
 
   const adviceCmd: GroundCommand | null =
-    session.mode === 'beginner' && selectedAc ? session.advice(selectedAc.callsign) : null;
+    !lesson && session.mode === 'beginner' && selectedAc ? session.advice(selectedAc.callsign) : null;
   const advicePhrase = adviceCmd && selectedAc ? session.phraseFor(selectedAc.callsign, [adviceCmd]) : null;
   const adviceWaitText: string | null =
-    session.mode === 'beginner' && selectedAc && !adviceCmd ? session.adviceWait(selectedAc.callsign) : null;
+    !lesson && session.mode === 'beginner' && selectedAc && !adviceCmd
+      ? session.adviceWait(selectedAc.callsign)
+      : null;
   const actions = selectedAc ? availableActions(selectedAc, MAP) : [];
   const routeCmd = routeDraft ? draftCommand(routeDraft) : null;
+  const lessonStepNow = lesson && !lessonFinished ? lesson.steps[lessonStep] : undefined;
 
   const r = session.radio;
   const txClass = r.playerKeyed ? 'me' : r.current ? 'busy' : '';
@@ -741,12 +755,14 @@ export function GroundPlay(p: {
           <div>
             {session.stats.arrivals} in {session.stats.departures} out
           </div>
-          <div>
-            <span class="dim">Score </span>
-            <span style={{ color: session.score < 0 ? 'var(--red)' : 'var(--green)' }}>
-              {session.score.toLocaleString('en')}
-            </span>
-          </div>
+          {!lesson && (
+            <div>
+              <span class="dim">Score </span>
+              <span style={{ color: session.score < 0 ? 'var(--red)' : 'var(--green)' }}>
+                {session.score.toLocaleString('en')}
+              </span>
+            </div>
+          )}
         </div>
         <div class="spacer" />
         <div class="seg" role="group" aria-label="Simulation speed">
@@ -806,7 +822,9 @@ export function GroundPlay(p: {
                 selected={session.selected === ac.callsign}
                 heard={session.heard === ac.callsign}
                 simTime={session.sim.time}
-                hasAdvice={session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null}
+                hasAdvice={
+                  !lesson && session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null
+                }
                 onSelect={() => session.select(ac.callsign)}
               />
             ))}
@@ -829,7 +847,9 @@ export function GroundPlay(p: {
                 selected={session.selected === ac.callsign}
                 heard={session.heard === ac.callsign}
                 simTime={session.sim.time}
-                hasAdvice={session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null}
+                hasAdvice={
+                  !lesson && session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null
+                }
                 onSelect={() => session.select(ac.callsign)}
               />
             ))}
@@ -853,7 +873,9 @@ export function GroundPlay(p: {
                 heard={session.heard === ac.callsign}
                 simTime={session.sim.time}
                 towerStyle={ac.comms === 'tower'}
-                hasAdvice={session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null}
+                hasAdvice={
+                  !lesson && session.mode === 'beginner' && (adviceMap.get(ac.callsign) ?? null) !== null
+                }
                 onSelect={() => session.select(ac.callsign)}
               />
             ))}
@@ -886,6 +908,49 @@ export function GroundPlay(p: {
               <div class="gp-paused-banner" role="status">
                 PAUSED
               </div>
+            )}
+            {lesson && (
+              <section class="gp-lesson-card" role="status" aria-live="polite" aria-label="Lesson">
+                {lessonFinished ? (
+                  <>
+                    <h2 class="gp-lesson-title">Lesson finished</h2>
+                    <div class="gp-lesson-actions">
+                      {onNextLesson && (
+                        <button type="button" class="btn small primary" onClick={onNextLesson}>
+                          Next lesson
+                        </button>
+                      )}
+                      <button type="button" class="btn small" onClick={onEnd}>
+                        Back to the menu
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  lessonStepNow && (
+                    <>
+                      <div class="gp-lesson-head">
+                        <span>LESSON · {lesson.title.toUpperCase()}</span>
+                        <span>
+                          Step {lessonStep + 1} of {lesson.steps.length}
+                        </span>
+                      </div>
+                      <p class="gp-lesson-text">{lessonStepNow.text}</p>
+                      {lessonStepNow.say && (
+                        <>
+                          <div class="gp-lesson-say">{lessonStepNow.say}</div>
+                          <button
+                            type="button"
+                            class="btn small primary"
+                            onClick={() => onLessonSay?.(lessonStepNow.say!)}
+                          >
+                            Say it
+                          </button>
+                        </>
+                      )}
+                    </>
+                  )
+                )}
+              </section>
             )}
             <div class="gp-attribution">
               The airport as planned, with its expansion finished. Routes, stands and pushbacks are the game's
