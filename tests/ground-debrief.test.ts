@@ -103,6 +103,7 @@ describe('groundScoreRows', () => {
           'Head-ons',
           'Tow-backs',
           'Go-arounds',
+          ...(stats.readbackErrors ? ['Readback errors missed'] : []),
           'Waiting time',
           'Phraseology',
         ]);
