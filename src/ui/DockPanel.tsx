@@ -267,7 +267,7 @@ export function CommandDock({
         <div class="dock-group" role="group" aria-label="Turn direction">
           {(['left', 'right', 'shortest'] as const).map((turn) => (
             <button type="button" class="btn small" onClick={() => choose(headingCommand(ac, heading, turn))}>
-              {turn === 'left' ? 'Left' : turn === 'right' ? 'Right' : 'Shortest'}
+              {turn === 'left' ? 'Turn left' : turn === 'right' ? 'Turn right' : 'Shortest turn'}
             </button>
           ))}
         </div>

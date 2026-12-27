@@ -273,9 +273,16 @@ describe('canvas and text helpers', () => {
   test('nudge wraps around 360', () => {
     expect(nudge(355, 5)).toBe(360);
     expect(nudge(360, 5)).toBe(5);
-    expect(nudge(5, -10)).toBe(355);
+    expect(nudge(5, -10)).toBe(360);
+    expect(nudge(10, -10)).toBe(360);
     expect(nudge(1, -5)).toBe(356);
     expect(nudge(350, 30)).toBe(20);
+  });
+
+  test('steps of 10 and 30 land on whole tens, steps of 5 do not', () => {
+    expect([10, 30, -10, -30].map((by) => nudge(215, by))).toEqual([220, 240, 210, 190]);
+    expect([10, 30, -10, -30].map((by) => nudge(210, by))).toEqual([220, 240, 200, 180]);
+    expect([nudge(215, 5), nudge(210, -5)]).toEqual([220, 205]);
   });
 
   test('addToDraft replaces and orders', () => {

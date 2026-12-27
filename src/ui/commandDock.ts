@@ -172,8 +172,12 @@ export function headingCommand(
   return { type: 'heading', heading: h, turn: direction };
 }
 
-/** Move a heading by degrees, wrapped to 1–360. */
-export const nudge = (heading: number, by: number): number => Math.round(norm360(heading + by)) || 360;
+/** Move a heading by degrees, wrapped to 1–360. Steps of 10 and 30 land on whole tens: 215 + 10 is 220. */
+export const nudge = (heading: number, by: number): number => {
+  const to = heading + by;
+  const tens = by > 0 ? Math.floor(to / 10) * 10 : Math.ceil(to / 10) * 10;
+  return Math.round(norm360(by % 10 === 0 ? tens : to)) || 360;
+};
 
 const draftGroup = (cmd: Command): string => {
   if (cmd.type === 'heading' || cmd.type === 'direct' || cmd.type === 'hold') return 'route';

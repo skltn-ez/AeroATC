@@ -906,8 +906,9 @@ table.score td:last-child {
 /* the instruction dock below the radar */
 .dock {
   flex: 0 0 auto;
-  height: 140px;
-  padding: 10px 14px;
+  height: 108px;
+  padding: 8px 14px;
+  overflow: hidden;
   background: var(--panel);
   border-top: 1px solid var(--line);
   display: flex;
@@ -918,7 +919,7 @@ table.score td:last-child {
   color: var(--text2);
 }
 .dock.beginner {
-  height: 184px;
+  height: 150px;
 }
 .dock-empty {
   margin: 0;
@@ -964,7 +965,8 @@ table.score td:last-child {
 }
 .dock-buttons,
 .dock-row {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-height: 32px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -987,6 +989,9 @@ table.score td:last-child {
   height: 32px;
   font-size: 12.5px;
   padding: 0 9px;
+}
+.dock .dock-draft .btn.small {
+  height: 28px;
 }
 /* Realistic (STARS-like) chrome */
 .dcb {
