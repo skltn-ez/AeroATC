@@ -309,7 +309,7 @@ html.phone .phone-tabs .phone-badge {
   height: 18px;
   border-radius: 9px;
   background: var(--blue);
-  color: #06131f;
+  color: var(--bg);
   font-family: var(--mono);
   font-size: 11px;
   line-height: 18px;
@@ -662,7 +662,7 @@ html.phone .phone-game .pttbar .phone-preview {
 }
 
 html.phone .phone-game .pttbar .gp-ptt-btn.off {
-  border-color: #3a4860;
+  border-color: color-mix(in srgb, var(--dim) 25%, var(--line));
   background: var(--card);
   color: var(--dim);
 }
@@ -794,7 +794,7 @@ html.phone .gp-app.phone-game .phone-map-tools {
   display: flex;
   gap: 4px;
   padding: 3px;
-  background: rgba(13, 20, 34, 0.85);
+  background: color-mix(in srgb, var(--panel) 85%, transparent);
   border: 1px solid var(--line);
   border-radius: 8px;
 }
